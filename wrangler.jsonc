@@ -2,5 +2,12 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "virtual-characters-studio",
   "main": "src/index.js",
-  "compatibility_date": "2026-11-24"
+  "compatibility_date": "2026-11-24",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "virtual-characters-db",
+      "database_id": "5ca631c3-ce1e-4b7d-82d5-1d64b18c113a"
+    }
+  ]
 }
