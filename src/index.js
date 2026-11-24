@@ -1,3 +1,4 @@
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -15,6 +16,17 @@ export default {
       return Response.json({
         status: "healthy",
         timestamp: new Date().toISOString()
+      });
+    }
+
+    if (url.pathname === "/api/db-check") {
+      const result = await env.DB
+        .prepare("SELECT COUNT(*) AS total FROM projects")
+        .first();
+
+      return Response.json({
+        database: "connected",
+        projects_count: result.total
       });
     }
 
