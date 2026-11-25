@@ -25,7 +25,7 @@ export const PROVIDERS = {
     name: "Cloudflare AI",
     adapter: "cloudflare",
     secretBinding: null,
-    enabled: false
+    enabled: true
   },
 
   mock: {
@@ -49,4 +49,3 @@ export function listProviders() {
     })
   );
 }
-
