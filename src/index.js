@@ -1,4 +1,6 @@
 
+import { listProviders } from "./ai/provider-registry.js";
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -27,6 +29,15 @@ export default {
       return Response.json({
         database: "connected",
         projects_count: result.total
+      });
+    }
+
+    if (url.pathname === "/api/ai/providers") {
+      const providers = listProviders();
+
+      return Response.json({
+        providers,
+        total: providers.length
       });
     }
 
