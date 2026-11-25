@@ -2,10 +2,15 @@
 import { listProviders } from "./ai/provider-registry.js";
 import { registerAdapter, hasAdapter } from "./ai/adapter-registry.js";
 import { mockAdapter } from "./ai/adapters/mock-adapter.js";
+import { cloudflareAdapter } from "./ai/adapters/cloudflare-adapter.js";
 import { generateWithAI } from "./ai/ai-service.js";
 
 if (!hasAdapter("mock")) {
   registerAdapter("mock", mockAdapter);
+}
+
+if (!hasAdapter("cloudflare")) {
+  registerAdapter("cloudflare", cloudflareAdapter);
 }
 
 export default {
@@ -56,7 +61,32 @@ export default {
           input: {
             message: "Test the complete AI execution pipeline."
           }
+        }, { env });
+
+        return Response.json({
+          test: "successful",
+          result
         });
+      } catch (error) {
+        return Response.json(
+          {
+            test: "failed",
+            error: error.message
+          },
+          { status: 500 }
+        );
+      }
+    }
+
+    if (url.pathname === "/api/ai/cloudflare-test") {
+      try {
+        const result = await generateWithAI({
+          provider: "cloudflare",
+          task: "system_test",
+          input: {
+            message: "Reply with: Virtual Characters Studio AI is working."
+          }
+        }, { env });
 
         return Response.json({
           test: "successful",
