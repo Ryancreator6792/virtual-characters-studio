@@ -1,30 +1,59 @@
 
 const adapters = new Map();
 
-export function registerAdapter(providerId, adapter) {
-  if (!providerId || typeof providerId !== "string") {
+function validateProviderId(providerId) {
+  if (
+    typeof providerId !== "string" ||
+    providerId.trim() === ""
+  ) {
     throw new Error("A valid provider ID is required");
   }
 
-  if (!adapter || typeof adapter.generate !== "function") {
+  return providerId.trim().toLowerCase();
+}
+
+export function registerAdapter(providerId, adapter) {
+  const id = validateProviderId(providerId);
+
+  if (
+    !adapter ||
+    typeof adapter !== "object" ||
+    typeof adapter.generate !== "function"
+  ) {
     throw new Error(
       "Adapter must implement a generate function"
     );
   }
 
-  adapters.set(providerId, adapter);
+  if (adapters.has(id)) {
+    throw new Error(
+      `Adapter is already registered: ${id}`
+    );
+  }
+
+  adapters.set(id, adapter);
 
   return true;
 }
 
 export function getAdapter(providerId) {
-  return adapters.get(providerId) ?? null;
+  const id = validateProviderId(providerId);
+
+  return adapters.get(id) ?? null;
 }
 
 export function listRegisteredAdapters() {
-  return Array.from(adapters.keys());
+  return Array.from(adapters.keys()).sort();
 }
 
 export function removeAdapter(providerId) {
-  return adapters.delete(providerId);
+  const id = validateProviderId(providerId);
+
+  return adapters.delete(id);
+}
+
+export function hasAdapter(providerId) {
+  const id = validateProviderId(providerId);
+
+  return adapters.has(id);
 }
