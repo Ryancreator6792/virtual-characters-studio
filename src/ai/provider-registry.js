@@ -26,6 +26,13 @@ export const PROVIDERS = {
     adapter: "cloudflare",
     secretBinding: null,
     enabled: false
+  },
+
+  mock: {
+    name: "Mock AI (Test Only)",
+    adapter: "mock",
+    secretBinding: null,
+    enabled: true
   }
 };
 
