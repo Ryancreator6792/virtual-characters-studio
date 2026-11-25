@@ -4,7 +4,6 @@ import { registerAdapter, hasAdapter } from "./ai/adapter-registry.js";
 import { mockAdapter } from "./ai/adapters/mock-adapter.js";
 import { generateWithAI } from "./ai/ai-service.js";
 
-// Register the mock adapter once per Worker isolate.
 if (!hasAdapter("mock")) {
   registerAdapter("mock", mockAdapter);
 }
@@ -50,13 +49,6 @@ export default {
     }
 
     if (url.pathname === "/api/ai/mock-test") {
-      if (request.method !== "POST") {
-        return Response.json(
-          { error: "Method not allowed. Use POST." },
-          { status: 405 }
-        );
-      }
-
       try {
         const result = await generateWithAI({
           provider: "mock",
