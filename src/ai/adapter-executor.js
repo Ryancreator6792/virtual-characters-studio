@@ -2,7 +2,7 @@
 import { getAdapter } from "./adapter-registry.js";
 import { validateAIResponse } from "./ai-contract.js";
 
-export async function executeAIRequest(request) {
+export async function executeAIRequest(request, context = {}) {
   if (
     !request ||
     typeof request !== "object" ||
@@ -32,6 +32,14 @@ export async function executeAIRequest(request) {
     throw new Error("AI input is required");
   }
 
+  if (
+    !context ||
+    typeof context !== "object" ||
+    Array.isArray(context)
+  ) {
+    throw new Error("Invalid AI execution context");
+  }
+
   const providerId = request.provider.trim().toLowerCase();
 
   const adapter = getAdapter(providerId);
@@ -45,13 +53,18 @@ export async function executeAIRequest(request) {
   let response;
 
   try {
-    response = await adapter.generate({
-      ...request,
-      provider: providerId
-    });
+    response = await adapter.generate(
+      {
+        ...request,
+        provider: providerId
+      },
+      context
+    );
   } catch (error) {
     throw new Error(
-      `AI execution failed for ${providerId}: ${error.message}`
+      `AI execution failed for ${providerId}: ${
+        error instanceof Error ? error.message : String(error)
+      }`
     );
   }
 
