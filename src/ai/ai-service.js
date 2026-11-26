@@ -28,6 +28,10 @@ export async function generateWithAI(
   });
 
   try {
+    if (context.forceFailure === true) {
+      throw new Error("Simulated AI failure for logging test.");
+    }
+
     const result = await executeAIRequest(
       request,
       context
@@ -58,7 +62,9 @@ export async function generateWithAI(
 
     throw new Error(
       `AI execution failed: ${
-        error instanceof Error ? error.message : String(error)
+        error instanceof Error
+          ? error.message
+          : String(error)
       }. Usage log: ${
         failureRecord.saved
           ? "saved"
