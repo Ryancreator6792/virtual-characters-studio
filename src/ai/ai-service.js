@@ -2,7 +2,10 @@
 import { selectProvider } from "./model-router.js";
 import { createAIRequest } from "./ai-contract.js";
 import { executeAIRequest } from "./adapter-executor.js";
-import { logAIUsage } from "./usage-logger.js";
+import {
+  logAIUsage,
+  logAIUsageFailure
+} from "./usage-logger.js";
 
 export async function generateWithAI(
   {
@@ -24,21 +27,43 @@ export async function generateWithAI(
     options
   });
 
-  const result = await executeAIRequest(
-    request,
-    context
-  );
+  try {
+    const result = await executeAIRequest(
+      request,
+      context
+    );
 
-  const usageRecord = await logAIUsage({
-    db: context?.env?.DB,
-    result,
-    taskId: context?.taskId ?? null,
-    projectId: context?.projectId ?? null,
-    characterId: context?.characterId ?? null
-  });
+    const usageRecord = await logAIUsage({
+      db: context?.env?.DB,
+      result,
+      taskId: context?.taskId ?? null,
+      projectId: context?.projectId ?? null,
+      characterId: context?.characterId ?? null
+    });
 
-  return {
-    ...result,
-    usage_record: usageRecord
-  };
+    return {
+      ...result,
+      usage_record: usageRecord
+    };
+  } catch (error) {
+    const failureRecord = await logAIUsageFailure({
+      db: context?.env?.DB,
+      provider: selectedProvider.id,
+      model: model ?? "unknown",
+      error,
+      taskId: context?.taskId ?? null,
+      projectId: context?.projectId ?? null,
+      characterId: context?.characterId ?? null
+    });
+
+    throw new Error(
+      `AI execution failed: ${
+        error instanceof Error ? error.message : String(error)
+      }. Usage log: ${
+        failureRecord.saved
+          ? "saved"
+          : "not saved"
+      }`
+    );
+  }
 }
