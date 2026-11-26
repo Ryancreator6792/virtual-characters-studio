@@ -1,11 +1,17 @@
 
+import { calculateEstimatedCost } from "./cost-calculator.js";
+
 function safeNumber(value) {
   const number = Number(value ?? 0);
-  return Number.isFinite(number) && number >= 0 ? number : 0;
+  return Number.isFinite(number) && number >= 0
+    ? number
+    : 0;
 }
 
 function safeId(value) {
-  return Number.isInteger(value) && value > 0 ? value : null;
+  return Number.isInteger(value) && value > 0
+    ? value
+    : null;
 }
 
 export async function logAIUsage({
@@ -35,7 +41,9 @@ export async function logAIUsage({
     typeof model !== "string" ||
     model.trim() === ""
   ) {
-    throw new Error("AI provider and model are required for usage logging");
+    throw new Error(
+      "AI provider and model are required for usage logging"
+    );
   }
 
   const usage = result.usage ?? {};
@@ -53,6 +61,11 @@ export async function logAIUsage({
   );
 
   const neurons = safeNumber(usage.neurons);
+
+  const cost = calculateEstimatedCost({
+    provider,
+    usage
+  });
 
   try {
     const saved = await db.prepare(`
@@ -81,14 +94,19 @@ export async function logAIUsage({
       completionTokens,
       totalTokens,
       neurons,
-      null,
+      cost.estimatedCostUsd,
       result.status ?? "completed",
-      JSON.stringify(usage)
+      JSON.stringify({
+        ...usage,
+        cost_calculation: cost
+      })
     ).run();
 
     return {
       saved: true,
-      id: saved.meta?.last_row_id ?? null
+      id: saved.meta?.last_row_id ?? null,
+      estimated_cost_usd: cost.estimatedCostUsd,
+      currency: cost.currency
     };
   } catch (error) {
     return {
