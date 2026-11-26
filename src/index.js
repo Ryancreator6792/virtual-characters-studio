@@ -1,6 +1,9 @@
 
 import { listProviders } from "./ai/provider-registry.js";
-import { registerAdapter, hasAdapter } from "./ai/adapter-registry.js";
+import {
+  registerAdapter,
+  hasAdapter
+} from "./ai/adapter-registry.js";
 import { mockAdapter } from "./ai/adapters/mock-adapter.js";
 import { cloudflareAdapter } from "./ai/adapters/cloudflare-adapter.js";
 import { generateWithAI } from "./ai/ai-service.js";
@@ -71,6 +74,35 @@ export default {
         return Response.json(
           {
             test: "failed",
+            error: error.message
+          },
+          { status: 500 }
+        );
+      }
+    }
+
+    if (url.pathname === "/api/ai/failure-test") {
+      try {
+        await generateWithAI({
+          provider: "mock",
+          task: "failure_test",
+          input: {
+            message: "Test AI failure logging."
+          }
+        }, {
+          env,
+          forceFailure: true
+        });
+
+        return Response.json({
+          test: "failed",
+          message: "Expected failure was not triggered."
+        });
+      } catch (error) {
+        return Response.json(
+          {
+            test: "successful",
+            failure_simulated: true,
             error: error.message
           },
           { status: 500 }
