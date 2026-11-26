@@ -2,7 +2,6 @@
 import { selectProvider } from "./model-router.js";
 import { createAIRequest } from "./ai-contract.js";
 import { executeAIRequest } from "./adapter-executor.js";
-import { logAIUsage } from "./usage-logger.js";
 
 export async function generateWithAI(
   {
@@ -10,10 +9,7 @@ export async function generateWithAI(
     model = null,
     task,
     input,
-    options = {},
-    taskId = null,
-    projectId = null,
-    characterId = null
+    options = {}
   },
   context = {}
 ) {
@@ -27,18 +23,5 @@ export async function generateWithAI(
     options
   });
 
-  const result = await executeAIRequest(request, context);
-
-  const usageRecord = await logAIUsage({
-    db: context?.env?.DB,
-    result,
-    taskId,
-    projectId,
-    characterId
-  });
-
-  return {
-    ...result,
-    usage_record: usageRecord
-  };
+  return await executeAIRequest(request, context);
 }
