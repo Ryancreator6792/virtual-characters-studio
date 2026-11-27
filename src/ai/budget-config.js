@@ -4,7 +4,9 @@ function validateDatabase(db) {
     !db ||
     typeof db.prepare !== "function"
   ) {
-    throw new Error("A valid Cloudflare D1 database is required");
+    throw new Error(
+      "A valid Cloudflare D1 database is required"
+    );
   }
 }
 
@@ -20,13 +22,35 @@ function validateScope(scopeType, scopeId) {
   }
 
   if (scopeType === "global") {
+    if (
+      scopeId !== null &&
+      scopeId !== undefined &&
+      Number(scopeId) !== 0
+    ) {
+      throw new Error(
+        "Global scope ID must be 0"
+      );
+    }
+
     return 0;
+  }
+
+  if (
+    scopeId === null ||
+    scopeId === undefined ||
+    scopeId === ""
+  ) {
+    throw new Error(
+      "A valid positive scope ID is required"
+    );
   }
 
   const id = Number(scopeId);
 
   if (!Number.isSafeInteger(id) || id <= 0) {
-    throw new Error("A valid positive scope ID is required");
+    throw new Error(
+      "A valid positive scope ID is required"
+    );
   }
 
   return id;
@@ -35,6 +59,12 @@ function validateScope(scopeType, scopeId) {
 function validateLimit(value, fieldName) {
   if (value === null || value === undefined) {
     return null;
+  }
+
+  if (value === "") {
+    throw new Error(
+      `${fieldName} must be a non-negative number or null`
+    );
   }
 
   const amount = Number(value);
@@ -76,8 +106,19 @@ export async function setAIBudget({
     "monthlyLimitUsd"
   );
 
+  if (
+    dailyLimit === null &&
+    monthlyLimit === null
+  ) {
+    throw new Error(
+      "At least one budget limit is required"
+    );
+  }
+
   if (typeof enabled !== "boolean") {
-    throw new Error("Enabled must be a boolean");
+    throw new Error(
+      "Enabled must be a boolean"
+    );
   }
 
   const result = await db.prepare(`
@@ -111,7 +152,9 @@ export async function setAIBudget({
     dailyLimitUsd: dailyLimit,
     monthlyLimitUsd: monthlyLimit,
     enabled,
-    changes: Number(result.meta?.changes ?? 0)
+    changes: Number(
+      result.meta?.changes ?? 0
+    )
   };
 }
 
@@ -156,7 +199,9 @@ export async function listAIBudgets({
   validateDatabase(db);
 
   if (typeof enabledOnly !== "boolean") {
-    throw new Error("enabledOnly must be a boolean");
+    throw new Error(
+      "enabledOnly must be a boolean"
+    );
   }
 
   const query = enabledOnly
@@ -219,7 +264,9 @@ export async function disableAIBudget({
 
   return {
     success: true,
-    disabled: Number(result.meta?.changes ?? 0) > 0,
+    disabled: Number(
+      result.meta?.changes ?? 0
+    ) > 0,
     scopeType,
     scopeId: safeScopeId
   };
