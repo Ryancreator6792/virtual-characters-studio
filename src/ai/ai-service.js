@@ -109,6 +109,15 @@ export async function generateWithAI(
 
   const db = context?.env?.DB;
 
+  if (
+    !db ||
+    typeof db.prepare !== "function"
+  ) {
+    throw new Error(
+      "AI request blocked: D1 database binding is required"
+    );
+  }
+
   const taskId = context?.taskId ?? null;
   const projectId = context?.projectId ?? null;
   const characterId = context?.characterId ?? null;
@@ -120,52 +129,50 @@ export async function generateWithAI(
   // STEP 1: Check applicable budgets
   // -----------------------------------
 
-  if (db) {
-    const activeBudgets = await listAIBudgets({
+  const activeBudgets = await listAIBudgets({
+    db,
+    enabledOnly: true
+  });
+
+  const applicableBudgets = activeBudgets.filter(
+    (budget) => isApplicableBudget(
+      budget,
+      projectId,
+      characterId
+    )
+  );
+
+  if (applicableBudgets.length > 0) {
+    const estimatedCost =
+      context?.maxCostUsd ??
+      maxCostUsd;
+
+    if (
+      estimatedCost === null ||
+      estimatedCost === undefined
+    ) {
+      throw new Error(
+        "AI request blocked: maxCostUsd is required when an applicable budget is active"
+      );
+    }
+
+    requestKey =
+      context?.requestKey ??
+      createRequestKey();
+
+    reservation = await reserveAIBudget({
       db,
-      enabledOnly: true
+      requestKey,
+      estimatedCostUsd: estimatedCost,
+      taskId,
+      projectId,
+      characterId
     });
 
-    const applicableBudgets = activeBudgets.filter(
-      (budget) => isApplicableBudget(
-        budget,
-        projectId,
-        characterId
-      )
-    );
-
-    if (applicableBudgets.length > 0) {
-      const estimatedCost =
-        context?.maxCostUsd ??
-        maxCostUsd;
-
-      if (
-        estimatedCost === null ||
-        estimatedCost === undefined
-      ) {
-        throw new Error(
-          "AI request blocked: maxCostUsd is required when an applicable budget is active"
-        );
-      }
-
-      requestKey =
-        context?.requestKey ??
-        createRequestKey();
-
-      reservation = await reserveAIBudget({
-        db,
-        requestKey,
-        estimatedCostUsd: estimatedCost,
-        taskId,
-        projectId,
-        characterId
-      });
-
-      if (!reservation.allowed) {
-        throw new Error(
-          `AI request blocked by budget manager: ${reservation.reason}`
-        );
-      }
+    if (!reservation.allowed) {
+      throw new Error(
+        `AI request blocked by budget manager: ${reservation.reason}`
+      );
     }
   }
 
@@ -307,9 +314,6 @@ export async function generateWithAI(
       }
 
     } else {
-      // Keep the reservation until the actual
-      // provider cost can be determined.
-
       budgetRecord = {
         enforced: true,
         settled: false,
