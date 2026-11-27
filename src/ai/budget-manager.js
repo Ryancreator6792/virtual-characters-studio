@@ -1,9 +1,19 @@
 
 function safeAmount(value, fieldName) {
+  if (
+    value === null ||
+    value === undefined ||
+    value === ""
+  ) {
+    throw new Error(`${fieldName} is required`);
+  }
+
   const amount = Number(value);
 
   if (!Number.isFinite(amount) || amount < 0) {
-    throw new Error(`${fieldName} must be a valid non-negative number`);
+    throw new Error(
+      `${fieldName} must be a valid non-negative number`
+    );
   }
 
   return Number(amount.toFixed(10));
@@ -17,7 +27,9 @@ function safeId(value, fieldName) {
   const id = Number(value);
 
   if (!Number.isSafeInteger(id) || id <= 0) {
-    throw new Error(`${fieldName} must be a positive integer`);
+    throw new Error(
+      `${fieldName} must be a positive integer`
+    );
   }
 
   return id;
@@ -29,7 +41,9 @@ function validateDatabase(db) {
     typeof db.prepare !== "function" ||
     typeof db.batch !== "function"
   ) {
-    throw new Error("A valid Cloudflare D1 database is required");
+    throw new Error(
+      "A valid Cloudflare D1 database is required"
+    );
   }
 }
 
@@ -41,7 +55,32 @@ function validateRequestKey(requestKey) {
     throw new Error("A valid request key is required");
   }
 
-  return requestKey.trim();
+  const key = requestKey.trim();
+
+  if (key.length > 128) {
+    throw new Error(
+      "Request key must not exceed 128 characters"
+    );
+  }
+
+  return key;
+}
+
+function getChanges(result) {
+  return Number(result?.meta?.changes ?? 0);
+}
+
+async function releasePartialReservations(db, key) {
+  const result = await db.prepare(`
+    UPDATE ai_budget_reservations
+    SET
+      status = 'released',
+      updated_at = CURRENT_TIMESTAMP
+    WHERE request_key = ?
+      AND status = 'reserved'
+  `).bind(key).run();
+
+  return getChanges(result);
 }
 
 export async function reserveAIBudget({
@@ -55,6 +94,7 @@ export async function reserveAIBudget({
   validateDatabase(db);
 
   const key = validateRequestKey(requestKey);
+
   const amount = safeAmount(
     estimatedCostUsd,
     "estimatedCostUsd"
@@ -62,10 +102,15 @@ export async function reserveAIBudget({
 
   const safeTaskId = safeId(taskId, "taskId");
   const safeProjectId = safeId(projectId, "projectId");
-  const safeCharacterId = safeId(characterId, "characterId");
+  const safeCharacterId = safeId(
+    characterId,
+    "characterId"
+  );
+
+  // STEP 1: Prevent reuse of an existing request key.
 
   const existing = await db.prepare(`
-    SELECT id
+    SELECT id, budget_id, status
     FROM ai_budget_reservations
     WHERE request_key = ?
     LIMIT 1
@@ -79,21 +124,25 @@ export async function reserveAIBudget({
     };
   }
 
-  const budgets = await db.prepare(`
-    SELECT id, scope_type, scope_id,
-           daily_limit_usd, monthly_limit_usd
+  // STEP 2: Find all applicable active budgets.
+
+  const budgetResult = await db.prepare(`
+    SELECT
+      id,
+      scope_type,
+      scope_id,
+      daily_limit_usd,
+      monthly_limit_usd
     FROM ai_budgets
     WHERE enabled = 1
       AND (
         (scope_type = 'global' AND scope_id = 0)
-        OR
-        (
+        OR (
           ? IS NOT NULL
           AND scope_type = 'project'
           AND scope_id = ?
         )
-        OR
-        (
+        OR (
           ? IS NOT NULL
           AND scope_type = 'character'
           AND scope_id = ?
@@ -112,7 +161,8 @@ export async function reserveAIBudget({
     safeCharacterId
   ).all();
 
-  const applicableBudgets = budgets.results ?? [];
+  const applicableBudgets =
+    budgetResult.results ?? [];
 
   if (applicableBudgets.length === 0) {
     return {
@@ -121,6 +171,11 @@ export async function reserveAIBudget({
       reason: "no_active_budget"
     };
   }
+
+  // STEP 3: Create conditional reservations.
+  // Each INSERT checks the current committed usage
+  // inside the same SQL statement.
+  // D1 batch executes these statements transactionally.
 
   const statements = applicableBudgets.map((budget) => {
     return db.prepare(`
@@ -149,8 +204,7 @@ export async function reserveAIBudget({
 
           AND (
             b.daily_limit_usd IS NULL
-            OR
-            (
+            OR (
               SELECT COALESCE(
                 SUM(
                   CASE
@@ -171,8 +225,7 @@ export async function reserveAIBudget({
 
           AND (
             b.monthly_limit_usd IS NULL
-            OR
-            (
+            OR (
               SELECT COALESCE(
                 SUM(
                   CASE
@@ -204,26 +257,55 @@ export async function reserveAIBudget({
     );
   });
 
-  const results = await db.batch(statements);
+  let results;
+
+  try {
+    results = await db.batch(statements);
+  } catch (error) {
+    throw new Error(
+      `Budget reservation transaction failed: ${
+        error instanceof Error
+          ? error.message
+          : String(error)
+      }`
+    );
+  }
+
+  // STEP 4: Verify that every applicable budget
+  // received its reservation.
 
   const successfulReservations = results.filter(
-    (result) => Number(result.meta?.changes ?? 0) === 1
+    (result) => getChanges(result) === 1
   ).length;
 
-  if (successfulReservations !== applicableBudgets.length) {
-    await db.prepare(`
-      UPDATE ai_budget_reservations
-      SET
-        status = 'released',
-        updated_at = CURRENT_TIMESTAMP
-      WHERE request_key = ?
-        AND status = 'reserved'
-    `).bind(key).run();
+  if (
+    successfulReservations !==
+    applicableBudgets.length
+  ) {
+    let cleanup;
+
+    try {
+      cleanup = await releasePartialReservations(
+        db,
+        key
+      );
+    } catch (error) {
+      return {
+        allowed: false,
+        reserved: false,
+        reason: "budget_limit_exceeded",
+        cleanupFailed: true,
+        cleanupError: error instanceof Error
+          ? error.message
+          : String(error)
+      };
+    }
 
     return {
       allowed: false,
       reserved: false,
-      reason: "budget_limit_exceeded"
+      reason: "budget_limit_exceeded",
+      partialReservationsReleased: cleanup
     };
   }
 
@@ -244,6 +326,7 @@ export async function completeAIBudgetReservation({
   validateDatabase(db);
 
   const key = validateRequestKey(requestKey);
+
   const actualCost = safeAmount(
     actualCostUsd,
     "actualCostUsd"
@@ -257,11 +340,17 @@ export async function completeAIBudgetReservation({
       updated_at = CURRENT_TIMESTAMP
     WHERE request_key = ?
       AND status = 'reserved'
-  `).bind(actualCost, key).run();
+  `).bind(
+    actualCost,
+    key
+  ).run();
+
+  const updated = getChanges(result);
 
   return {
-    updated: Number(result.meta?.changes ?? 0),
-    actualCostUsd: actualCost
+    updated,
+    actualCostUsd: actualCost,
+    settled: updated > 0
   };
 }
 
@@ -282,7 +371,10 @@ export async function releaseAIBudgetReservation({
       AND status = 'reserved'
   `).bind(key).run();
 
+  const released = getChanges(result);
+
   return {
-    released: Number(result.meta?.changes ?? 0)
+    released,
+    success: released > 0
   };
 }
