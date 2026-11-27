@@ -17,3 +17,20 @@ export {
   createAIRequest,
   validateAIResponse
 } from "./ai-contract.js";
+
+export {
+  reserveAIBudget,
+  completeAIBudgetReservation,
+  releaseAIBudgetReservation
+} from "./budget-manager.js";
+
+export {
+  setAIBudget,
+  getAIBudget,
+  listAIBudgets,
+  disableAIBudget
+} from "./budget-config.js";
+
+export {
+  getAIBudgetReport
+} from "./budget-report.js";
