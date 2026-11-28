@@ -149,6 +149,68 @@ export default {
         });
       }
 
+      // ADMIN SECRET TEST PAGE
+      if (path === "/admin-token-test" && method === "GET") {
+        return new Response(`<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secret Test</title>
+<style>
+body{font-family:Arial;background:#111827;color:white;padding:30px}
+input,button{width:100%;padding:14px;margin-top:14px;box-sizing:border-box;border-radius:8px}
+button{background:#2563eb;color:white;border:0;font-size:16px}
+</style>
+</head>
+<body>
+<h2>تست کلید امنیتی</h2>
+<input id="token" type="password" placeholder="رمز ADMIN_API_TOKEN">
+<button onclick="testToken()">تست Secret</button>
+<p id="result"></p>
+<script>
+async function testToken(){
+ const token=document.getElementById("token").value;
+ const result=document.getElementById("result");
+ result.textContent="در حال بررسی...";
+ try{
+  const response=await fetch("/api/admin/token-check",{
+   method:"POST",
+   headers:{
+    "Authorization":"Bearer "+token,
+    "Content-Type":"application/json"
+   },
+   body:"{}"
+  });
+  const data=await response.json();
+  result.textContent=response.ok
+   ?"✅ Secret درست تنظیم شده است."
+   :"❌ Secret تأیید نشد: "+data.error;
+ }catch(e){
+  result.textContent="خطا در اتصال";
+ }
+}
+</script>
+</body>
+</html>`, {
+          headers: {
+            "Content-Type": "text/html; charset=UTF-8",
+            "Cache-Control": "no-store"
+          }
+        });
+      }
+
+      // VERIFY ADMIN SECRET
+      if (path === "/api/admin/token-check" && method === "POST") {
+        const authError = await authorize(request, env);
+        if (authError) return authError;
+
+        return Response.json({
+          success: true,
+          message: "Secret is valid."
+        });
+      }
+
       if (path === "/api/db-check") {
         const result = await env.DB
           .prepare("SELECT COUNT(*) AS total FROM projects")
