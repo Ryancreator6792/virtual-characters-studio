@@ -61,22 +61,12 @@ async function authorize(request, env) {
 async function getCharacter(db, id) {
   return db.prepare(`
     SELECT
-      c.id,
-      c.project_id,
-      c.name,
-      c.character_type,
-      c.description,
-      c.status,
-      c.created_at,
-      p.personality,
-      p.backstory,
-      p.appearance,
-      p.voice_description,
-      p.language,
-      p.target_audience
+      c.id, c.project_id, c.name, c.character_type,
+      c.description, c.status, c.created_at,
+      p.personality, p.backstory, p.appearance,
+      p.voice_description, p.language, p.target_audience
     FROM characters c
-    LEFT JOIN character_profiles p
-      ON p.character_id = c.id
+    LEFT JOIN character_profiles p ON p.character_id = c.id
     WHERE c.id = ?
   `).bind(id).first();
 }
@@ -84,22 +74,12 @@ async function getCharacter(db, id) {
 async function listCharacters(db) {
   const result = await db.prepare(`
     SELECT
-      c.id,
-      c.project_id,
-      c.name,
-      c.character_type,
-      c.description,
-      c.status,
-      c.created_at,
-      p.personality,
-      p.backstory,
-      p.appearance,
-      p.voice_description,
-      p.language,
-      p.target_audience
+      c.id, c.project_id, c.name, c.character_type,
+      c.description, c.status, c.created_at,
+      p.personality, p.backstory, p.appearance,
+      p.voice_description, p.language, p.target_audience
     FROM characters c
-    LEFT JOIN character_profiles p
-      ON p.character_id = c.id
+    LEFT JOIN character_profiles p ON p.character_id = c.id
     ORDER BY c.id DESC
   `).all();
 
@@ -107,11 +87,7 @@ async function listCharacters(db) {
 }
 
 function validateProfile(profile) {
-  if (
-    !profile ||
-    typeof profile !== "object" ||
-    Array.isArray(profile)
-  ) {
+  if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
     return "profile must be a JSON object.";
   }
 
@@ -127,6 +103,196 @@ function validateProfile(profile) {
   return null;
 }
 
+function studioPage() {
+  return `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111827">
+<title>Virtual Characters Studio</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:#111827;color:#f9fafb;font-family:Arial,sans-serif}
+main{max-width:650px;margin:auto}
+h1{font-size:25px;margin-bottom:8px}
+.sub{color:#9ca3af;margin-bottom:25px}
+.panel{background:#1f2937;padding:18px;border-radius:14px;margin-bottom:18px}
+label{display:block;margin:15px 0 7px;font-size:14px;color:#d1d5db}
+input,textarea,select{width:100%;padding:13px;border:1px solid #374151;border-radius:8px;background:#111827;color:white;font-size:15px}
+textarea{min-height:75px;resize:vertical}
+button{width:100%;padding:15px;margin-top:18px;border:0;border-radius:9px;background:#2563eb;color:white;font-size:16px;font-weight:bold}
+button:disabled{opacity:.5}
+#result{white-space:pre-wrap;line-height:1.8;margin-top:15px}
+.character{padding:13px;margin-top:10px;background:#111827;border-radius:9px}
+.small{font-size:12px;color:#9ca3af}
+</style>
+</head>
+<body>
+<main>
+<h1>Virtual Characters Studio</h1>
+<p class="sub">مرکز ساخت و مدیریت کاراکترهای هوش مصنوعی</p>
+
+<section class="panel">
+<h3>کلید امنیتی</h3>
+<label>ADMIN_API_TOKEN</label>
+<input id="token" type="password" autocomplete="off" placeholder="رمز امنیتی خودت را وارد کن">
+<p class="small">رمز فقط برای درخواست فعلی استفاده می‌شود و ذخیره نخواهد شد.</p>
+</section>
+
+<section class="panel">
+<h3>ساخت کاراکتر جدید</h3>
+
+<label>نام کاراکتر</label>
+<input id="name" value="Ragnar" placeholder="نام کاراکتر">
+
+<label>نوع کاراکتر</label>
+<input id="type" value="AI storyteller" placeholder="مثلاً AI storyteller">
+
+<label>توضیحات</label>
+<textarea id="description" placeholder="توضیح کوتاه درباره کاراکتر">Original virtual character for fantasy and sci-fi storytelling.</textarea>
+
+<label>شخصیت و رفتار</label>
+<textarea id="personality">Bold, curious, strategic and intelligent.</textarea>
+
+<label>داستان پیشینه</label>
+<textarea id="backstory">An original virtual storyteller exploring fictional worlds and extraordinary adventures.</textarea>
+
+<label>ظاهر</label>
+<textarea id="appearance">Viking-inspired fantasy style, distinctive appearance.</textarea>
+
+<label>توصیف صدا</label>
+<textarea id="voice">Deep, calm and cinematic narrator voice.</textarea>
+
+<label>زبان اصلی</label>
+<input id="language" value="English">
+
+<label>مخاطبان هدف</label>
+<input id="audience" value="Sci-fi and fantasy audience">
+
+<label>وضعیت</label>
+<select id="status">
+<option value="draft">پیش‌نویس</option>
+<option value="active">فعال</option>
+<option value="paused">متوقف</option>
+</select>
+
+<button id="createButton" onclick="createCharacter()">ساخت کاراکتر</button>
+<div id="result"></div>
+</section>
+
+<section class="panel">
+<h3>کاراکترهای ثبت‌شده</h3>
+<button onclick="loadCharacters()">بارگذاری فهرست کاراکترها</button>
+<div id="characters"></div>
+</section>
+</main>
+
+<script>
+function getToken(){
+ return document.getElementById("token").value.trim();
+}
+
+async function createCharacter(){
+ const token=getToken();
+ const result=document.getElementById("result");
+ const button=document.getElementById("createButton");
+
+ if(!token){
+  result.textContent="ابتدا رمز امنیتی را وارد کن.";
+  return;
+ }
+
+ const body={
+  project_id:1,
+  name:document.getElementById("name").value.trim(),
+  character_type:document.getElementById("type").value.trim(),
+  description:document.getElementById("description").value.trim(),
+  status:document.getElementById("status").value,
+  profile:{
+   personality:document.getElementById("personality").value,
+   backstory:document.getElementById("backstory").value,
+   appearance:document.getElementById("appearance").value,
+   voice_description:document.getElementById("voice").value,
+   language:document.getElementById("language").value,
+   target_audience:document.getElementById("audience").value
+  }
+ };
+
+ button.disabled=true;
+ result.textContent="در حال ساخت کاراکتر...";
+
+ try{
+  const response=await fetch("/api/characters",{
+   method:"POST",
+   headers:{
+    "Authorization":"Bearer "+token,
+    "Content-Type":"application/json"
+   },
+   body:JSON.stringify(body)
+  });
+
+  const data=await response.json();
+
+  if(!response.ok){
+   result.textContent="خطا: "+(data.error||"Creation failed");
+   return;
+  }
+
+  result.textContent="✅ کاراکتر با موفقیت ساخته شد. شناسه: "+data.character.id;
+  await loadCharacters();
+ }catch(error){
+  result.textContent="خطا در اتصال به سرور.";
+ }finally{
+  button.disabled=false;
+ }
+}
+
+async function loadCharacters(){
+ const container=document.getElementById("characters");
+ const token=getToken();
+
+ container.textContent="در حال دریافت اطلاعات...";
+
+ try{
+  const headers=token?{"Authorization":"Bearer "+token}:{};
+  const response=await fetch("/api/characters",{headers});
+  const data=await response.json();
+
+  if(!response.ok){
+   container.textContent="خطا در دریافت فهرست.";
+   return;
+  }
+
+  if(!data.characters.length){
+   container.textContent="هنوز کاراکتری ثبت نشده است.";
+   return;
+  }
+
+  container.innerHTML="";
+
+  data.characters.forEach(character=>{
+   const item=document.createElement("div");
+   item.className="character";
+
+   const title=document.createElement("strong");
+   title.textContent=character.name;
+
+   const details=document.createElement("p");
+   details.textContent="شناسه: "+character.id+" | وضعیت: "+character.status;
+
+   item.append(title,details);
+   container.appendChild(item);
+  });
+ }catch(error){
+  container.textContent="خطا در اتصال.";
+ }
+}
+</script>
+</body>
+</html>`;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -138,7 +304,7 @@ export default {
         return Response.json({
           name: "Virtual Characters Studio",
           status: "online",
-          version: "0.3.0"
+          version: "0.4.0"
         });
       }
 
@@ -146,6 +312,16 @@ export default {
         return Response.json({
           status: "healthy",
           timestamp: new Date().toISOString()
+        });
+      }
+
+      // CHARACTER STUDIO PAGE
+      if (path === "/character-studio" && method === "GET") {
+        return new Response(studioPage(), {
+          headers: {
+            "Content-Type": "text/html; charset=UTF-8",
+            "Cache-Control": "no-store"
+          }
         });
       }
 
@@ -255,10 +431,7 @@ async function testToken(){
         }
 
         for (const field of ["character_type", "description"]) {
-          if (
-            body[field] !== undefined &&
-            !isText(body[field])
-          ) {
+          if (body[field] !== undefined && !isText(body[field])) {
             return errorResponse(`${field} must be a string or null.`);
           }
         }
@@ -285,11 +458,7 @@ async function testToken(){
 
         const inserted = await env.DB.prepare(`
           INSERT INTO characters (
-            project_id,
-            name,
-            character_type,
-            description,
-            status
+            project_id, name, character_type, description, status
           )
           VALUES (?, ?, ?, ?, ?)
         `).bind(
@@ -310,13 +479,8 @@ async function testToken(){
           try {
             await env.DB.prepare(`
               INSERT INTO character_profiles (
-                character_id,
-                personality,
-                backstory,
-                appearance,
-                voice_description,
-                language,
-                target_audience
+                character_id, personality, backstory, appearance,
+                voice_description, language, target_audience
               )
               VALUES (?, ?, ?, ?, ?, ?, ?)
             `).bind(
@@ -353,7 +517,6 @@ async function testToken(){
           return errorResponse("Invalid character ID.");
         }
 
-        // GET CHARACTER
         if (method === "GET") {
           const character = await getCharacter(env.DB, id);
 
@@ -361,13 +524,9 @@ async function testToken(){
             return errorResponse("Character not found.", 404);
           }
 
-          return Response.json({
-            success: true,
-            character
-          });
+          return Response.json({ success: true, character });
         }
 
-        // UPDATE CHARACTER
         if (method === "PATCH") {
           const authError = await authorize(request, env);
           if (authError) return authError;
@@ -388,9 +547,7 @@ async function testToken(){
           const values = [];
 
           for (const field of CHARACTER_FIELDS) {
-            if (!Object.prototype.hasOwnProperty.call(body, field)) {
-              continue;
-            }
+            if (!Object.prototype.hasOwnProperty.call(body, field)) continue;
 
             if (!isText(body[field])) {
               return errorResponse(`${field} must be a string or null.`);
@@ -424,7 +581,6 @@ async function testToken(){
             `).bind(...values).run();
           }
 
-          // PARTIAL PROFILE UPDATE
           if (body.profile !== undefined) {
             const profileError = validateProfile(body.profile);
             if (profileError) return errorResponse(profileError);
@@ -437,19 +593,15 @@ async function testToken(){
             if (suppliedFields.length > 0) {
               const columns = suppliedFields.join(", ");
               const placeholders = suppliedFields.map(() => "?").join(", ");
-
               const updateClause = suppliedFields
                 .map(field => `${field} = excluded.${field}`)
                 .join(", ");
 
-              const profileValues = suppliedFields.map(
-                field => profile[field]
-              );
+              const profileValues = suppliedFields.map(field => profile[field]);
 
               await env.DB.prepare(`
                 INSERT INTO character_profiles (
-                  character_id,
-                  ${columns}
+                  character_id, ${columns}
                 )
                 VALUES (?, ${placeholders})
                 ON CONFLICT(character_id) DO UPDATE SET
@@ -464,7 +616,6 @@ async function testToken(){
           });
         }
 
-        // ARCHIVE CHARACTER
         if (method === "DELETE") {
           const authError = await authorize(request, env);
           if (authError) return authError;
