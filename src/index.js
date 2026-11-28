@@ -48,9 +48,10 @@ async function authorize(request, env) {
     return errorResponse("Admin API token is not configured.", 503);
   }
 
-  const authorization = request.headers.get("Authorization");
-
-  if (authorization !== `Bearer ${env.ADMIN_API_TOKEN}`) {
+  if (
+    request.headers.get("Authorization") !==
+    `Bearer ${env.ADMIN_API_TOKEN}`
+  ) {
     return errorResponse("Unauthorized.", 401);
   }
 
@@ -133,12 +134,11 @@ export default {
     const path = url.pathname;
 
     try {
-
       if (path === "/") {
         return Response.json({
           name: "Virtual Characters Studio",
           status: "online",
-          version: "0.2.0"
+          version: "0.3.0"
         });
       }
 
@@ -221,28 +221,32 @@ export default {
           return errorResponse("Project not found.", 404);
         }
 
-        const statements = [
-          env.DB.prepare(`
-            INSERT INTO characters (
-              project_id,
-              name,
-              character_type,
-              description,
-              status
-            )
-            VALUES (?, ?, ?, ?, ?)
-          `).bind(
-            projectId,
-            body.name.trim(),
-            body.character_type ?? null,
-            body.description ?? null,
+        const inserted = await env.DB.prepare(`
+          INSERT INTO characters (
+            project_id,
+            name,
+            character_type,
+            description,
             status
           )
-        ];
+          VALUES (?, ?, ?, ?, ?)
+        `).bind(
+          projectId,
+          body.name.trim(),
+          body.character_type ?? null,
+          body.description ?? null,
+          status
+        ).run();
+
+        const characterId = inserted.meta?.last_row_id;
+
+        if (!characterId) {
+          return errorResponse("Character creation failed.", 500);
+        }
 
         if (body.profile) {
-          statements.push(
-            env.DB.prepare(`
+          try {
+            await env.DB.prepare(`
               INSERT INTO character_profiles (
                 character_id,
                 personality,
@@ -252,28 +256,28 @@ export default {
                 language,
                 target_audience
               )
-              SELECT
-                last_insert_rowid(), ?, ?, ?, ?, ?, ?
+              VALUES (?, ?, ?, ?, ?, ?, ?)
             `).bind(
+              characterId,
               body.profile.personality ?? null,
               body.profile.backstory ?? null,
               body.profile.appearance ?? null,
               body.profile.voice_description ?? null,
               body.profile.language ?? null,
               body.profile.target_audience ?? null
-            )
-          );
+            ).run();
+          } catch (error) {
+            await env.DB.prepare(
+              "DELETE FROM characters WHERE id = ?"
+            ).bind(characterId).run();
+
+            throw error;
+          }
         }
-
-        await env.DB.batch(statements);
-
-        const latest = await env.DB.prepare(
-          "SELECT last_insert_rowid() AS id"
-        ).first();
 
         return Response.json({
           success: true,
-          character: await getCharacter(env.DB, latest.id)
+          character: await getCharacter(env.DB, characterId)
         }, { status: 201 });
       }
 
@@ -287,6 +291,7 @@ export default {
           return errorResponse("Invalid character ID.");
         }
 
+        // GET CHARACTER
         if (method === "GET") {
           const character = await getCharacter(env.DB, id);
 
@@ -300,6 +305,7 @@ export default {
           });
         }
 
+        // UPDATE CHARACTER
         if (method === "PATCH") {
           const authError = await authorize(request, env);
           if (authError) return authError;
@@ -328,8 +334,10 @@ export default {
               return errorResponse(`${field} must be a string or null.`);
             }
 
-            if (field === "name" &&
-                (typeof body.name !== "string" || !body.name.trim())) {
+            if (
+              field === "name" &&
+              (typeof body.name !== "string" || !body.name.trim())
+            ) {
               return errorResponse("Name cannot be empty.");
             }
 
@@ -354,37 +362,38 @@ export default {
             `).bind(...values).run();
           }
 
+          // PARTIAL PROFILE UPDATE
           if (body.profile !== undefined) {
             const profileError = validateProfile(body.profile);
             if (profileError) return errorResponse(profileError);
 
-            await env.DB.prepare(`
-              INSERT INTO character_profiles (
-                character_id,
-                personality,
-                backstory,
-                appearance,
-                voice_description,
-                language,
-                target_audience
-              )
-              VALUES (?, ?, ?, ?, ?, ?, ?)
-              ON CONFLICT(character_id) DO UPDATE SET
-                personality = excluded.personality,
-                backstory = excluded.backstory,
-                appearance = excluded.appearance,
-                voice_description = excluded.voice_description,
-                language = excluded.language,
-                target_audience = excluded.target_audience
-            `).bind(
-              id,
-              body.profile.personality ?? null,
-              body.profile.backstory ?? null,
-              body.profile.appearance ?? null,
-              body.profile.voice_description ?? null,
-              body.profile.language ?? null,
-              body.profile.target_audience ?? null
-            ).run();
+            const profile = body.profile;
+            const suppliedFields = PROFILE_FIELDS.filter(field =>
+              Object.prototype.hasOwnProperty.call(profile, field)
+            );
+
+            if (suppliedFields.length > 0) {
+              const columns = suppliedFields.join(", ");
+              const placeholders = suppliedFields.map(() => "?").join(", ");
+
+              const updateClause = suppliedFields
+                .map(field => `${field} = excluded.${field}`)
+                .join(", ");
+
+              const profileValues = suppliedFields.map(
+                field => profile[field]
+              );
+
+              await env.DB.prepare(`
+                INSERT INTO character_profiles (
+                  character_id,
+                  ${columns}
+                )
+                VALUES (?, ${placeholders})
+                ON CONFLICT(character_id) DO UPDATE SET
+                  ${updateClause}
+              `).bind(id, ...profileValues).run();
+            }
           }
 
           return Response.json({
@@ -393,7 +402,7 @@ export default {
           });
         }
 
-        // ARCHIVE CHARACTER INSTEAD OF DELETING HISTORY
+        // ARCHIVE CHARACTER
         if (method === "DELETE") {
           const authError = await authorize(request, env);
           if (authError) return authError;
