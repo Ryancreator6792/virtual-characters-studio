@@ -8,56 +8,428 @@ import { mockAdapter } from "./ai/adapters/mock-adapter.js";
 import { cloudflareAdapter } from "./ai/adapters/cloudflare-adapter.js";
 import { generateWithAI } from "./ai/ai-service.js";
 
-if (!hasAdapter("mock")) {
-  registerAdapter("mock", mockAdapter);
+if (!hasAdapter("mock")) registerAdapter("mock", mockAdapter);
+if (!hasAdapter("cloudflare")) registerAdapter("cloudflare", cloudflareAdapter);
+
+const PROFILE_FIELDS = [
+  "personality",
+  "backstory",
+  "appearance",
+  "voice_description",
+  "language",
+  "target_audience"
+];
+
+const CHARACTER_FIELDS = [
+  "name",
+  "character_type",
+  "description",
+  "status"
+];
+
+function errorResponse(message, status = 400) {
+  return Response.json({ error: message }, { status });
 }
 
-if (!hasAdapter("cloudflare")) {
-  registerAdapter("cloudflare", cloudflareAdapter);
+async function readBody(request) {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+function isText(value) {
+  return value === null || typeof value === "string";
+}
+
+async function authorize(request, env) {
+  if (!env.ADMIN_API_TOKEN) {
+    return errorResponse("Admin API token is not configured.", 503);
+  }
+
+  const authorization = request.headers.get("Authorization");
+
+  if (authorization !== `Bearer ${env.ADMIN_API_TOKEN}`) {
+    return errorResponse("Unauthorized.", 401);
+  }
+
+  return null;
+}
+
+async function getCharacter(db, id) {
+  return db.prepare(`
+    SELECT
+      c.id,
+      c.project_id,
+      c.name,
+      c.character_type,
+      c.description,
+      c.status,
+      c.created_at,
+      p.personality,
+      p.backstory,
+      p.appearance,
+      p.voice_description,
+      p.language,
+      p.target_audience
+    FROM characters c
+    LEFT JOIN character_profiles p
+      ON p.character_id = c.id
+    WHERE c.id = ?
+  `).bind(id).first();
+}
+
+async function listCharacters(db) {
+  const result = await db.prepare(`
+    SELECT
+      c.id,
+      c.project_id,
+      c.name,
+      c.character_type,
+      c.description,
+      c.status,
+      c.created_at,
+      p.personality,
+      p.backstory,
+      p.appearance,
+      p.voice_description,
+      p.language,
+      p.target_audience
+    FROM characters c
+    LEFT JOIN character_profiles p
+      ON p.character_id = c.id
+    ORDER BY c.id DESC
+  `).all();
+
+  return result.results || [];
+}
+
+function validateProfile(profile) {
+  if (
+    !profile ||
+    typeof profile !== "object" ||
+    Array.isArray(profile)
+  ) {
+    return "profile must be a JSON object.";
+  }
+
+  for (const field of PROFILE_FIELDS) {
+    if (
+      Object.prototype.hasOwnProperty.call(profile, field) &&
+      !isText(profile[field])
+    ) {
+      return `profile.${field} must be a string or null.`;
+    }
+  }
+
+  return null;
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const method = request.method;
+    const path = url.pathname;
 
-    if (url.pathname === "/") {
-      return Response.json({
-        name: "Virtual Characters Studio",
-        status: "online",
-        message: "AI Studio foundation is ready.",
-        version: "0.1.0"
-      });
-    }
+    try {
 
-    if (url.pathname === "/health") {
-      return Response.json({
-        status: "healthy",
-        timestamp: new Date().toISOString()
-      });
-    }
+      if (path === "/") {
+        return Response.json({
+          name: "Virtual Characters Studio",
+          status: "online",
+          version: "0.2.0"
+        });
+      }
 
-    if (url.pathname === "/api/db-check") {
-      const result = await env.DB
-        .prepare("SELECT COUNT(*) AS total FROM projects")
-        .first();
+      if (path === "/health") {
+        return Response.json({
+          status: "healthy",
+          timestamp: new Date().toISOString()
+        });
+      }
 
-      return Response.json({
-        database: "connected",
-        projects_count: result.total
-      });
-    }
+      if (path === "/api/db-check") {
+        const result = await env.DB
+          .prepare("SELECT COUNT(*) AS total FROM projects")
+          .first();
 
-    if (url.pathname === "/api/ai/providers") {
-      const providers = listProviders();
+        return Response.json({
+          database: "connected",
+          projects_count: result.total
+        });
+      }
 
-      return Response.json({
-        providers,
-        total: providers.length
-      });
-    }
+      // LIST CHARACTERS
+      if (path === "/api/characters" && method === "GET") {
+        const characters = await listCharacters(env.DB);
 
-    if (url.pathname === "/api/ai/mock-test") {
-      try {
+        return Response.json({
+          success: true,
+          total: characters.length,
+          characters
+        });
+      }
+
+      // CREATE CHARACTER
+      if (path === "/api/characters" && method === "POST") {
+        const authError = await authorize(request, env);
+        if (authError) return authError;
+
+        const body = await readBody(request);
+
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          return errorResponse("Invalid JSON body.");
+        }
+
+        const projectId = Number(body.project_id);
+
+        if (!Number.isSafeInteger(projectId) || projectId <= 0) {
+          return errorResponse("Valid project_id is required.");
+        }
+
+        if (typeof body.name !== "string" || !body.name.trim()) {
+          return errorResponse("Character name is required.");
+        }
+
+        for (const field of ["character_type", "description"]) {
+          if (
+            body[field] !== undefined &&
+            !isText(body[field])
+          ) {
+            return errorResponse(`${field} must be a string or null.`);
+          }
+        }
+
+        const status = body.status ?? "draft";
+
+        if (!["draft", "active", "paused", "archived"].includes(status)) {
+          return errorResponse("Invalid character status.");
+        }
+
+        if (body.profile !== undefined && body.profile !== null) {
+          const profileError = validateProfile(body.profile);
+          if (profileError) return errorResponse(profileError);
+        }
+
+        const project = await env.DB
+          .prepare("SELECT id FROM projects WHERE id = ?")
+          .bind(projectId)
+          .first();
+
+        if (!project) {
+          return errorResponse("Project not found.", 404);
+        }
+
+        const statements = [
+          env.DB.prepare(`
+            INSERT INTO characters (
+              project_id,
+              name,
+              character_type,
+              description,
+              status
+            )
+            VALUES (?, ?, ?, ?, ?)
+          `).bind(
+            projectId,
+            body.name.trim(),
+            body.character_type ?? null,
+            body.description ?? null,
+            status
+          )
+        ];
+
+        if (body.profile) {
+          statements.push(
+            env.DB.prepare(`
+              INSERT INTO character_profiles (
+                character_id,
+                personality,
+                backstory,
+                appearance,
+                voice_description,
+                language,
+                target_audience
+              )
+              SELECT
+                last_insert_rowid(), ?, ?, ?, ?, ?, ?
+            `).bind(
+              body.profile.personality ?? null,
+              body.profile.backstory ?? null,
+              body.profile.appearance ?? null,
+              body.profile.voice_description ?? null,
+              body.profile.language ?? null,
+              body.profile.target_audience ?? null
+            )
+          );
+        }
+
+        await env.DB.batch(statements);
+
+        const latest = await env.DB.prepare(
+          "SELECT last_insert_rowid() AS id"
+        ).first();
+
+        return Response.json({
+          success: true,
+          character: await getCharacter(env.DB, latest.id)
+        }, { status: 201 });
+      }
+
+      // CHARACTER BY ID
+      const match = path.match(/^\/api\/characters\/(\d+)$/);
+
+      if (match) {
+        const id = Number(match[1]);
+
+        if (!Number.isSafeInteger(id) || id <= 0) {
+          return errorResponse("Invalid character ID.");
+        }
+
+        if (method === "GET") {
+          const character = await getCharacter(env.DB, id);
+
+          if (!character) {
+            return errorResponse("Character not found.", 404);
+          }
+
+          return Response.json({
+            success: true,
+            character
+          });
+        }
+
+        if (method === "PATCH") {
+          const authError = await authorize(request, env);
+          if (authError) return authError;
+
+          const body = await readBody(request);
+
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            return errorResponse("Invalid JSON body.");
+          }
+
+          const current = await getCharacter(env.DB, id);
+
+          if (!current) {
+            return errorResponse("Character not found.", 404);
+          }
+
+          const updates = [];
+          const values = [];
+
+          for (const field of CHARACTER_FIELDS) {
+            if (!Object.prototype.hasOwnProperty.call(body, field)) {
+              continue;
+            }
+
+            if (!isText(body[field])) {
+              return errorResponse(`${field} must be a string or null.`);
+            }
+
+            if (field === "name" &&
+                (typeof body.name !== "string" || !body.name.trim())) {
+              return errorResponse("Name cannot be empty.");
+            }
+
+            if (
+              field === "status" &&
+              !["draft", "active", "paused", "archived"].includes(body.status)
+            ) {
+              return errorResponse("Invalid character status.");
+            }
+
+            updates.push(`${field} = ?`);
+            values.push(field === "name" ? body.name.trim() : body[field]);
+          }
+
+          if (updates.length) {
+            values.push(id);
+
+            await env.DB.prepare(`
+              UPDATE characters
+              SET ${updates.join(", ")}
+              WHERE id = ?
+            `).bind(...values).run();
+          }
+
+          if (body.profile !== undefined) {
+            const profileError = validateProfile(body.profile);
+            if (profileError) return errorResponse(profileError);
+
+            await env.DB.prepare(`
+              INSERT INTO character_profiles (
+                character_id,
+                personality,
+                backstory,
+                appearance,
+                voice_description,
+                language,
+                target_audience
+              )
+              VALUES (?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(character_id) DO UPDATE SET
+                personality = excluded.personality,
+                backstory = excluded.backstory,
+                appearance = excluded.appearance,
+                voice_description = excluded.voice_description,
+                language = excluded.language,
+                target_audience = excluded.target_audience
+            `).bind(
+              id,
+              body.profile.personality ?? null,
+              body.profile.backstory ?? null,
+              body.profile.appearance ?? null,
+              body.profile.voice_description ?? null,
+              body.profile.language ?? null,
+              body.profile.target_audience ?? null
+            ).run();
+          }
+
+          return Response.json({
+            success: true,
+            character: await getCharacter(env.DB, id)
+          });
+        }
+
+        // ARCHIVE CHARACTER INSTEAD OF DELETING HISTORY
+        if (method === "DELETE") {
+          const authError = await authorize(request, env);
+          if (authError) return authError;
+
+          const current = await getCharacter(env.DB, id);
+
+          if (!current) {
+            return errorResponse("Character not found.", 404);
+          }
+
+          await env.DB.prepare(`
+            UPDATE characters
+            SET status = 'archived'
+            WHERE id = ?
+          `).bind(id).run();
+
+          return Response.json({
+            success: true,
+            archived: true,
+            character_id: id
+          });
+        }
+      }
+
+      // AI PROVIDERS
+      if (path === "/api/ai/providers") {
+        const providers = listProviders();
+
+        return Response.json({
+          providers,
+          total: providers.length
+        });
+      }
+
+      // MOCK AI TEST
+      if (path === "/api/ai/mock-test") {
         const result = await generateWithAI({
           provider: "mock",
           task: "system_test",
@@ -70,48 +442,37 @@ export default {
           test: "successful",
           result
         });
-      } catch (error) {
-        return Response.json(
-          {
-            test: "failed",
-            error: error.message
-          },
-          { status: 500 }
-        );
       }
-    }
 
-    if (url.pathname === "/api/ai/failure-test") {
-      try {
-        await generateWithAI({
-          provider: "mock",
-          task: "failure_test",
-          input: {
-            message: "Test AI failure logging."
-          }
-        }, {
-          env,
-          forceFailure: true
-        });
+      // AI FAILURE TEST
+      if (path === "/api/ai/failure-test") {
+        try {
+          await generateWithAI({
+            provider: "mock",
+            task: "failure_test",
+            input: {
+              message: "Test AI failure logging."
+            }
+          }, {
+            env,
+            forceFailure: true
+          });
 
-        return Response.json({
-          test: "failed",
-          message: "Expected failure was not triggered."
-        });
-      } catch (error) {
-        return Response.json(
-          {
+          return Response.json({
+            test: "failed",
+            message: "Expected failure was not triggered."
+          });
+        } catch (error) {
+          return Response.json({
             test: "successful",
             failure_simulated: true,
             error: error.message
-          },
-          { status: 500 }
-        );
+          }, { status: 500 });
+        }
       }
-    }
 
-    if (url.pathname === "/api/ai/cloudflare-test") {
-      try {
+      // CLOUDFLARE AI TEST
+      if (path === "/api/ai/cloudflare-test") {
         const result = await generateWithAI({
           provider: "cloudflare",
           task: "system_test",
@@ -124,20 +485,15 @@ export default {
           test: "successful",
           result
         });
-      } catch (error) {
-        return Response.json(
-          {
-            test: "failed",
-            error: error.message
-          },
-          { status: 500 }
-        );
       }
-    }
 
-    return Response.json(
-      { error: "Not found" },
-      { status: 404 }
-    );
+      return errorResponse("Not found.", 404);
+
+    } catch (error) {
+      return Response.json({
+        error: "Internal server error.",
+        message: error.message
+      }, { status: 500 });
+    }
   }
 };
