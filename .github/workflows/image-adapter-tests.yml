@@ -9,6 +9,7 @@ on:
       - "src/ai/**"
       - "tests/**"
       - ".github/workflows/image-adapter-tests.yml"
+
   pull_request:
     branches:
       - main
@@ -16,6 +17,7 @@ on:
       - "src/ai/**"
       - "tests/**"
       - ".github/workflows/image-adapter-tests.yml"
+
   workflow_dispatch:
 
 permissions:
@@ -23,7 +25,7 @@ permissions:
 
 jobs:
   image-adapter-tests:
-    name: Run Image Adapter, Job Store and Lifecycle Tests
+    name: Run Image Adapter, Job Store, Lifecycle and Service Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -43,3 +45,6 @@ jobs:
 
       - name: Run image job lifecycle tests
         run: node --experimental-default-type=module tests/image-job-lifecycle.test.mjs
+
+      - name: Run image job service tests
+        run: node --experimental-default-type=module tests/image-job-service.test.mjs
