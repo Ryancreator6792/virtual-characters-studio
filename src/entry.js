@@ -2,9 +2,94 @@
 import originalWorker from "./index.js";
 import { handleCharacterPortrait } from "./ai/image-route.js";
 
+function portraitTestPage() {
+  return `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portrait API Test</title>
+<style>
+body{font-family:Arial;background:#111827;color:white;padding:20px}
+main{max-width:500px;margin:auto}
+input,button{width:100%;padding:14px;margin-top:12px;box-sizing:border-box;border-radius:8px}
+input{background:#1f2937;color:white;border:1px solid #374151}
+button{background:#2563eb;color:white;border:0;font-size:16px}
+#result{white-space:pre-wrap;direction:ltr;text-align:left;line-height:1.7;margin-top:20px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h2>آزمایش مسیر تولید تصویر</h2>
+<p>این تست نباید هیچ تصویر پولی تولید کند.</p>
+
+<label>شناسه کاراکتر</label>
+<input id="characterId" type="number" min="1" value="1">
+
+<label>ADMIN_API_TOKEN</label>
+<input id="token" type="password" autocomplete="off" placeholder="رمز امنیتی">
+
+<button id="testButton" onclick="runTest()">اجرای تست امن</button>
+<div id="result"></div>
+</main>
+
+<script>
+async function runTest(){
+ const id=document.getElementById("characterId").value.trim();
+ const token=document.getElementById("token").value;
+ const result=document.getElementById("result");
+ const button=document.getElementById("testButton");
+
+ if(!id || !/^[1-9][0-9]*$/.test(id)){
+  result.textContent="شناسه کاراکتر معتبر وارد کن.";
+  return;
+ }
+
+ if(!token){
+  result.textContent="رمز امنیتی را وارد کن.";
+  return;
+ }
+
+ button.disabled=true;
+ result.textContent="در حال ارسال درخواست امن...";
+
+ try{
+  const response=await fetch("/api/characters/"+id+"/portrait",{
+   method:"POST",
+   headers:{
+    "Authorization":"Bearer "+token
+   }
+  });
+
+  const body=await response.text();
+
+  result.textContent=
+   "HTTP Status: "+response.status+
+   "\\n\\nResponse:\\n"+body+
+   "\\n\\nExpected: HTTP 503 - Image generation is disabled.";
+ }catch(error){
+  result.textContent="Connection error: "+error.message;
+ }finally{
+  button.disabled=false;
+ }
+}
+</script>
+</body>
+</html>`;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    if (url.pathname === "/portrait-test" && request.method === "GET") {
+      return new Response(portraitTestPage(), {
+        headers: {
+          "Content-Type": "text/html; charset=UTF-8",
+          "Cache-Control": "no-store"
+        }
+      });
+    }
 
     const portraitMatch = url.pathname.match(
       /^\/api\/characters\/(\d+)\/portrait$/
