@@ -17,6 +17,14 @@ function decodeBase64Image(base64) {
 }
 
 export async function generateCharacterPortrait(env, prompt) {
+  // Independent cost protection.
+  // The paid model cannot run unless explicitly enabled.
+  if (env?.IMAGE_GENERATION_ENABLED !== "true") {
+    throw new Error(
+      "Image generation is disabled. Explicit owner approval is required."
+    );
+  }
+
   if (!env?.AI || typeof env.AI.run !== "function") {
     throw new Error("Cloudflare AI binding is unavailable.");
   }
