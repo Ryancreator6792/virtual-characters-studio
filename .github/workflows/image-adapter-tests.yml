@@ -1,0 +1,38 @@
+name: Image Adapter Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/ai/**"
+      - "tests/**"
+      - ".github/workflows/image-adapter-tests.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/ai/**"
+      - "tests/**"
+      - ".github/workflows/image-adapter-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image-adapter-tests:
+    name: Run Image Adapter Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run image adapter executor tests
+        run: node --experimental-default-type=module tests/image-adapter-executor.test.mjs
