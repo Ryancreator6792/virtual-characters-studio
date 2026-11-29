@@ -1,5 +1,5 @@
 
-name: Image Adapter and Job Store Tests
+name: Image Adapter, Job Store and Route Tests
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "src/ai/**"
+      - "src/entry.js"
       - "tests/**"
       - ".github/workflows/image-adapter-tests.yml"
 
@@ -15,6 +16,7 @@ on:
       - main
     paths:
       - "src/ai/**"
+      - "src/entry.js"
       - "tests/**"
       - ".github/workflows/image-adapter-tests.yml"
 
@@ -25,7 +27,7 @@ permissions:
 
 jobs:
   image-adapter-tests:
-    name: Run Image Adapter, Job Store, Lifecycle and Service Tests
+    name: Run Image Adapter, Job Store, Lifecycle, Service and Route Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -48,3 +50,6 @@ jobs:
 
       - name: Run image job service tests
         run: node --experimental-default-type=module tests/image-job-service.test.mjs
+
+      - name: Run image job route tests
+        run: node --experimental-default-type=module tests/image-job-route.test.mjs
