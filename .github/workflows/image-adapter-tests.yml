@@ -1,4 +1,5 @@
-name: Image Adapter Tests
+
+name: Image Adapter and Job Store Tests
 
 on:
   push:
@@ -22,7 +23,7 @@ permissions:
 
 jobs:
   image-adapter-tests:
-    name: Run Image Adapter Tests
+    name: Run Image Adapter and Job Store Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -36,3 +37,6 @@ jobs:
 
       - name: Run image adapter executor tests
         run: node --experimental-default-type=module tests/image-adapter-executor.test.mjs
+
+      - name: Run image job store tests
+        run: node --experimental-default-type=module tests/image-job-store.test.mjs
