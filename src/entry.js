@@ -2,6 +2,7 @@
 import originalWorker from "./index.js";
 import { handleCharacterPortrait } from "./ai/image-route.js";
 import { handleImageProviders } from "./ai/image-provider-route.js";
+import { handleImageJobRoutes } from "./ai/image-job-route.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -94,6 +95,13 @@ export default {
 
     if (url.pathname === "/api/image-providers") {
       return handleImageProviders(request);
+    }
+
+    // Image job management routes
+    const imageJobResponse = await handleImageJobRoutes(request, env);
+
+    if (imageJobResponse) {
+      return imageJobResponse;
     }
 
     const portraitMatch = url.pathname.match(
