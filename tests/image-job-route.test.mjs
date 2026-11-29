@@ -417,5 +417,42 @@ test("rejects an invalid image job list limit", async () => {
   const body = await responseJson(response);
 
   assert.equal(response.status, 400);
-  assert.equal(body.error, "limit must be a positive integer.");
+  assert.equal(
+    body.error,
+    "limit must be a positive integer."
+  );
+});
+
+test("rejects an invalid character ID filter", async () => {
+  const { db } = createMockDatabase();
+
+  const response = await handleImageJobRoutes(
+    makeRequest("/api/image-jobs?characterId=invalid"),
+    createEnv(db)
+  );
+
+  const body = await responseJson(response);
+
+  assert.equal(response.status, 400);
+  assert.equal(
+    body.error,
+    "characterId must be a positive integer."
+  );
+});
+
+test("rejects a non-numeric image job list limit", async () => {
+  const { db } = createMockDatabase();
+
+  const response = await handleImageJobRoutes(
+    makeRequest("/api/image-jobs?limit=abc"),
+    createEnv(db)
+  );
+
+  const body = await responseJson(response);
+
+  assert.equal(response.status, 400);
+  assert.equal(
+    body.error,
+    "limit must be a positive integer."
+  );
 });
