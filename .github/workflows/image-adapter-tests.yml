@@ -53,3 +53,6 @@ jobs:
 
       - name: Run image job route tests
         run: node --experimental-default-type=module tests/image-job-route.test.mjs
+
+      - name: Run image job readiness route tests
+        run: node --experimental-default-type=module tests/image-job-readiness-route.test.mjs
