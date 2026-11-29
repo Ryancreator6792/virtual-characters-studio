@@ -45,6 +45,8 @@ function createMockD1() {
       },
 
       async run() {
+        const values = this.values;
+
         if (normalized.startsWith("INSERT INTO image_jobs")) {
           const [
             characterId,
@@ -53,7 +55,7 @@ function createMockD1() {
             prompt,
             idempotencyKey,
             metadataJson
-          ] = this.values;
+          ] = values;
 
           const now = new Date().toISOString();
 
@@ -89,26 +91,33 @@ function createMockD1() {
         }
 
         if (normalized.startsWith("UPDATE image_jobs")) {
-          const values = this.values;
-          const allowedCount =
-            (normalized.match(/status IN \(/)?.[0] ? 0 : 0);
-
           const statusMatch = normalized.match(
             /status IN \(([^)]+)\)/
           );
 
-          const allowedStatuses = statusMatch
-            ? statusMatch[1].split(",").map(() => values[values.length - statusMatch[1].split(",").length + arguments.length])
-            : [];
+          if (!statusMatch) {
+            throw new Error("Missing status condition in mock UPDATE.");
+          }
 
-          const idIndex = values.length - (statusMatch
-            ? statusMatch[1].split(",").length
-            : 0) - 1;
+          const statusCount = statusMatch[1]
+            .split(",")
+            .length;
 
+          const idIndex = values.length - statusCount - 1;
           const id = values[idIndex];
-          const current = rows.find(row => row.id === id);
 
-          if (!current || !allowedStatuses.includes(current.status)) {
+          const allowedStatuses = values.slice(
+            idIndex + 1
+          );
+
+          const current = rows.find(
+            row => row.id === id
+          );
+
+          if (
+            !current ||
+            !allowedStatuses.includes(current.status)
+          ) {
             return {
               success: true,
               meta: { changes: 0 }
@@ -122,6 +131,7 @@ function createMockD1() {
             current.completed_at = null;
             current.error_code = null;
             current.error_message = null;
+
           } else if (normalized.includes("status = 'succeeded'")) {
             current.status = "succeeded";
             current.result_storage_key = values[0];
@@ -129,16 +139,19 @@ function createMockD1() {
             current.error_code = null;
             current.error_message = null;
             current.completed_at = new Date().toISOString();
+
           } else if (normalized.includes("status = 'failed'")) {
             current.status = "failed";
             current.error_code = values[0];
             current.error_message = values[1];
             current.completed_at = new Date().toISOString();
+
           } else if (normalized.includes("status = 'cancelled'")) {
             current.status = "cancelled";
             current.completed_at = new Date().toISOString();
+
           } else {
-            throw new Error("Unsupported mock update query.");
+            throw new Error("Unsupported mock UPDATE query.");
           }
 
           current.updated_at = new Date().toISOString();
@@ -154,10 +167,7 @@ function createMockD1() {
     };
   }
 
-  return {
-    prepare,
-    _rows: rows
-  };
+  return { prepare };
 }
 
 async function createQueuedJob(db) {
