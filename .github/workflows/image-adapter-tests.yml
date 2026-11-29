@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   image-adapter-tests:
-    name: Run Image Adapter and Job Store Tests
+    name: Run Image Adapter, Job Store and Lifecycle Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -40,3 +40,6 @@ jobs:
 
       - name: Run image job store tests
         run: node --experimental-default-type=module tests/image-job-store.test.mjs
+
+      - name: Run image job lifecycle tests
+        run: node --experimental-default-type=module tests/image-job-lifecycle.test.mjs
