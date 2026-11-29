@@ -1,6 +1,7 @@
 
 import originalWorker from "./index.js";
 import { handleCharacterPortrait } from "./ai/image-route.js";
+import { handleImageProviders } from "./ai/image-provider-route.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -89,6 +90,10 @@ export default {
           "Cache-Control": "no-store"
         }
       });
+    }
+
+    if (url.pathname === "/api/image-providers") {
+      return handleImageProviders(request);
     }
 
     const portraitMatch = url.pathname.match(
