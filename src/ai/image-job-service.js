@@ -25,6 +25,25 @@ function validateCharacterId(value) {
   return id;
 }
 
+function validateMetadata(metadata) {
+  if (metadata === null) {
+    return {};
+  }
+
+  if (
+    typeof metadata !== "object" ||
+    Array.isArray(metadata) ||
+    (
+      Object.getPrototypeOf(metadata) !== Object.prototype &&
+      Object.getPrototypeOf(metadata) !== null
+    )
+  ) {
+    throw new Error("metadata must be a plain object or null.");
+  }
+
+  return metadata;
+}
+
 function buildPortraitPrompt(character) {
   const name = character.name || "Original fictional character";
   const description = character.description || "";
@@ -74,6 +93,7 @@ export async function createCharacterPortraitJob({
   validateDatabase(db);
 
   const id = validateCharacterId(characterId);
+  const safeInputMetadata = validateMetadata(metadata);
 
   const character = await db.prepare(`
     SELECT
@@ -96,7 +116,7 @@ export async function createCharacterPortraitJob({
   const prompt = buildPortraitPrompt(character);
 
   const safeMetadata = {
-    ...(metadata || {}),
+    ...safeInputMetadata,
     characterName: character.name || null,
     promptVersion: "portrait-v1"
   };
