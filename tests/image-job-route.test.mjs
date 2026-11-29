@@ -391,3 +391,31 @@ test("rejects unsupported methods on a matched route", async () => {
 
   assert.equal(response.status, 405);
 });
+
+test("rejects an invalid image job status filter", async () => {
+  const { db } = createMockDatabase();
+
+  const response = await handleImageJobRoutes(
+    makeRequest("/api/image-jobs?status=unknown"),
+    createEnv(db)
+  );
+
+  const body = await responseJson(response);
+
+  assert.equal(response.status, 400);
+  assert.equal(body.error, "Invalid image job status.");
+});
+
+test("rejects an invalid image job list limit", async () => {
+  const { db } = createMockDatabase();
+
+  const response = await handleImageJobRoutes(
+    makeRequest("/api/image-jobs?limit=0"),
+    createEnv(db)
+  );
+
+  const body = await responseJson(response);
+
+  assert.equal(response.status, 400);
+  assert.equal(body.error, "limit must be a positive integer.");
+});
