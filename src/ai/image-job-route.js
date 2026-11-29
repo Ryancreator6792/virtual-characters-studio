@@ -31,14 +31,16 @@ function isPlainObject(value) {
   }
 
   const prototype = Object.getPrototypeOf(value);
-
   return prototype === Object.prototype || prototype === null;
 }
 
 function errorStatus(error) {
   const message = error?.message || "";
 
-  if (message === "Image job not found.") {
+  if (
+    message === "Image job not found." ||
+    message === "Character not found."
+  ) {
     return 404;
   }
 
@@ -114,10 +116,6 @@ export async function handleImageJobRoutes(request, env) {
   }
 
   try {
-    // CREATE A QUEUED PORTRAIT JOB
-    // This route only creates a database record.
-    // It never executes image generation.
-
     if (collectionMatch && method === "POST") {
       const body = await readJson(request);
 
@@ -144,8 +142,6 @@ export async function handleImageJobRoutes(request, env) {
       }, result.created ? 201 : 200);
     }
 
-    // LIST IMAGE JOBS
-
     if (collectionMatch && method === "GET") {
       const characterId = url.searchParams.has("characterId")
         ? url.searchParams.get("characterId")
@@ -168,8 +164,6 @@ export async function handleImageJobRoutes(request, env) {
       });
     }
 
-    // CANCEL A JOB
-
     if (cancelMatch && method === "POST") {
       const result = await cancelCharacterPortraitJob({
         db: env.DB,
@@ -181,8 +175,6 @@ export async function handleImageJobRoutes(request, env) {
         ...result
       });
     }
-
-    // GET A SINGLE JOB
 
     if (jobMatch && method === "GET") {
       const job = await getCharacterPortraitJob({
