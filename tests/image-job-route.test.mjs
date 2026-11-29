@@ -6,7 +6,7 @@ import {
   handleImageJobRoutes
 } from "../src/ai/image-job-route.js";
 
-function createMockDatabase() {
+function createMockDatabase({ characterExists = true } = {}) {
   const jobs = new Map();
   let nextId = 1;
 
@@ -33,7 +33,7 @@ function createMockDatabase() {
 
           async first() {
             if (sql.includes("FROM characters")) {
-              return character;
+              return characterExists ? character : null;
             }
 
             if (sql.includes("FROM image_jobs")) {
@@ -261,6 +261,28 @@ test("creates a queued job without generating an image", async () => {
   assert.equal(body.created, true);
   assert.equal(body.job.status, "queued");
   assert.equal(jobs.size, 1);
+});
+
+test("returns 404 when the character does not exist", async () => {
+  const { db, jobs } = createMockDatabase({
+    characterExists: false
+  });
+
+  const response = await handleImageJobRoutes(
+    makeRequest("/api/image-jobs", {
+      method: "POST",
+      body: {
+        characterId: 999
+      }
+    }),
+    createEnv(db)
+  );
+
+  const body = await responseJson(response);
+
+  assert.equal(response.status, 404);
+  assert.equal(body.error, "Character not found.");
+  assert.equal(jobs.size, 0);
 });
 
 test("gets a job by ID", async () => {
