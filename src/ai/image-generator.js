@@ -1,5 +1,5 @@
 
-const IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
+import { resolveImageProvider } from "./image-provider-registry.js";
 
 function decodeBase64Image(base64) {
   if (typeof base64 !== "string" || !base64.length) {
@@ -16,17 +16,26 @@ function decodeBase64Image(base64) {
   return bytes;
 }
 
-export async function generateCharacterPortrait(env, prompt) {
+export async function generateCharacterPortrait(
+  env,
+  prompt,
+  providerId = "cloudflare_flux"
+) {
   // Independent cost protection.
-  // The paid model cannot run unless explicitly enabled.
+  // This check must remain before provider resolution or AI execution.
   if (env?.IMAGE_GENERATION_ENABLED !== "true") {
     throw new Error(
       "Image generation is disabled. Explicit owner approval is required."
     );
   }
 
-  if (!env?.AI || typeof env.AI.run !== "function") {
-    throw new Error("Cloudflare AI binding is unavailable.");
+  // Resolve the provider from the central registry.
+  const provider = resolveImageProvider(env, providerId);
+
+  if (provider.adapter !== "cloudflare") {
+    throw new Error(
+      `Unsupported image adapter: ${provider.adapter}`
+    );
   }
 
   if (typeof prompt !== "string" || prompt.trim().length < 20) {
@@ -36,13 +45,13 @@ export async function generateCharacterPortrait(env, prompt) {
   const form = new FormData();
 
   form.set("prompt", prompt.trim());
-  form.set("width", "1024");
-  form.set("height", "1024");
+  form.set("width", String(provider.capabilities.width));
+  form.set("height", String(provider.capabilities.height));
   form.set("guidance", "4");
 
   const request = new Response(form);
 
-  const result = await env.AI.run(IMAGE_MODEL, {
+  const result = await env.AI.run(provider.model, {
     multipart: {
       body: request.body,
       contentType: request.headers.get("content-type")
@@ -54,7 +63,8 @@ export async function generateCharacterPortrait(env, prompt) {
   }
 
   return {
-    model: IMAGE_MODEL,
+    provider: provider.id,
+    model: provider.model,
     image: decodeBase64Image(result.image),
     usage: result.usage ?? null
   };
