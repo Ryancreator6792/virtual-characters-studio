@@ -111,8 +111,6 @@ export async function processImageJob({ env, jobId }) {
     job.providerId
   );
 
-  // Reserve budget before changing the job status
-  // or making any provider request.
   const attempt = Number(job.attemptCount || 0) + 1;
 
   let budgetReservation;
@@ -149,15 +147,13 @@ export async function processImageJob({ env, jobId }) {
       jobId: job.id
     });
   } catch (error) {
-    // No provider request has been made yet.
-    // It is safe to release this reservation.
     try {
       await releaseImageJobBudget({
         db: env.DB,
         requestKey: budgetReservation.requestKey
       });
     } catch {
-      // Keep the original transition error.
+      // Preserve the original transition error.
     }
 
     const message = error?.message || "";
@@ -193,22 +189,37 @@ export async function processImageJob({ env, jobId }) {
       prompt: job.prompt
     });
 
-    // The provider has returned successfully.
-    // Settle the reservation immediately, before storage.
-    // This prevents a storage failure from refunding
-    // a model execution that may already have incurred cost.
-    await settleImageJobBudget({
-      db: env.DB,
-      requestKey: budgetReservation.requestKey,
-      reservedAmountUsd: budgetReservation.reservedAmountUsd
-    });
-
     if (
       !result ||
       !(result.image instanceof Uint8Array) ||
       result.image.length === 0
     ) {
       throw new Error("The image adapter returned an empty result.");
+    }
+
+    // Settle the budget immediately after provider success.
+    const settlement = await settleImageJobBudget({
+      db: env.DB,
+      requestKey: budgetReservation.requestKey,
+      reservedAmountUsd: budgetReservation.reservedAmountUsd
+    });
+
+    // Do not report success unless every reserved budget
+    // scope has been settled.
+    const expectedSettlements = Number(
+      budgetReservation.budgetsReserved
+    );
+
+    if (
+      !settlement ||
+      settlement.settled !== true ||
+      !Number.isSafeInteger(expectedSettlements) ||
+      expectedSettlements < 1 ||
+      settlement.updated !== expectedSettlements
+    ) {
+      throw new Error(
+        "Image budget settlement could not be fully confirmed."
+      );
     }
 
     const contentType = safeContentType(result.contentType);
@@ -249,15 +260,15 @@ export async function processImageJob({ env, jobId }) {
       },
       budget: {
         settled: true,
+        settlements: settlement.updated,
         reservedAmountUsd: budgetReservation.reservedAmountUsd
       }
     };
 
   } catch (error) {
-    // Never release the budget here.
-    // Once provider execution has started, a thrown error
-    // does not prove that the provider incurred no cost.
-    // Keeping the reservation is the safer accounting choice.
+    // Once provider execution has started, an error does not
+    // prove that the provider incurred no cost.
+    // Never automatically release this reservation here.
 
     if (
       stored &&
@@ -288,7 +299,7 @@ export async function processImageJob({ env, jobId }) {
       },
       budget: {
         reservationKey: budgetReservation.requestKey,
-        settlement: "retained_or_settled"
+        settlement: "retained_or_partially_settled"
       }
     };
   }
