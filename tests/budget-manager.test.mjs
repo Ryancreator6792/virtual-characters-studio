@@ -30,7 +30,11 @@ function createDatabase({
         },
 
         async first() {
-          calls.push({ type: "first", sql, values: this.values });
+          calls.push({
+            type: "first",
+            sql,
+            values: this.values
+          });
 
           if (sql.includes("FROM ai_budget_reservations")) {
             return existingReservation;
@@ -40,13 +44,25 @@ function createDatabase({
         },
 
         async all() {
-          calls.push({ type: "all", sql, values: this.values });
+          calls.push({
+            type: "all",
+            sql,
+            values: this.values
+          });
+
           return { results: budgets };
         },
 
         async run() {
-          calls.push({ type: "run", sql, values: this.values });
-          return { meta: { changes: updateChanges } };
+          calls.push({
+            type: "run",
+            sql,
+            values: this.values
+          });
+
+          return {
+            meta: { changes: updateChanges }
+          };
         }
       };
 
@@ -152,8 +168,41 @@ test("reserves against every applicable active budget", async () => {
   assert.equal(result.reserved, true);
   assert.equal(result.budgetsReserved, 2);
 
-  const batchCall = db.calls.find(call => call.type === "batch");
+  const batchCall = db.calls.find(
+    call => call.type === "batch"
+  );
+
   assert.equal(batchCall.statements, 2);
+});
+
+test("reserves across global, project and character budgets", async () => {
+  const db = createDatabase({
+    budgets: [
+      { id: 1, scope_type: "global", scope_id: 0 },
+      { id: 2, scope_type: "project", scope_id: 1 },
+      { id: 3, scope_type: "character", scope_id: 7 }
+    ],
+    batchChanges: 1
+  });
+
+  const result = await reserveAIBudget({
+    db,
+    requestKey: "three-scopes-001",
+    estimatedCostUsd: 0.05,
+    projectId: 1,
+    characterId: 7
+  });
+
+  assert.equal(result.allowed, true);
+  assert.equal(result.reserved, true);
+  assert.equal(result.budgetsReserved, 3);
+
+  const batchCall = db.calls.find(
+    call => call.type === "batch"
+  );
+
+  assert.ok(batchCall);
+  assert.equal(batchCall.statements, 3);
 });
 
 test("releases partial reservations when any budget rejects the request", async () => {
@@ -188,7 +237,9 @@ test("releases partial reservations when any budget rejects the request", async 
 });
 
 test("settles a reservation with actual cost", async () => {
-  const db = createDatabase({ updateChanges: 1 });
+  const db = createDatabase({
+    updateChanges: 1
+  });
 
   const result = await completeAIBudgetReservation({
     db,
@@ -202,7 +253,9 @@ test("settles a reservation with actual cost", async () => {
 });
 
 test("releases an outstanding reservation", async () => {
-  const db = createDatabase({ updateChanges: 1 });
+  const db = createDatabase({
+    updateChanges: 1
+  });
 
   const result = await releaseAIBudgetReservation({
     db,
