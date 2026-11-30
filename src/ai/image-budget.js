@@ -68,13 +68,41 @@ export async function reserveImageJobBudget({
   }
 
   const jobId = positiveInteger(job.id, "job.id");
+
   const characterId = positiveInteger(
     job.characterId,
     "job.characterId"
   );
-  const safeAttempt = positiveInteger(attempt, "attempt");
+
+  const safeAttempt = positiveInteger(
+    attempt,
+    "attempt"
+  );
 
   const estimatedCostUsd = getImageCostCeiling(env);
+
+  // Resolve the project belonging to this character.
+  // This ensures global, project and character budgets
+  // are all included in the same reservation.
+  const character = await env.DB.prepare(`
+    SELECT
+      id,
+      project_id
+    FROM characters
+    WHERE id = ?
+    LIMIT 1
+  `).bind(characterId).first();
+
+  if (!character) {
+    throw new Error(
+      "Image processing blocked: character not found."
+    );
+  }
+
+  const projectId = positiveInteger(
+    character.project_id,
+    "character.project_id"
+  );
 
   const requestKey = createImageRequestKey(
     jobId,
@@ -85,6 +113,7 @@ export async function reserveImageJobBudget({
     db: env.DB,
     requestKey,
     estimatedCostUsd,
+    projectId,
     characterId
   });
 
@@ -93,7 +122,9 @@ export async function reserveImageJobBudget({
       allowed: false,
       reserved: false,
       reason: reservation.reason || "budget_reservation_failed",
-      requestKey
+      requestKey,
+      projectId,
+      characterId
     };
   }
 
@@ -101,6 +132,8 @@ export async function reserveImageJobBudget({
     allowed: true,
     reserved: true,
     requestKey,
+    projectId,
+    characterId,
     estimatedCostUsd,
     reservedAmountUsd: reservation.reservedAmountUsd,
     budgetsReserved: reservation.budgetsReserved
