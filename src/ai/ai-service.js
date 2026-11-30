@@ -125,9 +125,7 @@ export async function generateWithAI(
   let reservation = null;
   let requestKey = null;
 
-  // -----------------------------------
-  // STEP 1: Check applicable budgets
-  // -----------------------------------
+  // STEP 1: Check applicable budgets.
 
   const activeBudgets = await listAIBudgets({
     db,
@@ -142,43 +140,48 @@ export async function generateWithAI(
     )
   );
 
-  if (applicableBudgets.length > 0) {
-    const estimatedCost =
-      context?.maxCostUsd ??
-      maxCostUsd;
+  // FAIL CLOSED:
+  // No applicable active budget means no AI execution.
 
-    if (
-      estimatedCost === null ||
-      estimatedCost === undefined
-    ) {
-      throw new Error(
-        "AI request blocked: maxCostUsd is required when an applicable budget is active"
-      );
-    }
-
-    requestKey =
-      context?.requestKey ??
-      createRequestKey();
-
-    reservation = await reserveAIBudget({
-      db,
-      requestKey,
-      estimatedCostUsd: estimatedCost,
-      taskId,
-      projectId,
-      characterId
-    });
-
-    if (!reservation.allowed) {
-      throw new Error(
-        `AI request blocked by budget manager: ${reservation.reason}`
-      );
-    }
+  if (applicableBudgets.length === 0) {
+    throw new Error(
+      "AI request blocked: no active applicable AI budget is configured"
+    );
   }
 
-  // -----------------------------------
-  // STEP 2: Execute AI request
-  // -----------------------------------
+  const estimatedCost =
+    context?.maxCostUsd ??
+    maxCostUsd;
+
+  if (
+    estimatedCost === null ||
+    estimatedCost === undefined
+  ) {
+    throw new Error(
+      "AI request blocked: maxCostUsd is required when an applicable budget is active"
+    );
+  }
+
+  requestKey =
+    context?.requestKey ??
+    createRequestKey();
+
+  reservation = await reserveAIBudget({
+    db,
+    requestKey,
+    estimatedCostUsd: estimatedCost,
+    taskId,
+    projectId,
+    characterId
+  });
+
+  if (!reservation.allowed) {
+    throw new Error(
+      `AI request blocked by budget manager: ${reservation.reason}`
+    );
+  }
+
+  // STEP 2: Execute AI request only after reservation.
 
   let result;
 
@@ -210,14 +213,10 @@ export async function generateWithAI(
         : String(loggingError)
     }));
 
-    let budgetRelease = null;
-
-    if (reservation?.reserved) {
-      budgetRelease = await releaseReservationSafely({
-        db,
-        requestKey
-      });
-    }
+    const budgetRelease = await releaseReservationSafely({
+      db,
+      requestKey
+    });
 
     throw new Error(
       `AI execution failed: ${
@@ -229,18 +228,14 @@ export async function generateWithAI(
           ? "saved"
           : "not saved"
       }. Budget reservation: ${
-        budgetRelease
-          ? budgetRelease.released > 0
-            ? "released"
-            : "release pending"
-          : "not applicable"
+        budgetRelease.released > 0
+          ? "released"
+          : "release pending"
       }`
     );
   }
 
-  // -----------------------------------
-  // STEP 3: Save actual AI usage
-  // -----------------------------------
+  // STEP 3: Save actual AI usage.
 
   let usageRecord;
 
@@ -261,73 +256,64 @@ export async function generateWithAI(
     };
   }
 
-  // -----------------------------------
-  // STEP 4: Settle budget reservation
-  // -----------------------------------
+  // STEP 4: Settle budget reservation.
 
-  let budgetRecord = {
-    enforced: false,
-    reason: "no_active_budget"
-  };
+  let budgetRecord;
 
-  if (reservation?.reserved) {
-    const actualCost = usageRecord?.estimated_cost_usd;
+  const actualCost = usageRecord?.estimated_cost_usd;
 
-    if (
-      typeof actualCost === "number" &&
-      Number.isFinite(actualCost) &&
-      actualCost >= 0
-    ) {
-      try {
-        const settlement =
-          await completeAIBudgetReservation({
-            db,
-            requestKey,
-            actualCostUsd: actualCost
-          });
-
-        budgetRecord = {
-          enforced: true,
-          settled: settlement.updated > 0,
+  if (
+    typeof actualCost === "number" &&
+    Number.isFinite(actualCost) &&
+    actualCost >= 0
+  ) {
+    try {
+      const settlement =
+        await completeAIBudgetReservation({
+          db,
           requestKey,
-          reservedAmountUsd:
-            reservation.reservedAmountUsd,
-          actualCostUsd: actualCost,
-          exceededReservation:
-            actualCost > reservation.reservedAmountUsd,
-          settlement
-        };
+          actualCostUsd: actualCost
+        });
 
-      } catch (error) {
-        budgetRecord = {
-          enforced: true,
-          settled: false,
-          requestKey,
-          reservedAmountUsd:
-            reservation.reservedAmountUsd,
-          actualCostUsd: actualCost,
-          reason: "settlement_failed",
-          error: error instanceof Error
-            ? error.message
-            : String(error)
-        };
-      }
+      budgetRecord = {
+        enforced: true,
+        settled: settlement.updated > 0,
+        requestKey,
+        reservedAmountUsd:
+          reservation.reservedAmountUsd,
+        actualCostUsd: actualCost,
+        exceededReservation:
+          actualCost > reservation.reservedAmountUsd,
+        settlement
+      };
 
-    } else {
+    } catch (error) {
       budgetRecord = {
         enforced: true,
         settled: false,
         requestKey,
         reservedAmountUsd:
           reservation.reservedAmountUsd,
-        reason: "actual_cost_unavailable"
+        actualCostUsd: actualCost,
+        reason: "settlement_failed",
+        error: error instanceof Error
+          ? error.message
+          : String(error)
       };
     }
+
+  } else {
+    budgetRecord = {
+      enforced: true,
+      settled: false,
+      requestKey,
+      reservedAmountUsd:
+        reservation.reservedAmountUsd,
+      reason: "actual_cost_unavailable"
+    };
   }
 
-  // -----------------------------------
-  // STEP 5: Return complete result
-  // -----------------------------------
+  // STEP 5: Return complete result.
 
   return {
     ...result,
