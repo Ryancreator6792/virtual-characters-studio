@@ -1,6 +1,14 @@
 
 const DEFAULT_CONTENT_TYPE = "image/png";
 
+const ALLOWED_CONTENT_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "image/avif"
+]);
+
 function validateStorage(storage) {
   if (
     !storage ||
@@ -13,17 +21,23 @@ function validateStorage(storage) {
 }
 
 function validateStorageKey(key) {
+  if (typeof key !== "string") {
+    throw new Error("A valid image storage key is required.");
+  }
+
+  const safeKey = key.trim();
+
   if (
-    typeof key !== "string" ||
-    !key.trim() ||
-    key.startsWith("/") ||
-    key.includes("..") ||
-    key.length > 500
+    !safeKey ||
+    safeKey.startsWith("/") ||
+    safeKey.includes("..") ||
+    safeKey.includes("\\") ||
+    safeKey.length > 500
   ) {
     throw new Error("A valid image storage key is required.");
   }
 
-  return key.trim();
+  return safeKey;
 }
 
 function validateImage(image) {
@@ -38,14 +52,15 @@ function validateImage(image) {
 }
 
 function normalizeContentType(value) {
-  if (
-    typeof value === "string" &&
-    /^image\/[a-z0-9.+-]+$/i.test(value)
-  ) {
-    return value.toLowerCase();
+  if (typeof value !== "string") {
+    return DEFAULT_CONTENT_TYPE;
   }
 
-  return DEFAULT_CONTENT_TYPE;
+  const normalized = value.toLowerCase();
+
+  return ALLOWED_CONTENT_TYPES.has(normalized)
+    ? normalized
+    : DEFAULT_CONTENT_TYPE;
 }
 
 function normalizeMetadata(metadata = {}) {
@@ -61,7 +76,6 @@ function normalizeMetadata(metadata = {}) {
 
   for (const [key, value] of Object.entries(metadata)) {
     if (
-      typeof key !== "string" ||
       !/^[a-zA-Z0-9_-]{1,100}$/.test(key)
     ) {
       throw new Error("Invalid image metadata key.");
