@@ -60,6 +60,53 @@ function safeErrorMessage(error) {
   return message.slice(0, 2000) || "Image processing failed.";
 }
 
+async function readLatestJob(db, jobId) {
+  try {
+    return await getImageJob({ db, jobId });
+  } catch {
+    return null;
+  }
+}
+
+async function safelyReleaseReservation(db, requestKey) {
+  try {
+    return await releaseImageJobBudget({
+      db,
+      requestKey
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function safelyDeleteImage(storage, key) {
+  try {
+    return await deleteStoredImage({
+      storage,
+      key
+    });
+  } catch {
+    return {
+      deleted: false,
+      reason: "cleanup_failed"
+    };
+  }
+}
+
+function reconciliationResult(jobId, reason, details = {}) {
+  return {
+    processed: false,
+    status: "reconciliation_required",
+    job: {
+      id: jobId,
+      status: details.jobStatus ?? "unknown"
+    },
+    reason,
+    budget: details.budget ?? "reservation_retained",
+    storage: details.storage ?? "not_confirmed"
+  };
+}
+
 export async function processImageJob({ env, jobId }) {
   validateEnvironment(env);
 
@@ -123,12 +170,12 @@ export async function processImageJob({ env, jobId }) {
   }
 
   if (
-    !budgetReservation.allowed ||
-    !budgetReservation.reserved
+    !budgetReservation?.allowed ||
+    !budgetReservation?.reserved
   ) {
     return blockedResult(job, [{
       code: "budget_limit_reached",
-      message: budgetReservation.reason ||
+      message: budgetReservation?.reason ||
         "Image generation was blocked because the required budget could not be reserved."
     }]);
   }
@@ -141,32 +188,64 @@ export async function processImageJob({ env, jobId }) {
       jobId: job.id
     });
   } catch (error) {
-    try {
-      await releaseImageJobBudget({
-        db: env.DB,
-        requestKey: budgetReservation.requestKey
-      });
-    } catch {
-      // Preserve the original transition error.
+    // The database may have committed the transition even if
+    // the follow-up read failed. Never release budget blindly.
+    const latestJob = await readLatestJob(env.DB, job.id);
+
+    if (!latestJob) {
+      return reconciliationResult(
+        job.id,
+        "The job transition outcome could not be confirmed.",
+        {
+          budget: "reservation_retained"
+        }
+      );
     }
+
+    if (
+      latestJob.status === "processing" &&
+      Number(latestJob.attemptCount) > Number(job.attemptCount)
+    ) {
+      return reconciliationResult(
+        job.id,
+        "The job entered processing, but this request did not confirm the transition. No provider call was started.",
+        {
+          jobStatus: latestJob.status,
+          budget: "reservation_retained"
+        }
+      );
+    }
+
+    await safelyReleaseReservation(
+      env.DB,
+      budgetReservation.requestKey
+    );
 
     const message = error?.message || "";
 
     if (
       message.includes("transition") ||
-      message.includes("conflict")
+      message.includes("conflict") ||
+      latestJob.status !== "queued"
     ) {
       return {
         processed: false,
         status: "conflict",
         job: {
-          id: job.id,
-          status: job.status
+          id: latestJob.id,
+          status: latestJob.status
         }
       };
     }
 
-    throw error;
+    return reconciliationResult(
+      job.id,
+      "The processing transition failed. The reservation release was attempted.",
+      {
+        jobStatus: latestJob.status,
+        budget: "release_attempted"
+      }
+    );
   }
 
   const actualAttempt = processing.job.attemptCount;
@@ -174,7 +253,9 @@ export async function processImageJob({ env, jobId }) {
   const storageKey =
     `image-jobs/${job.id}/attempt-${actualAttempt}.png`;
 
-  let stored = false;
+  let storageWriteAttempted = false;
+  let settlement = null;
+  let storageResult = null;
 
   try {
     const result = await executeImageAdapter({
@@ -191,15 +272,13 @@ export async function processImageJob({ env, jobId }) {
       throw new Error("The image adapter returned an empty result.");
     }
 
-    // Settle the budget immediately after provider success.
-    const settlement = await settleImageJobBudget({
+    // Conservatively settle the full approved ceiling.
+    settlement = await settleImageJobBudget({
       db: env.DB,
       requestKey: budgetReservation.requestKey,
       reservedAmountUsd: budgetReservation.reservedAmountUsd
     });
 
-    // Do not report success unless every reserved budget
-    // scope has been settled.
     const expectedSettlements = Number(
       budgetReservation.budgetsReserved
     );
@@ -216,8 +295,11 @@ export async function processImageJob({ env, jobId }) {
       );
     }
 
-    // All image writes must pass through the central storage module.
-    const storageResult = await storeGeneratedImage({
+    // Mark the write as attempted before calling storage.
+    // A failed response does not always prove no object was written.
+    storageWriteAttempted = true;
+
+    storageResult = await storeGeneratedImage({
       storage: env.IMAGE_STORAGE,
       key: storageKey,
       image: result.image,
@@ -228,8 +310,6 @@ export async function processImageJob({ env, jobId }) {
         provider: provider.id
       }
     });
-
-    stored = true;
 
     const completed = await markImageJobSucceeded({
       db: env.DB,
@@ -261,27 +341,135 @@ export async function processImageJob({ env, jobId }) {
     };
 
   } catch (error) {
-    // Once provider execution has started, an error does not
-    // prove that the provider incurred no cost.
-    // Never automatically release this reservation here.
+    // Once provider execution has started, do not release the
+    // reservation merely because a later operation failed.
+    const latestJob = await readLatestJob(env.DB, job.id);
 
-    if (stored) {
-      try {
-        await deleteStoredImage({
-          storage: env.IMAGE_STORAGE,
-          key: storageKey
-        });
-      } catch {
-        // Preserve the original processing error.
-      }
+    // The success update may have committed even if its
+    // follow-up read failed. Preserve the stored object.
+    if (
+      latestJob?.status === "succeeded" &&
+      latestJob.resultStorageKey === storageKey
+    ) {
+      return {
+        processed: true,
+        status: "succeeded",
+        job: {
+          id: latestJob.id,
+          status: latestJob.status,
+          resultStorageKey: latestJob.resultStorageKey,
+          resultContentType: latestJob.resultContentType,
+          attemptCount: latestJob.attemptCount
+        },
+        budget: {
+          settled: settlement?.settled === true,
+          settlements: settlement?.updated ?? 0,
+          reservedAmountUsd: budgetReservation.reservedAmountUsd
+        },
+        storage: {
+          stored: true,
+          size: storageResult?.size ?? null,
+          contentType: storageResult?.contentType ??
+            latestJob.resultContentType
+        },
+        note: "Success was confirmed by reading the persisted job."
+      };
     }
 
-    const failed = await markImageJobFailed({
-      db: env.DB,
-      jobId: job.id,
-      errorCode: "IMAGE_JOB_PROCESSING_FAILED",
-      errorMessage: safeErrorMessage(error)
-    });
+    // If the database cannot be read, do not delete a possibly
+    // valid object or overwrite an unknown job state.
+    if (!latestJob) {
+      return reconciliationResult(
+        job.id,
+        safeErrorMessage(error),
+        {
+          budget: settlement?.settled === true
+            ? "settled"
+            : "reservation_retained_or_partially_settled",
+          storage: storageWriteAttempted
+            ? "write_outcome_unknown"
+            : "not_written"
+        }
+      );
+    }
+
+    let cleanup = {
+      deleted: false,
+      reason: "no_storage_write_attempted"
+    };
+
+    if (storageWriteAttempted) {
+      cleanup = await safelyDeleteImage(
+        env.IMAGE_STORAGE,
+        storageKey
+      );
+    }
+
+    if (latestJob.status !== "processing") {
+      return {
+        processed: false,
+        status: latestJob.status,
+        job: {
+          id: latestJob.id,
+          status: latestJob.status,
+          errorCode: latestJob.errorCode
+        },
+        budget: {
+          reservationKey: budgetReservation.requestKey,
+          settlement: settlement?.settled === true
+            ? "settled"
+            : "retained_or_partially_settled"
+        },
+        storage: cleanup
+      };
+    }
+
+    let failed;
+
+    try {
+      failed = await markImageJobFailed({
+        db: env.DB,
+        jobId: job.id,
+        errorCode: "IMAGE_JOB_PROCESSING_FAILED",
+        errorMessage: safeErrorMessage(error)
+      });
+    } catch {
+      const reconciledJob = await readLatestJob(
+        env.DB,
+        job.id
+      );
+
+      if (!reconciledJob) {
+        return reconciliationResult(
+          job.id,
+          "Failure status could not be confirmed.",
+          {
+            jobStatus: "unknown",
+            budget: settlement?.settled === true
+              ? "settled"
+              : "reservation_retained_or_partially_settled",
+            storage: cleanup
+          }
+        );
+      }
+
+      return {
+        processed: false,
+        status: reconciledJob.status,
+        job: {
+          id: reconciledJob.id,
+          status: reconciledJob.status,
+          errorCode: reconciledJob.errorCode
+        },
+        budget: {
+          reservationKey: budgetReservation.requestKey,
+          settlement: settlement?.settled === true
+            ? "settled"
+            : "retained_or_partially_settled"
+        },
+        storage: cleanup
+      };
+    }
 
     return {
       processed: false,
@@ -294,8 +482,11 @@ export async function processImageJob({ env, jobId }) {
       },
       budget: {
         reservationKey: budgetReservation.requestKey,
-        settlement: "retained_or_partially_settled"
-      }
+        settlement: settlement?.settled === true
+          ? "settled"
+          : "retained_or_partially_settled"
+      },
+      storage: cleanup
     };
   }
 }
