@@ -25,6 +25,11 @@ import {
   releaseImageJobBudget
 } from "./image-budget.js";
 
+import {
+  storeGeneratedImage,
+  deleteStoredImage
+} from "./image-storage.js";
+
 function validateEnvironment(env) {
   if (!env || typeof env !== "object") {
     throw new Error("A valid execution environment is required.");
@@ -53,17 +58,6 @@ function safeErrorMessage(error) {
     : "Image processing failed.";
 
   return message.slice(0, 2000) || "Image processing failed.";
-}
-
-function safeContentType(value) {
-  if (
-    typeof value === "string" &&
-    /^image\/[a-z0-9.+-]+$/i.test(value)
-  ) {
-    return value.toLowerCase();
-  }
-
-  return "image/png";
 }
 
 export async function processImageJob({ env, jobId }) {
@@ -222,30 +216,26 @@ export async function processImageJob({ env, jobId }) {
       );
     }
 
-    const contentType = safeContentType(result.contentType);
-
-    await env.IMAGE_STORAGE.put(
-      storageKey,
-      result.image,
-      {
-        httpMetadata: {
-          contentType
-        },
-        customMetadata: {
-          imageJobId: String(job.id),
-          attempt: String(actualAttempt),
-          provider: provider.id
-        }
+    // All image writes must pass through the central storage module.
+    const storageResult = await storeGeneratedImage({
+      storage: env.IMAGE_STORAGE,
+      key: storageKey,
+      image: result.image,
+      contentType: result.contentType,
+      metadata: {
+        imageJobId: String(job.id),
+        attempt: String(actualAttempt),
+        provider: provider.id
       }
-    );
+    });
 
     stored = true;
 
     const completed = await markImageJobSucceeded({
       db: env.DB,
       jobId: job.id,
-      resultStorageKey: storageKey,
-      resultContentType: contentType
+      resultStorageKey: storageResult.key,
+      resultContentType: storageResult.contentType
     });
 
     return {
@@ -262,6 +252,11 @@ export async function processImageJob({ env, jobId }) {
         settled: true,
         settlements: settlement.updated,
         reservedAmountUsd: budgetReservation.reservedAmountUsd
+      },
+      storage: {
+        stored: storageResult.stored,
+        size: storageResult.size,
+        contentType: storageResult.contentType
       }
     };
 
@@ -270,12 +265,12 @@ export async function processImageJob({ env, jobId }) {
     // prove that the provider incurred no cost.
     // Never automatically release this reservation here.
 
-    if (
-      stored &&
-      typeof env.IMAGE_STORAGE.delete === "function"
-    ) {
+    if (stored) {
       try {
-        await env.IMAGE_STORAGE.delete(storageKey);
+        await deleteStoredImage({
+          storage: env.IMAGE_STORAGE,
+          key: storageKey
+        });
       } catch {
         // Preserve the original processing error.
       }
