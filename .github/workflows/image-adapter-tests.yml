@@ -65,3 +65,6 @@ jobs:
 
       - name: Run AI budget manager tests
         run: node --experimental-default-type=module tests/budget-manager.test.mjs
+
+      - name: Run image budget tests
+        run: node --experimental-default-type=module tests/image-budget.test.mjs
