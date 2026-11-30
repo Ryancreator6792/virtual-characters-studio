@@ -19,6 +19,12 @@ import {
   markImageJobFailed
 } from "./image-job-lifecycle.js";
 
+import {
+  reserveImageJobBudget,
+  settleImageJobBudget,
+  releaseImageJobBudget
+} from "./image-budget.js";
+
 function validateEnvironment(env) {
   if (!env || typeof env !== "object") {
     throw new Error("A valid execution environment is required.");
@@ -79,7 +85,6 @@ export async function processImageJob({ env, jobId }) {
 
   const reasons = [...readiness.reasons];
 
-  // Independent execution kill switch.
   if (env.IMAGE_JOB_PROCESSOR_ENABLED !== "true") {
     reasons.push({
       code: "processor_disabled",
@@ -87,7 +92,6 @@ export async function processImageJob({ env, jobId }) {
     });
   }
 
-  // Storage must be available before any model execution.
   if (
     !env.IMAGE_STORAGE ||
     typeof env.IMAGE_STORAGE.put !== "function"
@@ -107,16 +111,55 @@ export async function processImageJob({ env, jobId }) {
     job.providerId
   );
 
+  // Reserve budget before changing the job status
+  // or making any provider request.
+  const attempt = Number(job.attemptCount || 0) + 1;
+
+  let budgetReservation;
+
+  try {
+    budgetReservation = await reserveImageJobBudget({
+      env,
+      job,
+      attempt
+    });
+  } catch (error) {
+    return blockedResult(job, [{
+      code: "budget_reservation_error",
+      message: safeErrorMessage(error)
+    }]);
+  }
+
+  if (
+    !budgetReservation.allowed ||
+    !budgetReservation.reserved
+  ) {
+    return blockedResult(job, [{
+      code: "budget_limit_reached",
+      message: budgetReservation.reason ||
+        "Image generation was blocked because the required budget could not be reserved."
+    }]);
+  }
+
   let processing;
 
   try {
-    // Atomic status transition prevents two workers from
-    // processing the same queued job at the same time.
     processing = await markImageJobProcessing({
       db: env.DB,
       jobId: job.id
     });
   } catch (error) {
+    // No provider request has been made yet.
+    // It is safe to release this reservation.
+    try {
+      await releaseImageJobBudget({
+        db: env.DB,
+        requestKey: budgetReservation.requestKey
+      });
+    } catch {
+      // Keep the original transition error.
+    }
+
     const message = error?.message || "";
 
     if (
@@ -136,9 +179,10 @@ export async function processImageJob({ env, jobId }) {
     throw error;
   }
 
-  const attempt = processing.job.attemptCount;
+  const actualAttempt = processing.job.attemptCount;
+
   const storageKey =
-    `image-jobs/${job.id}/attempt-${attempt}.png`;
+    `image-jobs/${job.id}/attempt-${actualAttempt}.png`;
 
   let stored = false;
 
@@ -147,6 +191,16 @@ export async function processImageJob({ env, jobId }) {
       env,
       provider,
       prompt: job.prompt
+    });
+
+    // The provider has returned successfully.
+    // Settle the reservation immediately, before storage.
+    // This prevents a storage failure from refunding
+    // a model execution that may already have incurred cost.
+    await settleImageJobBudget({
+      db: env.DB,
+      requestKey: budgetReservation.requestKey,
+      reservedAmountUsd: budgetReservation.reservedAmountUsd
     });
 
     if (
@@ -168,7 +222,7 @@ export async function processImageJob({ env, jobId }) {
         },
         customMetadata: {
           imageJobId: String(job.id),
-          attempt: String(attempt),
+          attempt: String(actualAttempt),
           provider: provider.id
         }
       }
@@ -192,12 +246,19 @@ export async function processImageJob({ env, jobId }) {
         resultStorageKey: completed.job.resultStorageKey,
         resultContentType: completed.job.resultContentType,
         attemptCount: completed.job.attemptCount
+      },
+      budget: {
+        settled: true,
+        reservedAmountUsd: budgetReservation.reservedAmountUsd
       }
     };
 
   } catch (error) {
-    // Best-effort cleanup if storage succeeded but final
-    // database completion failed.
+    // Never release the budget here.
+    // Once provider execution has started, a thrown error
+    // does not prove that the provider incurred no cost.
+    // Keeping the reservation is the safer accounting choice.
+
     if (
       stored &&
       typeof env.IMAGE_STORAGE.delete === "function"
@@ -205,7 +266,7 @@ export async function processImageJob({ env, jobId }) {
       try {
         await env.IMAGE_STORAGE.delete(storageKey);
       } catch {
-        // Keep the original processing error.
+        // Preserve the original processing error.
       }
     }
 
@@ -224,6 +285,10 @@ export async function processImageJob({ env, jobId }) {
         status: failed.job.status,
         errorCode: failed.job.errorCode,
         attemptCount: failed.job.attemptCount
+      },
+      budget: {
+        reservationKey: budgetReservation.requestKey,
+        settlement: "retained_or_settled"
       }
     };
   }
