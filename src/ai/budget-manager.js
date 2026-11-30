@@ -164,18 +164,19 @@ export async function reserveAIBudget({
   const applicableBudgets =
     budgetResult.results ?? [];
 
+  // FAIL CLOSED:
+  // Never allow AI execution without an active budget.
+
   if (applicableBudgets.length === 0) {
     return {
-      allowed: true,
+      allowed: false,
       reserved: false,
       reason: "no_active_budget"
     };
   }
 
   // STEP 3: Create conditional reservations.
-  // Each INSERT checks the current committed usage
-  // inside the same SQL statement.
-  // D1 batch executes these statements transactionally.
+  // Each INSERT checks current committed usage.
 
   const statements = applicableBudgets.map((budget) => {
     return db.prepare(`
@@ -271,8 +272,7 @@ export async function reserveAIBudget({
     );
   }
 
-  // STEP 4: Verify that every applicable budget
-  // received its reservation.
+  // STEP 4: Verify every applicable budget was reserved.
 
   const successfulReservations = results.filter(
     (result) => getChanges(result) === 1
