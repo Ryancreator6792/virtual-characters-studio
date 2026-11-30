@@ -6,6 +6,10 @@ import {
   cancelCharacterPortraitJob
 } from "./image-job-service.js";
 
+import {
+  processImageJob
+} from "./image-job-processor.js";
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -93,6 +97,10 @@ export async function handleImageJobRoutes(request, env) {
   const collectionPath = "/api/image-jobs";
   const collectionMatch = path === collectionPath;
 
+  const processMatch = path.match(
+    /^\/api\/image-jobs\/([1-9][0-9]*)\/process$/
+  );
+
   const cancelMatch = path.match(
     /^\/api\/image-jobs\/([1-9][0-9]*)\/cancel$/
   );
@@ -101,7 +109,12 @@ export async function handleImageJobRoutes(request, env) {
     /^\/api\/image-jobs\/([1-9][0-9]*)$/
   );
 
-  if (!collectionMatch && !cancelMatch && !jobMatch) {
+  if (
+    !collectionMatch &&
+    !processMatch &&
+    !cancelMatch &&
+    !jobMatch
+  ) {
     return null;
   }
 
@@ -116,6 +129,25 @@ export async function handleImageJobRoutes(request, env) {
   }
 
   try {
+    if (processMatch && method === "POST") {
+      const result = await processImageJob({
+        env,
+        jobId: processMatch[1]
+      });
+
+      const statusCode =
+        result.status === "conflict"
+          ? 409
+          : result.status === "failed"
+            ? 502
+            : 200;
+
+      return jsonResponse({
+        success: result.status === "succeeded",
+        ...result
+      }, statusCode);
+    }
+
     if (collectionMatch && method === "POST") {
       const body = await readJson(request);
 
