@@ -1,5 +1,5 @@
 
-name: Image Adapter, Job Store, Budget and Route Tests
+name: Image Adapter, Job Store, Budget, Storage and Route Tests
 
 on:
   push:
@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   image-adapter-tests:
-    name: Run Image, Budget, Lifecycle, Service and Route Tests
+    name: Run Image, Budget, Storage, Lifecycle, Service and Route Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -71,3 +71,6 @@ jobs:
 
       - name: Run image budget tests
         run: node --experimental-default-type=module tests/image-budget.test.mjs
+
+      - name: Run image storage tests
+        run: node --experimental-default-type=module tests/image-storage.test.mjs
