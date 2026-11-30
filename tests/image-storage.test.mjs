@@ -28,6 +28,7 @@ function createFakeStorage() {
 
 async function runTests() {
   const storage = createFakeStorage();
+  const image = new Uint8Array([1, 2, 3, 4]);
 
   // 1. Storage availability
   assert.equal(
@@ -37,10 +38,7 @@ async function runTests() {
     true
   );
 
-  assert.equal(
-    isImageStorageAvailable({}),
-    false
-  );
+  assert.equal(isImageStorageAvailable({}), false);
 
   assert.equal(
     isImageStorageAvailable({
@@ -49,9 +47,16 @@ async function runTests() {
     false
   );
 
-  // 2. Successful image storage
-  const image = new Uint8Array([1, 2, 3, 4]);
+  assert.equal(
+    isImageStorageAvailable({
+      IMAGE_STORAGE: {
+        put: "not-a-function"
+      }
+    }),
+    false
+  );
 
+  // 2. Successful image storage
   const stored = await storeGeneratedImage({
     storage,
     key: "projects/project-1/image-1.png",
@@ -72,6 +77,7 @@ async function runTests() {
   );
 
   assert.ok(savedObject);
+
   assert.equal(
     savedObject.options.httpMetadata.contentType,
     "image/png"
@@ -89,10 +95,7 @@ async function runTests() {
     image
   });
 
-  assert.equal(
-    defaultType.contentType,
-    "image/png"
-  );
+  assert.equal(defaultType.contentType, "image/png");
 
   // 4. Allowed content types
   for (const contentType of [
@@ -119,12 +122,9 @@ async function runTests() {
     contentType: "application/octet-stream"
   });
 
-  assert.equal(
-    fallback.contentType,
-    "image/png"
-  );
+  assert.equal(fallback.contentType, "image/png");
 
-  // 6. Invalid storage key
+  // 6. Invalid storage keys
   for (const key of [
     "",
     "/absolute/path.png",
@@ -200,7 +200,33 @@ async function runTests() {
     })
   );
 
-  // 10. Successful image deletion
+  await assert.rejects(
+    storeGeneratedImage({
+      storage: {
+        put: "not-a-function"
+      },
+      key: "images/invalid-storage.png",
+      image
+    })
+  );
+
+  // 10. Storage write failure
+  const failingWriteStorage = {
+    async put() {
+      throw new Error("Simulated storage write failure");
+    }
+  };
+
+  await assert.rejects(
+    storeGeneratedImage({
+      storage: failingWriteStorage,
+      key: "images/write-failure.png",
+      image
+    }),
+    /Simulated storage write failure/
+  );
+
+  // 11. Successful image deletion
   const deleted = await deleteStoredImage({
     storage,
     key: "projects/project-1/image-1.png"
@@ -212,7 +238,7 @@ async function runTests() {
     false
   );
 
-  // 11. Delete unavailable
+  // 12. Delete unavailable
   const unavailable = await deleteStoredImage({
     storage: {
       put: async () => {}
@@ -224,6 +250,29 @@ async function runTests() {
   assert.equal(
     unavailable.reason,
     "storage_delete_unavailable"
+  );
+
+  // 13. Invalid deletion key
+  await assert.rejects(
+    deleteStoredImage({
+      storage,
+      key: "../unsafe.png"
+    })
+  );
+
+  // 14. Storage deletion failure
+  const failingDeleteStorage = {
+    async delete() {
+      throw new Error("Simulated storage deletion failure");
+    }
+  };
+
+  await assert.rejects(
+    deleteStoredImage({
+      storage: failingDeleteStorage,
+      key: "images/delete-failure.png"
+    }),
+    /Simulated storage deletion failure/
   );
 
   console.log("All image storage tests passed.");
