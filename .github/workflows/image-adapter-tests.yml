@@ -54,6 +54,9 @@ jobs:
       - name: Run image job route tests
         run: node --experimental-default-type=module tests/image-job-route.test.mjs
 
+      - name: Run image job route security tests
+        run: node --experimental-default-type=module tests/image-job-route-security.test.mjs
+
       - name: Run image job process route tests
         run: node --experimental-default-type=module tests/image-job-process-route.test.mjs
 
