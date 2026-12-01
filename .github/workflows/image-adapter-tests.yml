@@ -77,3 +77,6 @@ jobs:
 
       - name: Run image storage tests
         run: node --experimental-default-type=module tests/image-storage.test.mjs
+
+      - name: Run image job storage lifecycle tests
+        run: node --experimental-default-type=module tests/image-job-storage-lifecycle.test.mjs
