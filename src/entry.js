@@ -5,6 +5,7 @@ import { handleImageProviders } from "./ai/image-provider-route.js";
 import { handleImageJobRoutes } from "./ai/image-job-route.js";
 import { handleImageJobReadinessRoute } from "./ai/image-job-readiness-route.js";
 import { handleImageOutputRoute } from "./ai/image-output-route.js";
+import { handleObserverRoute } from "./agents/observer-route.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -85,6 +86,16 @@ async function runTest(){
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    // Secure, read-only System Observer endpoint
+    const observerResponse = await handleObserverRoute(
+      request,
+      env
+    );
+
+    if (observerResponse) {
+      return observerResponse;
+    }
 
     if (url.pathname === "/portrait-test" && request.method === "GET") {
       return new Response(portraitTestPage(), {
