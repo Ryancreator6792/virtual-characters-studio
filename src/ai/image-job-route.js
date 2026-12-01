@@ -10,12 +10,16 @@ import {
   processImageJob
 } from "./image-job-processor.js";
 
+const MAX_BODY_BYTES = 16 * 1024;
+const MAX_URL_LENGTH = 2048;
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store"
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff"
     }
   });
 }
@@ -35,6 +39,7 @@ function isPlainObject(value) {
   }
 
   const prototype = Object.getPrototypeOf(value);
+
   return prototype === Object.prototype || prototype === null;
 }
 
@@ -81,18 +86,104 @@ function handleError(error) {
   }, status);
 }
 
+function isJsonContentType(request) {
+  const contentType = request.headers.get("Content-Type") || "";
+
+  return /^application\/json(?:\s*;|$)/i.test(contentType.trim());
+}
+
 async function readJson(request) {
-  try {
-    return await request.json();
-  } catch {
-    return null;
+  if (!isJsonContentType(request)) {
+    return {
+      ok: false,
+      status: 415,
+      error: "Content-Type must be application/json."
+    };
   }
+
+  const contentLength = request.headers.get("Content-Length");
+
+  if (contentLength !== null) {
+    const declaredLength = Number(contentLength);
+
+    if (
+      !Number.isSafeInteger(declaredLength) ||
+      declaredLength < 0
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Invalid Content-Length header."
+      };
+    }
+
+    if (declaredLength > MAX_BODY_BYTES) {
+      return {
+        ok: false,
+        status: 413,
+        error: "Request body exceeds the 16 KB limit."
+      };
+    }
+  }
+
+  try {
+    const rawBody = await request.text();
+
+    const actualBytes = new TextEncoder().encode(rawBody).byteLength;
+
+    if (actualBytes > MAX_BODY_BYTES) {
+      return {
+        ok: false,
+        status: 413,
+        error: "Request body exceeds the 16 KB limit."
+      };
+    }
+
+    if (!rawBody.trim()) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Request body cannot be empty."
+      };
+    }
+
+    const body = JSON.parse(rawBody);
+
+    if (!isPlainObject(body)) {
+      return {
+        ok: false,
+        status: 400,
+        error: "A valid JSON object is required."
+      };
+    }
+
+    return {
+      ok: true,
+      body
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 400,
+      error: "Invalid JSON request body."
+    };
+  }
+}
+
+function validateUrl(url) {
+  return url.href.length <= MAX_URL_LENGTH;
 }
 
 export async function handleImageJobRoutes(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
+
+  if (!validateUrl(url)) {
+    return jsonResponse({
+      error: "Request URL is too long."
+    }, 414);
+  }
 
   const collectionPath = "/api/image-jobs";
   const collectionMatch = path === collectionPath;
@@ -149,13 +240,15 @@ export async function handleImageJobRoutes(request, env) {
     }
 
     if (collectionMatch && method === "POST") {
-      const body = await readJson(request);
+      const parsed = await readJson(request);
 
-      if (!isPlainObject(body)) {
+      if (!parsed.ok) {
         return jsonResponse({
-          error: "A valid JSON object is required."
-        }, 400);
+          error: parsed.error
+        }, parsed.status);
       }
+
+      const body = parsed.body;
 
       const result = await createCharacterPortraitJob({
         db: env.DB,
