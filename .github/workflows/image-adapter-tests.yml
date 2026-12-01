@@ -94,3 +94,6 @@ jobs:
 
       - name: Run System Observer checks tests
         run: node --experimental-default-type=module tests/observer-checks.test.mjs
+
+      - name: Run System Observer route security tests
+        run: node --experimental-default-type=module tests/observer-route.test.mjs
