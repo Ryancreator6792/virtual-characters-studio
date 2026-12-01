@@ -135,12 +135,68 @@ const AGENTS = [
     maxRetries: 1,
     autonomy: "read_only",
     enabled: true
+  },
+  {
+    id: "system_observer",
+    name: "System Observer",
+    department: "oversight",
+    purpose: "Read-only system oversight, risk detection and operational reporting.",
+    capabilities: [
+      "system_health_monitoring",
+      "agent_activity_review",
+      "ci_status_review",
+      "error_detection",
+      "security_risk_reporting",
+      "change_auditing",
+      "improvement_recommendations"
+    ],
+    allowedTools: [
+      "health_read",
+      "logs_read",
+      "task_read",
+      "agent_registry_read",
+      "agent_runs_read",
+      "github_commits_read",
+      "github_checks_read",
+      "deployment_status_read"
+    ],
+    permissions: [
+      "read_health",
+      "read_logs",
+      "read_task",
+      "read_agent_registry",
+      "read_agent_runs",
+      "read_github_commits",
+      "read_github_checks",
+      "read_deployment_status"
+    ],
+    approvalRequiredFor: [
+      "write_code",
+      "edit_files",
+      "create_commit",
+      "merge_pull_request",
+      "deploy_code",
+      "change_secrets",
+      "change_infrastructure",
+      "change_permissions",
+      "create_agent",
+      "disable_agent",
+      "delete_data",
+      "spend_money",
+      "purchase_credits",
+      "transfer_funds",
+      "withdraw_funds",
+      "publish"
+    ],
+    maxRetries: 1,
+    autonomy: "read_only",
+    enabled: true
   }
 ];
 
 const AGENT_MAP = new Map(AGENTS.map(agent => [agent.id, agent]));
 
-export const AGENT_REGISTRY_VERSION = "1.0.0";
+export const AGENT_REGISTRY_VERSION = "1.1.0";
 
 function copyAgent(agent) {
   if (!agent) return null;
