@@ -4,6 +4,7 @@ import { handleCharacterPortrait } from "./ai/image-route.js";
 import { handleImageProviders } from "./ai/image-provider-route.js";
 import { handleImageJobRoutes } from "./ai/image-job-route.js";
 import { handleImageJobReadinessRoute } from "./ai/image-job-readiness-route.js";
+import { handleImageOutputRoute } from "./ai/image-output-route.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -68,8 +69,8 @@ async function runTest(){
 
   result.textContent=
    "HTTP Status: "+response.status+
-   "\\n\\nResponse:\\n"+body+
-   "\\n\\nExpected: HTTP 503 - Image generation is disabled.";
+   "\n\nResponse:\n"+body+
+   "\n\nExpected: HTTP 503 - Image generation is disabled.";
  }catch(error){
   result.textContent="Connection error: "+error.message;
  }finally{
@@ -106,6 +107,16 @@ export default {
 
     if (readinessResponse) {
       return readinessResponse;
+    }
+
+    // Secure image output retrieval
+    const imageOutputResponse = await handleImageOutputRoute(
+      request,
+      env
+    );
+
+    if (imageOutputResponse) {
+      return imageOutputResponse;
     }
 
     // Image job management routes
