@@ -6,14 +6,15 @@ export async function runObserverChecks({ env } = {}) {
   const checks = [];
   const findings = [];
 
-  // Check 1: Worker runtime
+  // Check 1: Confirms that the observer handler is executing.
+  // This is not an independent external uptime probe.
   checks.push({
     name: "Worker runtime",
     status: "healthy",
     checkedAt: generatedAt
   });
 
-  // Check 2: D1 database connectivity (read-only)
+  // Check 2: D1 database connectivity (read-only).
   let databaseHealthy = false;
 
   try {
@@ -49,7 +50,7 @@ export async function runObserverChecks({ env } = {}) {
   }
 
   // Check 3: Cloudflare AI binding availability.
-  // This checks binding presence only; it does not call an AI model.
+  // Binding presence only; no AI model invocation.
   const aiAvailable = Boolean(
     env?.AI &&
     typeof env.AI.run === "function"
