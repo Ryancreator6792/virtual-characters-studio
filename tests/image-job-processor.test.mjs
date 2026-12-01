@@ -23,7 +23,31 @@ function createJob(overrides = {}) {
   };
 }
 
-function createEnvironment(overrides = {}) {
+function createDatabaseRow(job) {
+  if (!job) return null;
+
+  return {
+    id: job.id,
+    character_id: job.characterId,
+    provider_id: job.providerId,
+    model_id: job.modelId ?? null,
+    status: job.status,
+    prompt: job.prompt,
+    result_storage_key: job.resultStorageKey ?? null,
+    result_content_type: job.resultContentType ?? null,
+    error_code: job.errorCode ?? null,
+    error_message: job.errorMessage ?? null,
+    attempt_count: job.attemptCount ?? 0,
+    idempotency_key: null,
+    metadata_json: null,
+    created_at: "2026-11-30T00:00:00.000Z",
+    updated_at: "2026-11-30T00:00:00.000Z",
+    started_at: null,
+    completed_at: null
+  };
+}
+
+function createEnvironment(overrides = {}, databaseJob = null) {
   return {
     DB: {
       prepare() {
@@ -32,7 +56,7 @@ function createEnvironment(overrides = {}) {
             return this;
           },
           async first() {
-            return null;
+            return createDatabaseRow(databaseJob);
           }
         };
       }
@@ -76,9 +100,7 @@ function createSuccessfulDependencies(job, overrides = {}) {
       job.attemptCount += 1;
 
       return {
-        job: {
-          ...job
-        }
+        job: { ...job }
       };
     },
 
@@ -91,9 +113,7 @@ function createSuccessfulDependencies(job, overrides = {}) {
       job.resultContentType = resultContentType;
 
       return {
-        job: {
-          ...job
-        }
+        job: { ...job }
       };
     },
 
@@ -106,9 +126,7 @@ function createSuccessfulDependencies(job, overrides = {}) {
       job.errorMessage = errorMessage;
 
       return {
-        job: {
-          ...job
-        }
+        job: { ...job }
       };
     },
 
@@ -150,10 +168,9 @@ function createSuccessfulDependencies(job, overrides = {}) {
 
 test("blocks processing while the real provider is disabled", async () => {
   const job = createJob();
-  let adapterCalls = 0;
 
   const result = await processImageJob({
-    env: createEnvironment(),
+    env: createEnvironment({}, job),
     jobId: job.id
   });
 
@@ -164,7 +181,6 @@ test("blocks processing while the real provider is disabled", async () => {
       reason => reason.code === "provider_disabled"
     )
   );
-  assert.equal(adapterCalls, 0);
 });
 
 test("rejects a missing image job", async () => {
@@ -326,17 +342,13 @@ test("fails safely when the image adapter throws", async () => {
         job.errorCode = errorCode;
 
         return {
-          job: {
-            ...job
-          }
+          job: { ...job }
         };
       },
 
       deleteStoredImage: async () => {
         deleteCalls++;
-        return {
-          deleted: true
-        };
+        return { deleted: true };
       }
     })
   );
