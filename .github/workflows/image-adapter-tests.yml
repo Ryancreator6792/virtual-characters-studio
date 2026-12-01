@@ -1,5 +1,5 @@
 
-name: Image Adapter, Job Store, Budget, Storage and Route Tests
+name: Image, Budget, Storage and Agent Tests
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "src/ai/**"
+      - "src/agents/**"
       - "src/entry.js"
       - "tests/**"
       - ".github/workflows/image-adapter-tests.yml"
@@ -16,6 +17,7 @@ on:
       - main
     paths:
       - "src/ai/**"
+      - "src/agents/**"
       - "src/entry.js"
       - "tests/**"
       - ".github/workflows/image-adapter-tests.yml"
@@ -26,8 +28,8 @@ permissions:
   contents: read
 
 jobs:
-  image-adapter-tests:
-    name: Run Image, Budget, Storage, Lifecycle, Service and Route Tests
+  project-tests:
+    name: Run Project Quality and Security Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -83,3 +85,6 @@ jobs:
 
       - name: Run image output route tests
         run: node --experimental-default-type=module tests/image-output-route.test.mjs
+
+      - name: Run Agent Registry security tests
+        run: node --experimental-default-type=module tests/agent-registry.test.mjs
