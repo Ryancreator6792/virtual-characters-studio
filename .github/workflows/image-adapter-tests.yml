@@ -100,3 +100,6 @@ jobs:
 
       - name: Run Agent Task Store tests
         run: node --experimental-default-type=module tests/agent-task-store.test.mjs
+
+      - name: Run Agent Task Engine tests
+        run: node --experimental-default-type=module tests/agent-task-engine.test.mjs
