@@ -37,7 +37,7 @@ function createHealthyEnvironment(taskRows = []) {
   };
 }
 
-test("observer reports healthy database, task queue and AI binding", async () => {
+test("observer reports healthy database, task queue, registry and AI binding", async () => {
   const { env, queries } = createHealthyEnvironment();
 
   const report = await runObserverChecks({ env });
@@ -46,7 +46,7 @@ test("observer reports healthy database, task queue and AI binding", async () =>
   assert.equal(report.mode, "read_only");
   assert.equal(report.observer, "system_observer");
 
-  assert.equal(report.checks.length, 4);
+  assert.equal(report.checks.length, 5);
 
   assert.equal(report.checks[0].name, "Worker runtime");
   assert.equal(report.checks[0].status, "healthy");
@@ -57,8 +57,11 @@ test("observer reports healthy database, task queue and AI binding", async () =>
   assert.equal(report.checks[2].name, "Agent task queue");
   assert.equal(report.checks[2].status, "healthy");
 
-  assert.equal(report.checks[3].name, "Cloudflare AI binding");
+  assert.equal(report.checks[3].name, "Agent registry");
   assert.equal(report.checks[3].status, "healthy");
+
+  assert.equal(report.checks[4].name, "Cloudflare AI binding");
+  assert.equal(report.checks[4].status, "healthy");
 
   assert.equal(report.findings.length, 0);
 
@@ -130,6 +133,7 @@ test("observer reports task summary query failure safely", async () => {
   assert.equal(report.checks[2].status, "degraded");
   assert.equal(report.findings.length, 1);
   assert.equal(report.findings[0].source, "agent_tasks");
+
   assert.equal(
     report.findings[0].description.includes("Sensitive database details"),
     false
@@ -157,6 +161,8 @@ test("observer reports database failure as critical", async () => {
   assert.equal(report.systemStatus, "unhealthy");
   assert.equal(report.checks[1].status, "unhealthy");
   assert.equal(report.checks[2].status, "unknown");
+  assert.equal(report.checks[3].status, "healthy");
+
   assert.equal(report.findings.length, 1);
   assert.equal(report.findings[0].severity, "critical");
   assert.equal(report.findings[0].source, "database");
@@ -173,7 +179,9 @@ test("observer reports missing AI binding as warning", async () => {
   assert.equal(report.systemStatus, "degraded");
   assert.equal(report.checks[1].status, "healthy");
   assert.equal(report.checks[2].status, "healthy");
-  assert.equal(report.checks[3].status, "degraded");
+  assert.equal(report.checks[3].status, "healthy");
+  assert.equal(report.checks[4].status, "degraded");
+
   assert.equal(report.findings.length, 1);
   assert.equal(report.findings[0].severity, "warning");
   assert.equal(report.findings[0].source, "cloudflare_ai");
@@ -185,7 +193,9 @@ test("observer handles missing database and AI bindings safely", async () => {
   assert.equal(report.systemStatus, "unhealthy");
   assert.equal(report.checks[1].status, "unhealthy");
   assert.equal(report.checks[2].status, "unknown");
-  assert.equal(report.checks[3].status, "degraded");
+  assert.equal(report.checks[3].status, "healthy");
+  assert.equal(report.checks[4].status, "degraded");
+
   assert.equal(report.findings.length, 2);
   assert.equal(report.summary.critical, 1);
   assert.equal(report.summary.warnings, 1);
@@ -206,6 +216,16 @@ test("observer does not call the AI model", async () => {
   assert.equal(aiCallCount, 0);
 });
 
+test("observer registry inspection is read-only", async () => {
+  const { env } = createHealthyEnvironment();
+
+  const report = await runObserverChecks({ env });
+
+  assert.equal(report.checks[3].name, "Agent registry");
+  assert.equal(report.checks[3].status, "healthy");
+  assert.deepEqual(report.actionsTaken, []);
+});
+
 console.log("System Observer checks tests passed.");
-console.log("Database and task queue inspection is read-only.");
-console.log("No task execution, mutation, AI invocation or paid service activation.");
+console.log("Database, task queue and agent registry inspection is read-only.");
+console.log("No task execution, registry mutation, AI invocation or paid service activation.");
