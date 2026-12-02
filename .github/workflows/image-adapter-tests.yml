@@ -97,3 +97,6 @@ jobs:
 
       - name: Run System Observer route security tests
         run: node --experimental-default-type=module tests/observer-route.test.mjs
+
+      - name: Run Agent Task Store tests
+        run: node --experimental-default-type=module tests/agent-task-store.test.mjs
