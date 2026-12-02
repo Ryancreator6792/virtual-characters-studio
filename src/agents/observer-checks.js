@@ -1,12 +1,13 @@
 
 import { createObserverReport } from "./observer-report.js";
+import { getAgentTaskSummary } from "./agent-task-store.js";
 
 export async function runObserverChecks({ env } = {}) {
   const generatedAt = new Date().toISOString();
   const checks = [];
   const findings = [];
 
-  // Check 1: Confirms that the observer handler is executing.
+  // Confirms that the observer handler is executing.
   // This is not an independent external uptime probe.
   checks.push({
     name: "Worker runtime",
@@ -14,7 +15,7 @@ export async function runObserverChecks({ env } = {}) {
     checkedAt: generatedAt
   });
 
-  // Check 2: D1 database connectivity (read-only).
+  // Read-only D1 connectivity check.
   let databaseHealthy = false;
 
   try {
@@ -49,7 +50,54 @@ export async function runObserverChecks({ env } = {}) {
     });
   }
 
-  // Check 3: Cloudflare AI binding availability.
+  // Read-only summary of the agent task queue.
+  // No task is created, updated, executed, or deleted.
+  let taskQueueStatus = "unknown";
+
+  if (databaseHealthy) {
+    try {
+      const taskSummary = await getAgentTaskSummary({
+        db: env.DB
+      });
+
+      const failedTasks = taskSummary.statuses
+        .filter(item => item.status.toLowerCase() === "failed")
+        .reduce((sum, item) => sum + item.taskCount, 0);
+
+      taskQueueStatus = failedTasks > 0
+        ? "degraded"
+        : "healthy";
+
+      if (failedTasks > 0) {
+        findings.push({
+          severity: "warning",
+          source: "agent_tasks",
+          title: "Failed agent tasks detected",
+          description:
+            `The task queue contains ${failedTasks} failed task(s). No automatic retry or modification was performed.`,
+          detectedAt: generatedAt
+        });
+      }
+    } catch {
+      taskQueueStatus = "degraded";
+
+      findings.push({
+        severity: "warning",
+        source: "agent_tasks",
+        title: "Agent task queue inspection failed",
+        description:
+          "The observer could not read the task summary. No task data was changed.",
+        detectedAt: generatedAt
+      });
+    }
+  }
+
+  checks.push({
+    name: "Agent task queue",
+    status: taskQueueStatus,
+    checkedAt: generatedAt
+  });
+
   // Binding presence only; no AI model invocation.
   const aiAvailable = Boolean(
     env?.AI &&
@@ -77,7 +125,10 @@ export async function runObserverChecks({ env } = {}) {
 
   if (!databaseHealthy) {
     systemStatus = "unhealthy";
-  } else if (!aiAvailable) {
+  } else if (
+    !aiAvailable ||
+    taskQueueStatus === "degraded"
+  ) {
     systemStatus = "degraded";
   }
 
