@@ -6,6 +6,7 @@ import { handleImageJobRoutes } from "./ai/image-job-route.js";
 import { handleImageJobReadinessRoute } from "./ai/image-job-readiness-route.js";
 import { handleImageOutputRoute } from "./ai/image-output-route.js";
 import { handleObserverRoute } from "./agents/observer-route.js";
+import { handleAgentTaskRoute } from "./agents/agent-task-route.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -95,6 +96,16 @@ export default {
 
     if (observerResponse) {
       return observerResponse;
+    }
+
+    // Secure Agent Task API
+    const agentTaskResponse = await handleAgentTaskRoute(
+      request,
+      env
+    );
+
+    if (agentTaskResponse) {
+      return agentTaskResponse;
     }
 
     if (url.pathname === "/portrait-test" && request.method === "GET") {
