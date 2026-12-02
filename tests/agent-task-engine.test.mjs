@@ -25,7 +25,9 @@ function createDatabase() {
         },
 
         async run() {
-          if (sql.includes("INSERT INTO agent_tasks")) {
+          const normalizedSql = sql.replace(/\s+/g, " ").trim();
+
+          if (normalizedSql.includes("INSERT INTO agent_tasks")) {
             const [
               projectId,
               characterId,
@@ -64,22 +66,13 @@ function createDatabase() {
             };
           }
 
-          if (sql.includes("UPDATE agent_tasks")) {
-            const id = values.find(
-              value => Number.isInteger(value) && rows.has(value)
-            );
-
-            const row = rows.get(id);
-
-            if (!row) {
-              return { meta: { changes: 0 } };
-            }
-
-            if (sql.includes("status = 'processing'")) {
+          if (normalizedSql.startsWith("UPDATE agent_tasks")) {
+            if (normalizedSql.includes("SET status = 'processing'")) {
               const [taskId, agentId, maxAttempts] = values;
+              const row = rows.get(taskId);
 
               if (
-                row.id !== taskId ||
+                !row ||
                 row.agent_role !== agentId ||
                 row.status !== "queued" ||
                 row.attempts >= maxAttempts
@@ -95,11 +88,12 @@ function createDatabase() {
               return { meta: { changes: 1 } };
             }
 
-            if (sql.includes("status = 'completed'")) {
+            if (normalizedSql.includes("SET status = 'completed'")) {
               const [outputData, taskId, agentId] = values;
+              const row = rows.get(taskId);
 
               if (
-                row.id !== taskId ||
+                !row ||
                 row.agent_role !== agentId ||
                 row.status !== "processing"
               ) {
@@ -114,11 +108,12 @@ function createDatabase() {
               return { meta: { changes: 1 } };
             }
 
-            if (sql.includes("status = 'failed'")) {
+            if (normalizedSql.includes("SET status = 'failed'")) {
               const [errorMessage, taskId, agentId] = values;
+              const row = rows.get(taskId);
 
               if (
-                row.id !== taskId ||
+                !row ||
                 row.agent_role !== agentId ||
                 row.status !== "processing"
               ) {
@@ -164,7 +159,6 @@ async function createTestTask(db, overrides = {}) {
 
 test("creates a queued task for an enabled assigned agent", async () => {
   const { db } = createDatabase();
-
   const result = await createTestTask(db);
 
   assert.equal(result.created, true);
