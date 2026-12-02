@@ -22,13 +22,16 @@ function makeRequest(path, method = "GET", token = ADMIN_TOKEN) {
 }
 
 function createHealthyEnv() {
-  let databaseQueryCount = 0;
+  const queries = [];
   let aiCallCount = 0;
 
   return {
     metrics: {
       get databaseQueryCount() {
-        return databaseQueryCount;
+        return queries.length;
+      },
+      get queries() {
+        return [...queries];
       },
       get aiCallCount() {
         return aiCallCount;
@@ -38,12 +41,14 @@ function createHealthyEnv() {
       ADMIN_API_TOKEN: ADMIN_TOKEN,
       DB: {
         prepare(sql) {
-          assert.equal(sql, "SELECT 1 AS ok");
-          databaseQueryCount += 1;
+          queries.push(sql);
 
           return {
             async first() {
               return { ok: 1 };
+            },
+            async all() {
+              return { results: [] };
             }
           };
         }
@@ -125,7 +130,9 @@ test("returns a report to an authorized administrator", async () => {
   assert.equal(body.report.mode, "read_only");
   assert.equal(body.report.systemStatus, "healthy");
 
-  assert.equal(metrics.databaseQueryCount, 1);
+  assert.equal(metrics.databaseQueryCount, 2);
+  assert.equal(metrics.queries[0], "SELECT 1 AS ok");
+  assert.match(metrics.queries[1], /FROM agent_tasks/);
   assert.equal(metrics.aiCallCount, 0);
 });
 
@@ -202,4 +209,5 @@ test("does not expose the admin token in the response", async () => {
 
 console.log("System Observer route security tests passed.");
 console.log("Unauthorized requests are rejected.");
+console.log("Task queue inspection is read-only.");
 console.log("No AI model invocation or data modification.");
