@@ -1,21 +1,86 @@
 
 import { createObserverReport } from "./observer-report.js";
 import { getAgentTaskSummary } from "./agent-task-store.js";
+import {
+  AGENT_REGISTRY_VERSION,
+  listAgents
+} from "./agent-registry.js";
+
+function inspectAgentRegistry() {
+  const agents = listAgents();
+
+  if (!Array.isArray(agents) || agents.length === 0) {
+    return {
+      status: "degraded",
+      description: "The agent registry is empty or unavailable."
+    };
+  }
+
+  const ids = agents.map(agent => agent.id);
+  const uniqueIds = new Set(ids);
+
+  const invalidAgents = agents.filter(agent =>
+    !agent ||
+    typeof agent.id !== "string" ||
+    !agent.id.trim() ||
+    typeof agent.name !== "string" ||
+    !agent.name.trim() ||
+    typeof agent.enabled !== "boolean" ||
+    !Array.isArray(agent.capabilities) ||
+    !Array.isArray(agent.allowedTools) ||
+    !Array.isArray(agent.permissions) ||
+    !Array.isArray(agent.approvalRequiredFor) ||
+    !Number.isSafeInteger(agent.maxRetries) ||
+    agent.maxRetries < 0 ||
+    typeof agent.autonomy !== "string"
+  );
+
+  const observer = agents.find(
+    agent => agent.id === "system_observer"
+  );
+
+  const observerPolicyValid = Boolean(
+    observer &&
+    observer.enabled === true &&
+    observer.autonomy === "read_only" &&
+    observer.allowedTools.includes("agent_registry_read") &&
+    observer.permissions.includes("read_agent_registry") &&
+    observer.approvalRequiredFor.includes("deploy_code") &&
+    observer.approvalRequiredFor.includes("change_secrets") &&
+    observer.approvalRequiredFor.includes("spend_money") &&
+    observer.approvalRequiredFor.includes("publish")
+  );
+
+  if (
+    uniqueIds.size !== agents.length ||
+    invalidAgents.length > 0 ||
+    !observerPolicyValid
+  ) {
+    return {
+      status: "degraded",
+      description:
+        "The agent registry contains invalid configuration, duplicate identifiers, or an unsafe observer policy."
+    };
+  }
+
+  return {
+    status: "healthy",
+    description:
+      `Agent registry version ${AGENT_REGISTRY_VERSION} passed structural and observer-policy checks.`
+  };
+}
 
 export async function runObserverChecks({ env } = {}) {
   const generatedAt = new Date().toISOString();
   const checks = [];
   const findings = [];
 
-  // Confirms that the observer handler is executing.
-  // This is not an independent external uptime probe.
   checks.push({
     name: "Worker runtime",
     status: "healthy",
     checkedAt: generatedAt
   });
 
-  // Read-only D1 connectivity check.
   let databaseHealthy = false;
 
   try {
@@ -50,8 +115,6 @@ export async function runObserverChecks({ env } = {}) {
     });
   }
 
-  // Read-only summary of the agent task queue.
-  // No task is created, updated, executed, or deleted.
   let taskQueueStatus = "unknown";
 
   if (databaseHealthy) {
@@ -98,7 +161,24 @@ export async function runObserverChecks({ env } = {}) {
     checkedAt: generatedAt
   });
 
-  // Binding presence only; no AI model invocation.
+  const registryInspection = inspectAgentRegistry();
+
+  checks.push({
+    name: "Agent registry",
+    status: registryInspection.status,
+    checkedAt: generatedAt
+  });
+
+  if (registryInspection.status !== "healthy") {
+    findings.push({
+      severity: "warning",
+      source: "agent_registry",
+      title: "Agent registry inspection detected a problem",
+      description: registryInspection.description,
+      detectedAt: generatedAt
+    });
+  }
+
   const aiAvailable = Boolean(
     env?.AI &&
     typeof env.AI.run === "function"
@@ -127,7 +207,8 @@ export async function runObserverChecks({ env } = {}) {
     systemStatus = "unhealthy";
   } else if (
     !aiAvailable ||
-    taskQueueStatus === "degraded"
+    taskQueueStatus === "degraded" ||
+    registryInspection.status === "degraded"
   ) {
     systemStatus = "degraded";
   }
