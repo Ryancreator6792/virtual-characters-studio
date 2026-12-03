@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -294,13 +295,13 @@ test("rejects invalid task IDs", async () => {
   const { DB } = createDatabase();
 
   const response = await handleAgentTaskRunRoute(
-    request("/api/agent-tasks/0/run", "POST", {
+    request("/api/agent-tasks/999999999999999999999999/run", "POST", {
       agentId: "system_observer"
     }),
     createEnv(DB)
   );
 
-  assert.equal(response.status, 404);
+  assert.equal(response.status, 400);
 });
 
 test("returns 404 for a missing task", async () => {
