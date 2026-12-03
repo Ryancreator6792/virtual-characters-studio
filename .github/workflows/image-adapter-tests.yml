@@ -112,3 +112,6 @@ jobs:
 
       - name: Run Agent Task Run Route security tests
         run: node --experimental-default-type=module tests/agent-task-run-route.test.mjs
+
+      - name: Run Main Worker Agent Task Run Route integration tests
+        run: node --experimental-default-type=module tests/entry-agent-task-run-route.test.mjs
