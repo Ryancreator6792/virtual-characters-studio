@@ -21,6 +21,141 @@ import {
   runObserverChecks
 } from "./observer-checks.js";
 
+function readText(value, fallback, maxLength = 300) {
+  if (value === undefined || value === null || value === "") {
+    return fallback;
+  }
+
+  if (typeof value !== "string") {
+    throw new Error("Invalid task input.");
+  }
+
+  const normalized = value.trim();
+
+  if (!normalized || normalized.length > maxLength) {
+    throw new Error("Invalid task input.");
+  }
+
+  return normalized;
+}
+
+function readDuration(value) {
+  if (value === undefined || value === null) {
+    return 15;
+  }
+
+  const duration = Number(value);
+
+  if (
+    !Number.isInteger(duration) ||
+    duration < 1 ||
+    duration > 60
+  ) {
+    throw new Error("Invalid episode duration.");
+  }
+
+  return duration;
+}
+
+function createEpisodeOutline({ task }) {
+  const input = task?.inputData;
+
+  if (
+    !input ||
+    typeof input !== "object" ||
+    Array.isArray(input)
+  ) {
+    throw new Error("Episode outline input is required.");
+  }
+
+  const topic = readText(input.topic, null, 500);
+
+  if (!topic) {
+    throw new Error("Episode topic is required.");
+  }
+
+  const title = readText(input.title, topic, 200);
+  const genre = readText(input.genre, "unspecified", 100);
+  const audience = readText(input.audience, "general audience", 200);
+  const language = readText(input.language, "English", 50);
+  const durationMinutes = readDuration(input.durationMinutes);
+
+  const sections = [
+    {
+      id: "hook",
+      name: "Opening Hook",
+      percentage: 5,
+      purpose: "Capture attention and introduce the central question."
+    },
+    {
+      id: "setup",
+      name: "Story Setup",
+      percentage: 20,
+      purpose: "Introduce the setting, main character and initial situation."
+    },
+    {
+      id: "inciting_incident",
+      name: "Inciting Incident",
+      percentage: 15,
+      purpose: "Introduce the event that starts the main conflict."
+    },
+    {
+      id: "development",
+      name: "Story Development",
+      percentage: 35,
+      purpose: "Develop the conflict, character decisions and consequences."
+    },
+    {
+      id: "climax",
+      name: "Climax",
+      percentage: 15,
+      purpose: "Present the central confrontation or decisive moment."
+    },
+    {
+      id: "resolution",
+      name: "Resolution",
+      percentage: 10,
+      purpose: "Resolve the main story question and establish the ending."
+    }
+  ].map(section => ({
+    ...section,
+    targetMinutes: Number(
+      (durationMinutes * section.percentage / 100).toFixed(2)
+    )
+  }));
+
+  return {
+    documentType: "episode_outline",
+    schemaVersion: "1.0.0",
+    generationMode: "deterministic_template",
+    requiresCreativeExpansion: true,
+    requiresHumanReview: true,
+    title,
+    topic,
+    genre,
+    targetAudience: audience,
+    language,
+    durationMinutes,
+    logline: `An episode about ${topic}, designed for ${audience}.`,
+    creativeBrief: {
+      centralTopic: topic,
+      intendedAudience: audience,
+      genre,
+      productionLanguage: language,
+      targetDurationMinutes: durationMinutes
+    },
+    storyStructure: sections,
+    productionNotes: [
+      "Expand each story section into original scenes and dialogue.",
+      "Maintain character and story continuity.",
+      "Review the completed script before production.",
+      "Do not publish this outline as a finished episode."
+    ],
+    createdBy: "scriptwriter",
+    createdAt: new Date().toISOString()
+  };
+}
+
 const TASK_HANDLERS = {
   system_health_check: {
     agentId: "system_observer",
@@ -56,6 +191,14 @@ const TASK_HANDLERS = {
     permission: "read_task",
     execute: async ({ db }) => {
       return getAgentTaskSummary({ db });
+    }
+  },
+
+  episode_outline_draft: {
+    agentId: "scriptwriter",
+    permission: "create_draft",
+    execute: async ({ task }) => {
+      return createEpisodeOutline({ task });
     }
   }
 };
