@@ -1,7 +1,10 @@
 
 import {
   createAgentTask,
-  getAgentTask
+  getAgentTask,
+  claimAgentTask,
+  completeAgentTask,
+  failAgentTask
 } from "./agent-task-engine.js";
 
 import {
@@ -42,19 +45,56 @@ async function readJsonBody(request) {
   }
 }
 
+function isJsonObject(value) {
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  );
+}
+
+async function readActionBody(request) {
+  let body;
+
+  try {
+    body = await readJsonBody(request);
+  } catch {
+    return {
+      error: jsonResponse({
+        error: "Invalid request body."
+      }, 400)
+    };
+  }
+
+  if (!isJsonObject(body)) {
+    return {
+      error: jsonResponse({
+        error: "Request body must be a JSON object."
+      }, 400)
+    };
+  }
+
+  return { body };
+}
+
 export async function handleAgentTaskRoute(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
 
-  if (
-    path !== "/api/agent-tasks" &&
-    !/^\/api\/agent-tasks\/[1-9][0-9]*$/.test(path)
-  ) {
+  const collectionPath = path === "/api/agent-tasks";
+
+  const taskMatch = path.match(
+    /^\/api\/agent-tasks\/([1-9][0-9]*)(?:\/(claim|complete|fail))?$/
+  );
+
+  if (!collectionPath && !taskMatch) {
     return null;
   }
 
   if (!isAuthorized(request, env)) {
-    return jsonResponse({ error: "Unauthorized." }, 401);
+    return jsonResponse({
+      error: "Unauthorized."
+    }, 401);
   }
 
   if (!env?.DB || typeof env.DB.prepare !== "function") {
@@ -63,7 +103,7 @@ export async function handleAgentTaskRoute(request, env) {
     }, 503);
   }
 
-  if (path === "/api/agent-tasks") {
+  if (collectionPath) {
     if (request.method === "GET") {
       try {
         const summary = await getAgentTaskSummary({
@@ -82,25 +122,11 @@ export async function handleAgentTaskRoute(request, env) {
     }
 
     if (request.method === "POST") {
-      let body;
+      const parsed = await readActionBody(request);
 
-      try {
-        body = await readJsonBody(request);
-      } catch (error) {
-        return jsonResponse({
-          error: error.message
-        }, 400);
-      }
+      if (parsed.error) return parsed.error;
 
-      if (
-        !body ||
-        typeof body !== "object" ||
-        Array.isArray(body)
-      ) {
-        return jsonResponse({
-          error: "Request body must be a JSON object."
-        }, 400);
-      }
+      const body = parsed.body;
 
       try {
         const result = await createAgentTask({
@@ -139,13 +165,8 @@ export async function handleAgentTaskRoute(request, env) {
     }, 405);
   }
 
-  if (request.method !== "GET") {
-    return jsonResponse({
-      error: "Method not allowed."
-    }, 405);
-  }
-
-  const taskId = Number(path.split("/").pop());
+  const taskId = Number(taskMatch[1]);
+  const action = taskMatch[2] ?? null;
 
   if (!Number.isSafeInteger(taskId) || taskId < 1) {
     return jsonResponse({
@@ -153,25 +174,128 @@ export async function handleAgentTaskRoute(request, env) {
     }, 400);
   }
 
-  try {
-    const task = await getAgentTask({
-      db: env.DB,
-      taskId
-    });
-
-    if (!task) {
+  if (!action) {
+    if (request.method !== "GET") {
       return jsonResponse({
-        error: "Agent task not found."
-      }, 404);
+        error: "Method not allowed."
+      }, 405);
+    }
+
+    try {
+      const task = await getAgentTask({
+        db: env.DB,
+        taskId
+      });
+
+      if (!task) {
+        return jsonResponse({
+          error: "Agent task not found."
+        }, 404);
+      }
+
+      return jsonResponse({
+        success: true,
+        task
+      });
+    } catch {
+      return jsonResponse({
+        error: "Agent task could not be loaded."
+      }, 500);
+    }
+  }
+
+  if (request.method !== "POST") {
+    return jsonResponse({
+      error: "Method not allowed."
+    }, 405);
+  }
+
+  const parsed = await readActionBody(request);
+
+  if (parsed.error) return parsed.error;
+
+  const body = parsed.body;
+
+  if (typeof body.agentId !== "string" || !body.agentId.trim()) {
+    return jsonResponse({
+      error: "agentId is required."
+    }, 400);
+  }
+
+  try {
+    if (action === "claim") {
+      const result = await claimAgentTask({
+        db: env.DB,
+        taskId,
+        agentId: body.agentId
+      });
+
+      if (!result.claimed) {
+        return jsonResponse({
+          success: false,
+          ...result
+        }, 409);
+      }
+
+      return jsonResponse({
+        success: true,
+        ...result
+      });
+    }
+
+    if (action === "complete") {
+      const result = await completeAgentTask({
+        db: env.DB,
+        taskId,
+        agentId: body.agentId,
+        outputData: body.outputData
+      });
+
+      return jsonResponse({
+        success: true,
+        ...result
+      });
+    }
+
+    if (action === "fail") {
+      const result = await failAgentTask({
+        db: env.DB,
+        taskId,
+        agentId: body.agentId,
+        errorMessage: body.errorMessage
+      });
+
+      return jsonResponse({
+        success: true,
+        ...result
+      });
     }
 
     return jsonResponse({
-      success: true,
-      task
-    });
-  } catch {
+      error: "Unsupported task action."
+    }, 400);
+  } catch (error) {
+    const expectedError = [
+      "taskId must be a positive integer.",
+      "agentId is required.",
+      "Agent is unavailable.",
+      "outputData must be a JSON object.",
+      "outputData must be JSON serializable.",
+      "outputData exceeds the maximum size.",
+      "errorMessage is required.",
+      "errorMessage exceeds the maximum length.",
+      "Task cannot be completed by this agent.",
+      "Task cannot be failed by this agent."
+    ];
+
+    if (expectedError.includes(error.message)) {
+      return jsonResponse({
+        error: error.message
+      }, 400);
+    }
+
     return jsonResponse({
-      error: "Agent task could not be loaded."
+      error: "Agent task action could not be completed."
     }, 500);
   }
 }
