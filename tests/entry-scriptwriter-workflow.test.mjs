@@ -1,0 +1,282 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import worker from "../src/entry.js";
+
+const TOKEN = "test-admin-token";
+
+function createDatabase() {
+  const rows = new Map();
+  let nextId = 1;
+
+  const DB = {
+    prepare(sql) {
+      const normalized = sql.replace(/\s+/g, " ").trim();
+      let values = [];
+
+      return {
+        bind(...args) {
+          values = args;
+          return this;
+        },
+
+        async run() {
+          if (normalized.includes("INSERT INTO agent_tasks")) {
+            const [
+              projectId,
+              characterId,
+              contentId,
+              agentId,
+              taskType,
+              inputData,
+              priority
+            ] = values;
+
+            const id = nextId++;
+
+            rows.set(id, {
+              id,
+              project_id: projectId,
+              character_id: characterId,
+              content_id: contentId,
+              agent_role: agentId,
+              task_type: taskType,
+              input_data: inputData,
+              output_data: null,
+              status: "queued",
+              priority,
+              attempts: 0,
+              error_message: null,
+              created_at: "2026-12-04 00:00:00",
+              started_at: null,
+              completed_at: null
+            });
+
+            return {
+              meta: {
+                last_row_id: id,
+                changes: 1
+              }
+            };
+          }
+
+          if (normalized.includes("SET status = 'processing'")) {
+            const [id, agentId, maxAttempts] = values;
+            const row = rows.get(id);
+
+            if (
+              !row ||
+              row.agent_role !== agentId ||
+              row.status !== "queued" ||
+              row.attempts >= maxAttempts
+            ) {
+              return { meta: { changes: 0 } };
+            }
+
+            row.status = "processing";
+            row.started_at = "2026-12-04 00:01:00";
+            row.attempts += 1;
+            row.error_message = null;
+
+            return { meta: { changes: 1 } };
+          }
+
+          if (normalized.includes("SET status = 'completed'")) {
+            const [outputData, id, agentId] = values;
+            const row = rows.get(id);
+
+            if (
+              !row ||
+              row.agent_role !== agentId ||
+              row.status !== "processing"
+            ) {
+              return { meta: { changes: 0 } };
+            }
+
+            row.status = "completed";
+            row.output_data = outputData;
+            row.completed_at = "2026-12-04 00:02:00";
+            row.error_message = null;
+
+            return { meta: { changes: 1 } };
+          }
+
+          if (normalized.includes("SET status = 'failed'")) {
+            const [errorMessage, id, agentId] = values;
+            const row = rows.get(id);
+
+            if (
+              !row ||
+              row.agent_role !== agentId ||
+              row.status !== "processing"
+            ) {
+              return { meta: { changes: 0 } };
+            }
+
+            row.status = "failed";
+            row.error_message = errorMessage;
+            row.completed_at = "2026-12-04 00:02:00";
+
+            return { meta: { changes: 1 } };
+          }
+
+          throw new Error("Unexpected database write.");
+        },
+
+        async first() {
+          return rows.get(values[0]) ?? null;
+        },
+
+        async all() {
+          return { results: [] };
+        }
+      };
+    }
+  };
+
+  return { DB, rows };
+}
+
+function createEnv(DB) {
+  let aiCalls = 0;
+
+  return {
+    env: {
+      ADMIN_API_TOKEN: TOKEN,
+      DB,
+      AI: {
+        async run() {
+          aiCalls += 1;
+          throw new Error("AI calls are not allowed in this test.");
+        }
+      }
+    },
+
+    get aiCalls() {
+      return aiCalls;
+    }
+  };
+}
+
+function apiRequest(path, method, body, token = TOKEN) {
+  const headers = {
+    "Content-Type": "application/json"
+  };
+
+  if (token !== null) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  return new Request(`https://example.com${path}`, {
+    method,
+    headers,
+    body: body === undefined
+      ? undefined
+      : JSON.stringify(body)
+  });
+}
+
+test("complete Scriptwriter workflow through the main Worker", async () => {
+  const { DB, rows } = createDatabase();
+  const runtime = createEnv(DB);
+  const env = runtime.env;
+
+  const createResponse = await worker.fetch(
+    apiRequest(
+      "/api/agent-tasks",
+      "POST",
+      {
+        agentId: "scriptwriter",
+        taskType: "episode_outline_draft",
+        inputData: {
+          topic: "A mysterious civilization beneath the ocean",
+          title: "The Lost Ocean Civilization",
+          genre: "science fiction",
+          audience: "young adults",
+          language: "English",
+          durationMinutes: 15
+        }
+      }
+    ),
+    env,
+    {}
+  );
+
+  assert.equal(createResponse.status, 201);
+
+  const created = await createResponse.json();
+
+  assert.equal(created.success, true);
+  assert.equal(created.task.status, "queued");
+  assert.equal(created.task.agentId, "scriptwriter");
+
+  const taskId = created.task.id;
+
+  const runResponse = await worker.fetch(
+    apiRequest(
+      `/api/agent-tasks/${taskId}/run`,
+      "POST",
+      {
+        agentId: "scriptwriter"
+      }
+    ),
+    env,
+    {}
+  );
+
+  assert.equal(runResponse.status, 200);
+
+  const executed = await runResponse.json();
+
+  assert.equal(executed.success, true);
+  assert.equal(executed.executed, true);
+  assert.equal(executed.task.status, "completed");
+
+  const output = executed.task.outputData;
+
+  assert.equal(output.documentType, "episode_outline");
+  assert.equal(output.title, "The Lost Ocean Civilization");
+  assert.equal(output.topic, "A mysterious civilization beneath the ocean");
+  assert.equal(output.durationMinutes, 15);
+  assert.equal(output.language, "English");
+  assert.equal(output.createdBy, "scriptwriter");
+  assert.equal(output.storyStructure.length, 6);
+
+  const totalPercentage = output.storyStructure.reduce(
+    (sum, section) => sum + section.percentage,
+    0
+  );
+
+  assert.equal(totalPercentage, 100);
+
+  assert.equal(rows.get(taskId).status, "completed");
+  assert.equal(runtime.aiCalls, 0);
+});
+
+test("main Worker rejects Scriptwriter task creation without authorization", async () => {
+  const { DB } = createDatabase();
+  const { env } = createEnv(DB);
+
+  const response = await worker.fetch(
+    apiRequest(
+      "/api/agent-tasks",
+      "POST",
+      {
+        agentId: "scriptwriter",
+        taskType: "episode_outline_draft",
+        inputData: {
+          topic: "Unauthorized test"
+        }
+      },
+      null
+    ),
+    env,
+    {}
+  );
+
+  assert.equal(response.status, 401);
+});
+
+console.log("Main Worker Scriptwriter workflow tests passed.");
+console.log("Task creation, execution and result persistence verified.");
+console.log("No external AI calls or paid services were used.");
