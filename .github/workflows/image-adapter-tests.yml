@@ -110,6 +110,9 @@ jobs:
       - name: Run Agent Task Runner tests
         run: node --experimental-default-type=module tests/agent-task-runner.test.mjs
 
+      - name: Run Agent Task Runner Content tests
+        run: node --experimental-default-type=module tests/agent-task-runner-content.test.mjs
+
       - name: Run Agent Task Run Route security tests
         run: node --experimental-default-type=module tests/agent-task-run-route.test.mjs
 
