@@ -185,7 +185,7 @@ test("creates a structured episode outline without AI calls", async () => {
   const output = result.task.outputData;
 
   assert.equal(output.documentType, "episode_outline");
-  assert.equal(output.schemaVersion, "1.0.0");
+  assert.equal(output.schemaVersion, "1.1.0");
   assert.equal(output.generationMode, "deterministic_template");
   assert.equal(output.requiresHumanReview, true);
   assert.equal(output.title, "The Lost City");
@@ -193,6 +193,9 @@ test("creates a structured episode outline without AI calls", async () => {
   assert.equal(output.language, "English");
   assert.equal(output.durationMinutes, 15);
   assert.equal(output.storyStructure.length, 6);
+
+  assert.equal(output.projectContext, null);
+  assert.equal(output.characterContext, null);
 
   const totalPercentage = output.storyStructure.reduce(
     (sum, section) => sum + section.percentage,
