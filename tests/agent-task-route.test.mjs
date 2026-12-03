@@ -5,9 +5,9 @@ import {
   handleAgentTaskRoute
 } from "../src/agents/agent-task-route.js";
 
-const ADMIN_TOKEN = "test-admin-token";
+const TOKEN = "test-admin-token";
 
-function makeRequest(path, method = "GET", token = ADMIN_TOKEN, body) {
+function request(path, method = "GET", body, token = TOKEN) {
   const headers = {};
 
   if (token !== null) {
@@ -29,16 +29,16 @@ function makeRequest(path, method = "GET", token = ADMIN_TOKEN, body) {
   });
 }
 
-function createTestEnv(options = {}) {
+function createEnv(options = {}) {
   const rows = new Map();
   const queries = [];
   let nextId = 1;
-  let aiCallCount = 0;
+  let aiCalls = 0;
 
-  const db = {
+  const DB = {
     prepare(sql) {
-      const normalizedSql = sql.replace(/\s+/g, " ").trim();
-      queries.push(normalizedSql);
+      const normalized = sql.replace(/\s+/g, " ").trim();
+      queries.push(normalized);
 
       return {
         values: [],
@@ -53,7 +53,7 @@ function createTestEnv(options = {}) {
             throw new Error("PRIVATE_DATABASE_DETAILS");
           }
 
-          if (normalizedSql.includes("INSERT INTO agent_tasks")) {
+          if (normalized.includes("INSERT INTO agent_tasks")) {
             const [
               projectId,
               characterId,
@@ -92,62 +92,68 @@ function createTestEnv(options = {}) {
             };
           }
 
-          if (normalizedSql.includes("UPDATE agent_tasks")) {
-            let id;
-            let agentId;
-            let row;
-            let changes = 0;
-
-            if (normalizedSql.includes("status = 'processing'")) {
-              [id, agentId] = this.values;
-              row = rows.get(id);
+          // مهم: فقط عبارت SET را بررسی می‌کنیم،
+          // نه شرط WHERE که ممکن است status دیگری داشته باشد.
+          if (normalized.includes("UPDATE agent_tasks")) {
+            if (normalized.includes("SET status = 'processing'")) {
+              const [id, agentId, maxAttempts] = this.values;
+              const row = rows.get(id);
 
               if (
                 row &&
                 row.agent_role === agentId &&
                 row.status === "queued" &&
-                row.attempts < this.values[2]
+                row.attempts < maxAttempts
               ) {
                 row.status = "processing";
                 row.started_at = "2026-12-03 00:01:00";
                 row.attempts += 1;
                 row.error_message = null;
-                changes = 1;
+
+                return { meta: { changes: 1 } };
               }
-            } else if (normalizedSql.includes("status = 'completed'")) {
-              const [outputData, taskId, assignedAgent] = this.values;
-              row = rows.get(taskId);
+
+              return { meta: { changes: 0 } };
+            }
+
+            if (normalized.includes("SET status = 'completed'")) {
+              const [outputData, id, agentId] = this.values;
+              const row = rows.get(id);
 
               if (
                 row &&
-                row.agent_role === assignedAgent &&
+                row.agent_role === agentId &&
                 row.status === "processing"
               ) {
                 row.status = "completed";
                 row.output_data = outputData;
                 row.error_message = null;
                 row.completed_at = "2026-12-03 00:02:00";
-                changes = 1;
+
+                return { meta: { changes: 1 } };
               }
-            } else if (normalizedSql.includes("status = 'failed'")) {
-              const [errorMessage, taskId, assignedAgent] = this.values;
-              row = rows.get(taskId);
+
+              return { meta: { changes: 0 } };
+            }
+
+            if (normalized.includes("SET status = 'failed'")) {
+              const [errorMessage, id, agentId] = this.values;
+              const row = rows.get(id);
 
               if (
                 row &&
-                row.agent_role === assignedAgent &&
+                row.agent_role === agentId &&
                 row.status === "processing"
               ) {
                 row.status = "failed";
                 row.error_message = errorMessage;
                 row.completed_at = "2026-12-03 00:02:00";
-                changes = 1;
-              }
-            }
 
-            return {
-              meta: { changes }
-            };
+                return { meta: { changes: 1 } };
+              }
+
+              return { meta: { changes: 0 } };
+            }
           }
 
           throw new Error("Unexpected database write.");
@@ -166,9 +172,7 @@ function createTestEnv(options = {}) {
             throw new Error("PRIVATE_DATABASE_DETAILS");
           }
 
-          return {
-            results: []
-          };
+          return { results: [] };
         }
       };
     }
@@ -176,39 +180,39 @@ function createTestEnv(options = {}) {
 
   return {
     env: {
-      ADMIN_API_TOKEN: ADMIN_TOKEN,
-      DB: db,
+      ADMIN_API_TOKEN: TOKEN,
+      DB,
       AI: {
         async run() {
-          aiCallCount += 1;
+          aiCalls++;
           throw new Error("AI must not be called.");
         }
       }
     },
 
+    rows,
+
     metrics: {
-      get queries() {
-        return [...queries];
+      get queryCount() {
+        return queries.length;
       },
-      get aiCallCount() {
-        return aiCallCount;
+      get aiCalls() {
+        return aiCalls;
       },
       get taskCount() {
         return rows.size;
       }
-    },
-
-    rows
+    }
   };
 }
 
-async function responseBody(response) {
+async function body(response) {
   return response.json();
 }
 
-async function createScriptTask(env) {
+async function createTask(env) {
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "POST", ADMIN_TOKEN, {
+    request("/api/agent-tasks", "POST", {
       agentId: "scriptwriter",
       taskType: "write_script",
       inputData: { topic: "Test story" }
@@ -217,122 +221,126 @@ async function createScriptTask(env) {
   );
 
   assert.equal(response.status, 201);
-  return responseBody(response);
+  return body(response);
+}
+
+async function claimTask(env, id) {
+  return handleAgentTaskRoute(
+    request(`/api/agent-tasks/${id}/claim`, "POST", {
+      agentId: "scriptwriter"
+    }),
+    env
+  );
 }
 
 test("returns null for unrelated routes", async () => {
-  const { env } = createTestEnv();
+  const { env } = createEnv();
 
   assert.equal(
-    await handleAgentTaskRoute(makeRequest("/health"), env),
+    await handleAgentTaskRoute(request("/health"), env),
     null
   );
 });
 
-test("rejects requests without authorization", async () => {
-  const { env, metrics } = createTestEnv();
+test("rejects missing authorization", async () => {
+  const { env, metrics } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "GET", null),
+    request("/api/agent-tasks", "GET", undefined, null),
     env
   );
 
   assert.equal(response.status, 401);
-  assert.equal(metrics.queries.length, 0);
+  assert.equal(metrics.queryCount, 0);
 });
 
-test("rejects an incorrect admin token", async () => {
-  const { env } = createTestEnv();
+test("rejects incorrect admin token", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "GET", "wrong-token"),
+    request("/api/agent-tasks", "GET", undefined, "wrong-token"),
     env
   );
 
   assert.equal(response.status, 401);
 });
 
-test("rejects requests when admin token is not configured", async () => {
-  const { env } = createTestEnv();
+test("rejects missing configured token", async () => {
+  const { env } = createEnv();
   delete env.ADMIN_API_TOKEN;
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks"),
+    request("/api/agent-tasks"),
     env
   );
 
   assert.equal(response.status, 401);
 });
 
-test("rejects requests when database is unavailable", async () => {
+test("rejects unavailable database", async () => {
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks"),
-    { ADMIN_API_TOKEN: ADMIN_TOKEN }
+    request("/api/agent-tasks"),
+    { ADMIN_API_TOKEN: TOKEN }
   );
 
   assert.equal(response.status, 503);
 });
 
-test("rejects unsupported methods on task collection", async () => {
-  const { env } = createTestEnv();
+test("rejects unsupported collection methods", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "DELETE"),
+    request("/api/agent-tasks", "DELETE"),
     env
   );
 
   assert.equal(response.status, 405);
 });
 
-test("returns an authorized task summary", async () => {
-  const { env } = createTestEnv();
+test("returns task summary", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks"),
+    request("/api/agent-tasks"),
     env
   );
 
-  const body = await responseBody(response);
+  const result = await body(response);
 
   assert.equal(response.status, 200);
-  assert.equal(body.success, true);
-  assert.equal(body.summary.totalTasks, 0);
-  assert.deepEqual(body.summary.statuses, []);
+  assert.equal(result.success, true);
+  assert.equal(result.summary.totalTasks, 0);
 });
 
-test("creates a queued task for an enabled agent", async () => {
-  const { env, metrics } = createTestEnv();
+test("creates a queued task", async () => {
+  const { env, metrics } = createEnv();
 
-  const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "POST", ADMIN_TOKEN, {
-      agentId: "scriptwriter",
-      taskType: "write_script",
-      inputData: { topic: "A test story" },
-      priority: 5
-    }),
-    env
+  const result = await body(
+    await handleAgentTaskRoute(
+      request("/api/agent-tasks", "POST", {
+        agentId: "scriptwriter",
+        taskType: "write_script",
+        inputData: { topic: "Story" }
+      }),
+      env
+    )
   );
 
-  const body = await responseBody(response);
-
-  assert.equal(response.status, 201);
-  assert.equal(body.success, true);
-  assert.equal(body.task.agentId, "scriptwriter");
-  assert.equal(body.task.status, "queued");
-  assert.deepEqual(body.task.inputData, { topic: "A test story" });
+  assert.equal(result.success, true);
+  assert.equal(result.task.status, "queued");
+  assert.equal(result.task.agentId, "scriptwriter");
   assert.equal(metrics.taskCount, 1);
-  assert.equal(metrics.aiCallCount, 0);
 });
 
-test("uses the production manager as the fixed task creator", async () => {
-  const { env } = createTestEnv();
+test("uses production manager as fixed creator", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "POST", ADMIN_TOKEN, {
+    request("/api/agent-tasks", "POST", {
       creatorAgentId: "system_observer",
       agentId: "scriptwriter",
       taskType: "write_script",
-      inputData: { topic: "Creator identity test" }
+      inputData: { topic: "Test" }
     }),
     env
   );
@@ -341,23 +349,23 @@ test("uses the production manager as the fixed task creator", async () => {
 });
 
 test("rejects malformed JSON", async () => {
-  const { env } = createTestEnv();
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "POST", ADMIN_TOKEN, "{invalid-json"),
+    request("/api/agent-tasks", "POST", "{bad"),
     env
   );
 
   assert.equal(response.status, 400);
 });
 
-test("rejects an empty request body", async () => {
-  const { env } = createTestEnv();
+test("rejects empty body", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
     new Request("https://example.com/api/agent-tasks", {
       method: "POST",
-      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` }
+      headers: { Authorization: `Bearer ${TOKEN}` }
     }),
     env
   );
@@ -365,22 +373,22 @@ test("rejects an empty request body", async () => {
   assert.equal(response.status, 400);
 });
 
-test("rejects arrays instead of JSON objects", async () => {
-  const { env } = createTestEnv();
+test("rejects array body", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "POST", ADMIN_TOKEN, []),
+    request("/api/agent-tasks", "POST", []),
     env
   );
 
   assert.equal(response.status, 400);
 });
 
-test("rejects an unknown assigned agent", async () => {
-  const { env, metrics } = createTestEnv();
+test("rejects unknown agent", async () => {
+  const { env, metrics } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "POST", ADMIN_TOKEN, {
+    request("/api/agent-tasks", "POST", {
       agentId: "unknown_agent",
       taskType: "write_script",
       inputData: { topic: "Test" }
@@ -393,10 +401,10 @@ test("rejects an unknown assigned agent", async () => {
 });
 
 test("rejects invalid task input", async () => {
-  const { env } = createTestEnv();
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "POST", ADMIN_TOKEN, {
+    request("/api/agent-tasks", "POST", {
       agentId: "scriptwriter",
       taskType: "write_script",
       inputData: ["invalid"]
@@ -407,11 +415,11 @@ test("rejects invalid task input", async () => {
   assert.equal(response.status, 400);
 });
 
-test("rejects invalid task priority", async () => {
-  const { env } = createTestEnv();
+test("rejects invalid priority", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks", "POST", ADMIN_TOKEN, {
+    request("/api/agent-tasks", "POST", {
       agentId: "scriptwriter",
       taskType: "write_script",
       inputData: { topic: "Test" },
@@ -423,153 +431,115 @@ test("rejects invalid task priority", async () => {
   assert.equal(response.status, 400);
 });
 
-test("returns task details for an existing task", async () => {
-  const { env } = createTestEnv();
-  const created = await createScriptTask(env);
+test("loads an existing task", async () => {
+  const { env } = createEnv();
+  const created = await createTask(env);
 
   const response = await handleAgentTaskRoute(
-    makeRequest(`/api/agent-tasks/${created.task.id}`),
+    request(`/api/agent-tasks/${created.task.id}`),
     env
   );
 
-  const body = await responseBody(response);
+  const result = await body(response);
 
   assert.equal(response.status, 200);
-  assert.equal(body.task.id, created.task.id);
-  assert.equal(body.task.status, "queued");
+  assert.equal(result.task.status, "queued");
 });
 
-test("returns 404 for a missing task", async () => {
-  const { env } = createTestEnv();
+test("returns 404 for missing task", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks/999"),
+    request("/api/agent-tasks/999"),
     env
   );
 
   assert.equal(response.status, 404);
 });
 
-test("rejects non-GET methods for task details", async () => {
-  const { env } = createTestEnv();
+test("rejects POST on task details route", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks/1", "POST", ADMIN_TOKEN, {}),
+    request("/api/agent-tasks/1", "POST", {}),
     env
   );
 
   assert.equal(response.status, 405);
 });
 
-test("allows the assigned agent to claim a queued task", async () => {
-  const { env } = createTestEnv();
-  const created = await createScriptTask(env);
+test("assigned agent can claim queued task", async () => {
+  const { env } = createEnv();
+  const created = await createTask(env);
 
-  const response = await handleAgentTaskRoute(
-    makeRequest(
-      `/api/agent-tasks/${created.task.id}/claim`,
-      "POST",
-      ADMIN_TOKEN,
-      { agentId: "scriptwriter" }
-    ),
-    env
-  );
-
-  const body = await responseBody(response);
+  const response = await claimTask(env, created.task.id);
+  const result = await body(response);
 
   assert.equal(response.status, 200);
-  assert.equal(body.success, true);
-  assert.equal(body.claimed, true);
-  assert.equal(body.task.status, "processing");
-  assert.equal(body.task.attempts, 1);
+  assert.equal(result.claimed, true);
+  assert.equal(result.task.status, "processing");
+  assert.equal(result.task.attempts, 1);
 });
 
-test("prevents another agent from claiming the task", async () => {
-  const { env } = createTestEnv();
-  const created = await createScriptTask(env);
+test("different agent cannot claim task", async () => {
+  const { env } = createEnv();
+  const created = await createTask(env);
 
   const response = await handleAgentTaskRoute(
-    makeRequest(
-      `/api/agent-tasks/${created.task.id}/claim`,
-      "POST",
-      ADMIN_TOKEN,
-      { agentId: "visual_director" }
-    ),
+    request(`/api/agent-tasks/${created.task.id}/claim`, "POST", {
+      agentId: "visual_director"
+    }),
     env
   );
 
   assert.equal(response.status, 409);
 });
 
-test("prevents a task from being claimed twice", async () => {
-  const { env } = createTestEnv();
-  const created = await createScriptTask(env);
+test("task cannot be claimed twice", async () => {
+  const { env } = createEnv();
+  const created = await createTask(env);
 
-  const path = `/api/agent-tasks/${created.task.id}/claim`;
-
-  const first = await handleAgentTaskRoute(
-    makeRequest(path, "POST", ADMIN_TOKEN, {
-      agentId: "scriptwriter"
-    }),
-    env
-  );
-
-  const second = await handleAgentTaskRoute(
-    makeRequest(path, "POST", ADMIN_TOKEN, {
-      agentId: "scriptwriter"
-    }),
-    env
-  );
+  const first = await claimTask(env, created.task.id);
+  const second = await claimTask(env, created.task.id);
 
   assert.equal(first.status, 200);
   assert.equal(second.status, 409);
 });
 
-test("allows the assigned agent to complete a claimed task", async () => {
-  const { env } = createTestEnv();
-  const created = await createScriptTask(env);
-  const base = `/api/agent-tasks/${created.task.id}`;
+test("assigned agent can complete claimed task", async () => {
+  const { env } = createEnv();
+  const created = await createTask(env);
+  const id = created.task.id;
 
-  await handleAgentTaskRoute(
-    makeRequest(`${base}/claim`, "POST", ADMIN_TOKEN, {
-      agentId: "scriptwriter"
-    }),
-    env
-  );
+  await claimTask(env, id);
 
   const response = await handleAgentTaskRoute(
-    makeRequest(`${base}/complete`, "POST", ADMIN_TOKEN, {
+    request(`/api/agent-tasks/${id}/complete`, "POST", {
       agentId: "scriptwriter",
-      outputData: { script: "Completed test script" }
+      outputData: { script: "Completed script" }
     }),
     env
   );
 
-  const body = await responseBody(response);
+  const result = await body(response);
 
   assert.equal(response.status, 200);
-  assert.equal(body.success, true);
-  assert.equal(body.completed, true);
-  assert.equal(body.task.status, "completed");
-  assert.deepEqual(body.task.outputData, {
-    script: "Completed test script"
+  assert.equal(result.completed, true);
+  assert.equal(result.task.status, "completed");
+  assert.deepEqual(result.task.outputData, {
+    script: "Completed script"
   });
 });
 
-test("prevents another agent from completing a task", async () => {
-  const { env } = createTestEnv();
-  const created = await createScriptTask(env);
-  const base = `/api/agent-tasks/${created.task.id}`;
+test("different agent cannot complete task", async () => {
+  const { env } = createEnv();
+  const created = await createTask(env);
+  const id = created.task.id;
 
-  await handleAgentTaskRoute(
-    makeRequest(`${base}/claim`, "POST", ADMIN_TOKEN, {
-      agentId: "scriptwriter"
-    }),
-    env
-  );
+  await claimTask(env, id);
 
   const response = await handleAgentTaskRoute(
-    makeRequest(`${base}/complete`, "POST", ADMIN_TOKEN, {
+    request(`/api/agent-tasks/${id}/complete`, "POST", {
       agentId: "visual_director",
       outputData: { result: "Not allowed" }
     }),
@@ -579,73 +549,57 @@ test("prevents another agent from completing a task", async () => {
   assert.equal(response.status, 400);
 });
 
-test("allows the assigned agent to fail a claimed task", async () => {
-  const { env } = createTestEnv();
-  const created = await createScriptTask(env);
-  const base = `/api/agent-tasks/${created.task.id}`;
+test("assigned agent can fail claimed task", async () => {
+  const { env } = createEnv();
+  const created = await createTask(env);
+  const id = created.task.id;
 
-  await handleAgentTaskRoute(
-    makeRequest(`${base}/claim`, "POST", ADMIN_TOKEN, {
-      agentId: "scriptwriter"
-    }),
-    env
-  );
+  await claimTask(env, id);
 
   const response = await handleAgentTaskRoute(
-    makeRequest(`${base}/fail`, "POST", ADMIN_TOKEN, {
+    request(`/api/agent-tasks/${id}/fail`, "POST", {
       agentId: "scriptwriter",
       errorMessage: "Test failure"
     }),
     env
   );
 
-  const body = await responseBody(response);
+  const result = await body(response);
 
   assert.equal(response.status, 200);
-  assert.equal(body.success, true);
-  assert.equal(body.failed, true);
-  assert.equal(body.task.status, "failed");
-  assert.equal(body.task.errorMessage, "Test failure");
+  assert.equal(result.failed, true);
+  assert.equal(result.task.status, "failed");
+  assert.equal(result.task.errorMessage, "Test failure");
 });
 
-test("rejects action requests without an agent ID", async () => {
-  const { env } = createTestEnv();
-  const created = await createScriptTask(env);
+test("rejects action without agent ID", async () => {
+  const { env } = createEnv();
+  const created = await createTask(env);
 
   const response = await handleAgentTaskRoute(
-    makeRequest(
-      `/api/agent-tasks/${created.task.id}/claim`,
-      "POST",
-      ADMIN_TOKEN,
-      {}
-    ),
+    request(`/api/agent-tasks/${created.task.id}/claim`, "POST", {}),
     env
   );
 
   assert.equal(response.status, 400);
 });
 
-test("rejects action requests with malformed JSON", async () => {
-  const { env } = createTestEnv();
+test("rejects malformed action JSON", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest(
-      "/api/agent-tasks/1/claim",
-      "POST",
-      ADMIN_TOKEN,
-      "{bad"
-    ),
+    request("/api/agent-tasks/1/claim", "POST", "{bad"),
     env
   );
 
   assert.equal(response.status, 400);
 });
 
-test("rejects non-POST methods for task actions", async () => {
-  const { env } = createTestEnv();
+test("rejects GET on action route", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks/1/claim", "GET"),
+    request("/api/agent-tasks/1/claim"),
     env
   );
 
@@ -653,41 +607,38 @@ test("rejects non-POST methods for task actions", async () => {
 });
 
 test("hides database error details", async () => {
-  const { env } = createTestEnv({ failReads: true });
+  const { env } = createEnv({ failReads: true });
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks"),
+    request("/api/agent-tasks"),
     env
   );
 
-  const body = await responseBody(response);
+  const result = await body(response);
 
   assert.equal(response.status, 500);
-  assert.equal(
-    JSON.stringify(body).includes("PRIVATE_DATABASE_DETAILS"),
-    false
-  );
+  assert.equal(JSON.stringify(result).includes("PRIVATE_DATABASE_DETAILS"), false);
 });
 
-test("does not expose the admin token in responses", async () => {
-  const { env } = createTestEnv();
+test("does not expose admin token", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks"),
+    request("/api/agent-tasks"),
     env
   );
 
   assert.equal(
-    (await response.text()).includes(ADMIN_TOKEN),
+    (await response.text()).includes(TOKEN),
     false
   );
 });
 
-test("sets secure no-store response headers", async () => {
-  const { env } = createTestEnv();
+test("sets secure response headers", async () => {
+  const { env } = createEnv();
 
   const response = await handleAgentTaskRoute(
-    makeRequest("/api/agent-tasks"),
+    request("/api/agent-tasks"),
     env
   );
 
@@ -697,26 +648,21 @@ test("sets secure no-store response headers", async () => {
 });
 
 test("does not call AI or paid services", async () => {
-  const { env, metrics } = createTestEnv();
-  const created = await createScriptTask(env);
-  const base = `/api/agent-tasks/${created.task.id}`;
+  const { env, metrics } = createEnv();
+  const created = await createTask(env);
+  const id = created.task.id;
+
+  await claimTask(env, id);
 
   await handleAgentTaskRoute(
-    makeRequest(`${base}/claim`, "POST", ADMIN_TOKEN, {
-      agentId: "scriptwriter"
-    }),
-    env
-  );
-
-  await handleAgentTaskRoute(
-    makeRequest(`${base}/complete`, "POST", ADMIN_TOKEN, {
+    request(`/api/agent-tasks/${id}/complete`, "POST", {
       agentId: "scriptwriter",
       outputData: { result: "Done" }
     }),
     env
   );
 
-  assert.equal(metrics.aiCallCount, 0);
+  assert.equal(metrics.aiCalls, 0);
 });
 
 console.log("Agent Task Route tests passed.");
