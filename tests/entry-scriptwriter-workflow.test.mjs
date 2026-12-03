@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -8,6 +9,36 @@ const TOKEN = "test-admin-token";
 function createDatabase() {
   const rows = new Map();
   let nextId = 1;
+
+  const projectRow = {
+    id: 7,
+    name: "Ocean Stories",
+    title: "Ocean Stories Universe",
+    description: "A science fiction story universe.",
+    genre: "science fiction",
+    target_audience: "young adults",
+    language: "English",
+    status: "active",
+    secret_token: "must-not-leak",
+    internal_notes: "must-not-leak"
+  };
+
+  const characterRow = {
+    id: 12,
+    project_id: 7,
+    name: "Aria",
+    character_type: "protagonist",
+    description: "An ocean explorer.",
+    status: "active",
+    created_at: "2026-12-04 00:00:00",
+    personality: "Curious, brave and analytical.",
+    backstory: "Raised near the ocean, Aria searches for lost civilizations.",
+    appearance: "Silver hair and blue eyes.",
+    voice_description: "Calm, confident and expressive.",
+    language: "English",
+    target_audience: "young adults",
+    private_internal_data: "must-not-leak"
+  };
 
   const DB = {
     prepare(sql) {
@@ -124,7 +155,19 @@ function createDatabase() {
         },
 
         async first() {
-          return rows.get(values[0]) ?? null;
+          if (normalized.includes("FROM characters c")) {
+            return characterRow;
+          }
+
+          if (normalized.includes("FROM projects")) {
+            return projectRow;
+          }
+
+          if (normalized.includes("FROM agent_tasks")) {
+            return rows.get(values[0]) ?? null;
+          }
+
+          throw new Error("Unexpected database read.");
         },
 
         async all() {
@@ -176,7 +219,7 @@ function apiRequest(path, method, body, token = TOKEN) {
   });
 }
 
-test("complete Scriptwriter workflow through the main Worker", async () => {
+test("complete Scriptwriter workflow with real project and character context", async () => {
   const { DB, rows } = createDatabase();
   const runtime = createEnv(DB);
   const env = runtime.env;
@@ -188,6 +231,8 @@ test("complete Scriptwriter workflow through the main Worker", async () => {
       {
         agentId: "scriptwriter",
         taskType: "episode_outline_draft",
+        projectId: 7,
+        characterId: 12,
         inputData: {
           topic: "A mysterious civilization beneath the ocean",
           title: "The Lost Ocean Civilization",
@@ -209,6 +254,8 @@ test("complete Scriptwriter workflow through the main Worker", async () => {
   assert.equal(created.success, true);
   assert.equal(created.task.status, "queued");
   assert.equal(created.task.agentId, "scriptwriter");
+  assert.equal(created.task.projectId, 7);
+  assert.equal(created.task.characterId, 12);
 
   const taskId = created.task.id;
 
@@ -235,11 +282,64 @@ test("complete Scriptwriter workflow through the main Worker", async () => {
   const output = executed.task.outputData;
 
   assert.equal(output.documentType, "episode_outline");
+  assert.equal(output.schemaVersion, "1.1.0");
   assert.equal(output.title, "The Lost Ocean Civilization");
   assert.equal(output.topic, "A mysterious civilization beneath the ocean");
   assert.equal(output.durationMinutes, 15);
   assert.equal(output.language, "English");
   assert.equal(output.createdBy, "scriptwriter");
+
+  assert.equal(output.projectContext.id, 7);
+  assert.equal(output.projectContext.name, "Ocean Stories");
+  assert.equal(output.projectContext.genre, "science fiction");
+
+  assert.equal(output.characterContext.id, 12);
+  assert.equal(output.characterContext.name, "Aria");
+  assert.equal(
+    output.characterContext.personality,
+    "Curious, brave and analytical."
+  );
+  assert.equal(
+    output.characterContext.backstory,
+    "Raised near the ocean, Aria searches for lost civilizations."
+  );
+  assert.equal(
+    output.characterContext.appearance,
+    "Silver hair and blue eyes."
+  );
+  assert.equal(
+    output.characterContext.voice_description,
+    "Calm, confident and expressive."
+  );
+
+  assert.equal(
+    output.creativeBrief.projectName,
+    "Ocean Stories"
+  );
+  assert.equal(
+    output.creativeBrief.characterName,
+    "Aria"
+  );
+  assert.equal(
+    output.creativeBrief.characterPersonality,
+    "Curious, brave and analytical."
+  );
+
+  assert.equal(
+    Object.hasOwn(output.projectContext, "secret_token"),
+    false
+  );
+
+  assert.equal(
+    Object.hasOwn(output.projectContext, "internal_notes"),
+    false
+  );
+
+  assert.equal(
+    Object.hasOwn(output.characterContext, "private_internal_data"),
+    false
+  );
+
   assert.equal(output.storyStructure.length, 6);
 
   const totalPercentage = output.storyStructure.reduce(
@@ -264,6 +364,8 @@ test("main Worker rejects Scriptwriter task creation without authorization", asy
       {
         agentId: "scriptwriter",
         taskType: "episode_outline_draft",
+        projectId: 7,
+        characterId: 12,
         inputData: {
           topic: "Unauthorized test"
         }
@@ -277,6 +379,7 @@ test("main Worker rejects Scriptwriter task creation without authorization", asy
   assert.equal(response.status, 401);
 });
 
-console.log("Main Worker Scriptwriter workflow tests passed.");
-console.log("Task creation, execution and result persistence verified.");
+console.log("Main Worker Scriptwriter context integration tests passed.");
+console.log("Project and character context propagation verified.");
+console.log("Sensitive context fields are excluded.");
 console.log("No external AI calls or paid services were used.");
