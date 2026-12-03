@@ -25,6 +25,10 @@ import {
   getAgentContext
 } from "./agent-context-store.js";
 
+import {
+  validateEpisodeOutline
+} from "./scriptwriter-output-validator.js";
+
 function readText(value, fallback, maxLength = 300) {
   if (value === undefined || value === null || value === "") {
     return fallback;
@@ -347,6 +351,14 @@ export async function runAgentTask({
       env,
       task: claim.task
     });
+
+    if (existingTask.taskType === "episode_outline_draft") {
+      const validation = validateEpisodeOutline(outputData);
+
+      if (!validation.valid) {
+        throw new Error("Episode outline validation failed.");
+      }
+    }
 
     const completed = await completeAgentTask({
       db,
