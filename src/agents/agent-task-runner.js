@@ -21,6 +21,10 @@ import {
   runObserverChecks
 } from "./observer-checks.js";
 
+import {
+  getAgentContext
+} from "./agent-context-store.js";
+
 function readText(value, fallback, maxLength = 300) {
   if (value === undefined || value === null || value === "") {
     return fallback;
@@ -57,7 +61,7 @@ function readDuration(value) {
   return duration;
 }
 
-function createEpisodeOutline({ task }) {
+function createEpisodeOutline({ task, context = null }) {
   const input = task?.inputData;
 
   if (
@@ -79,6 +83,9 @@ function createEpisodeOutline({ task }) {
   const audience = readText(input.audience, "general audience", 200);
   const language = readText(input.language, "English", 50);
   const durationMinutes = readDuration(input.durationMinutes);
+
+  const project = context?.project || null;
+  const character = context?.character || null;
 
   const sections = [
     {
@@ -126,7 +133,7 @@ function createEpisodeOutline({ task }) {
 
   return {
     documentType: "episode_outline",
-    schemaVersion: "1.0.0",
+    schemaVersion: "1.1.0",
     generationMode: "deterministic_template",
     requiresCreativeExpansion: true,
     requiresHumanReview: true,
@@ -136,21 +143,36 @@ function createEpisodeOutline({ task }) {
     targetAudience: audience,
     language,
     durationMinutes,
+
+    projectContext: project,
+    characterContext: character,
+
     logline: `An episode about ${topic}, designed for ${audience}.`,
+
     creativeBrief: {
       centralTopic: topic,
       intendedAudience: audience,
       genre,
       productionLanguage: language,
-      targetDurationMinutes: durationMinutes
+      targetDurationMinutes: durationMinutes,
+      projectName: project?.name || project?.title || null,
+      characterName: character?.name || null,
+      characterPersonality: character?.personality || null,
+      characterBackstory: character?.backstory || null,
+      characterAppearance: character?.appearance || null,
+      characterVoice: character?.voice_description || null
     },
+
     storyStructure: sections,
+
     productionNotes: [
       "Expand each story section into original scenes and dialogue.",
       "Maintain character and story continuity.",
+      "Use the supplied character profile as a creative reference.",
       "Review the completed script before production.",
       "Do not publish this outline as a finished episode."
     ],
+
     createdBy: "scriptwriter",
     createdAt: new Date().toISOString()
   };
@@ -197,8 +219,17 @@ const TASK_HANDLERS = {
   episode_outline_draft: {
     agentId: "scriptwriter",
     permission: "create_draft",
-    execute: async ({ task }) => {
-      return createEpisodeOutline({ task });
+    execute: async ({ db, task }) => {
+      const context = await getAgentContext({
+        db,
+        projectId: task.projectId ?? null,
+        characterId: task.characterId ?? null
+      });
+
+      return createEpisodeOutline({
+        task,
+        context
+      });
     }
   }
 };
