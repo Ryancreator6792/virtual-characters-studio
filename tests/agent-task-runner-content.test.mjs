@@ -142,12 +142,16 @@ function createDatabase() {
   return { db, rows };
 }
 
-async function createScriptwriterTask(db, inputData) {
+async function createScriptwriterTask(
+  db,
+  inputData,
+  taskType = "episode_outline_draft"
+) {
   return createAgentTask({
     db,
     creatorAgentId: "production_manager",
     agentId: "scriptwriter",
-    taskType: "episode_outline_draft",
+    taskType,
     inputData
   });
 }
@@ -285,6 +289,62 @@ test("does not execute a content task more than once", async () => {
   assert.equal(second.reason, "task_not_queued");
 });
 
+test("routes screenplay generation through the runner and blocks it without cost approval", async () => {
+  const { db } = createDatabase();
+
+  let aiCalls = 0;
+
+  const outline = {
+    documentType: "episode_outline",
+    schemaVersion: "1.1.0",
+    title: "The Lost City",
+    topic: "A mysterious city beneath the ocean",
+    genre: "Science Fiction",
+    targetAudience: "Young adults",
+    language: "English",
+    durationMinutes: 15,
+    logline: "An explorer discovers a hidden underwater city.",
+    characterContext: {
+      id: 10,
+      name: "Astra",
+      character_type: "protagonist",
+      description: "An experienced underwater explorer.",
+      personality: "Curious and determined"
+    }
+  };
+
+  const created = await createScriptwriterTask(
+    db,
+    { outline },
+    "episode_screenplay_generate"
+  );
+
+  const env = {
+    DB: db,
+    AI: {
+      async run() {
+        aiCalls += 1;
+        throw new Error("AI execution must not happen.");
+      }
+    }
+  };
+
+  const result = await runAgentTask({
+    db,
+    env,
+    taskId: created.task.id,
+    agentId: "scriptwriter"
+  });
+
+  assert.equal(result.executed, false);
+  assert.equal(result.failed, true);
+  assert.equal(result.reason, "task_execution_failed");
+  assert.equal(result.task.status, "failed");
+  assert.equal(result.task.attempts, 1);
+  assert.equal(aiCalls, 0);
+});
+
 console.log("Agent Task Runner Content tests passed.");
 console.log("Scriptwriter authorization checks passed.");
+console.log("Screenplay runner integration and budget guard passed.");
 console.log("No external AI calls or paid services were used.");
