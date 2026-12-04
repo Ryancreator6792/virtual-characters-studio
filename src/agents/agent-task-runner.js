@@ -33,6 +33,10 @@ import {
   generateEpisodeScreenplay
 } from "./scriptwriter-screenplay-generator.js";
 
+import {
+  createEpisodeShotPlan
+} from "./production-shot-plan-generator.js";
+
 function readText(value, fallback, maxLength = 300) {
   if (value === undefined || value === null || value === "") {
     return fallback;
@@ -255,6 +259,16 @@ const TASK_HANDLERS = {
         env,
         task,
         context
+      });
+    }
+  },
+
+  episode_shot_plan_create: {
+    agentId: "production_manager",
+    permission: "create_task",
+    execute: async ({ task }) => {
+      return createEpisodeShotPlan({
+        screenplay: task?.inputData?.screenplay
       });
     }
   }
