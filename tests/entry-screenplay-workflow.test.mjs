@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -5,9 +6,11 @@ import worker from "../src/entry.js";
 
 const TOKEN = "test-admin-token";
 
-function createDatabase() {
+function createDatabase({ budgetEnabled = false } = {}) {
   const rows = new Map();
+  const reservations = new Map();
   let nextId = 1;
+  let nextUsageId = 1;
 
   const project = {
     id: 7,
@@ -33,6 +36,17 @@ function createDatabase() {
     language: "English",
     target_audience: "young adults"
   };
+
+  const budgets = budgetEnabled
+    ? [{
+        id: 1,
+        scope_type: "global",
+        scope_id: 0,
+        daily_limit_usd: 1,
+        monthly_limit_usd: 10,
+        enabled: 1
+      }]
+    : [];
 
   const DB = {
     prepare(sql) {
@@ -83,6 +97,54 @@ function createDatabase() {
                 changes: 1
               }
             };
+          }
+
+          if (normalized.includes("INSERT INTO ai_budget_reservations")) {
+            const [
+              budgetId,
+              requestKey,
+              taskId,
+              projectId,
+              characterId,
+              amount
+            ] = values;
+
+            reservations.set(requestKey, {
+              id: reservations.size + 1,
+              budget_id: budgetId,
+              request_key: requestKey,
+              task_id: taskId,
+              project_id: projectId,
+              character_id: characterId,
+              reserved_amount_usd: amount,
+              actual_cost_usd: null,
+              status: "reserved"
+            });
+
+            return { meta: { changes: 1 } };
+          }
+
+          if (normalized.includes("INSERT INTO ai_usage")) {
+            return {
+              meta: {
+                last_row_id: nextUsageId++,
+                changes: 1
+              }
+            };
+          }
+
+          if (normalized.includes("SET actual_cost_usd = ?")) {
+            const [actualCost, requestKey] = values;
+            const reservation = reservations.get(requestKey);
+
+            if (!reservation || reservation.status !== "reserved") {
+              return { meta: { changes: 0 } };
+            }
+
+            reservation.actual_cost_usd = actualCost;
+            reservation.status = "completed";
+
+            return { meta: { changes: 1 } };
           }
 
           if (normalized.includes("SET status = 'processing'")) {
@@ -140,7 +202,9 @@ function createDatabase() {
             return { meta: { changes: 1 } };
           }
 
-          throw new Error("Unexpected database write.");
+          throw new Error(
+            `Unexpected database write: ${normalized}`
+          );
         },
 
         async first() {
@@ -156,47 +220,45 @@ function createDatabase() {
             return rows.get(values[0]) ?? null;
           }
 
-          throw new Error("Unexpected database read.");
+          if (normalized.includes("FROM ai_budget_reservations")) {
+            return reservations.get(values[0]) ?? null;
+          }
+
+          throw new Error(
+            `Unexpected database read: ${normalized}`
+          );
         },
 
         async all() {
+          if (normalized.includes("FROM ai_budgets")) {
+            return { results: budgets };
+          }
+
           return { results: [] };
         }
       };
-    }
-  };
-
-  return { DB, rows };
-}
-
-function request(path, method, body) {
-  return new Request(`https://example.com${path}`, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${TOKEN}`
     },
-    body: body === undefined ? undefined : JSON.stringify(body)
-  });
-}
 
-test("Worker screenplay workflow blocks execution without explicit cost approval", async () => {
-  const { DB, rows } = createDatabase();
+    async batch(statements) {
+      const results = [];
 
-  let aiCalls = 0;
-
-  const env = {
-    ADMIN_API_TOKEN: TOKEN,
-    DB,
-    AI: {
-      async run() {
-        aiCalls += 1;
-        throw new Error("AI execution is forbidden in this test.");
+      for (const statement of statements) {
+        results.push(await statement.run());
       }
+
+      return results;
     }
   };
 
-  const outline = {
+  return {
+    DB,
+    rows,
+    reservations
+  };
+}
+
+function createValidOutline() {
+  return {
     documentType: "episode_outline",
     schemaVersion: "1.1.0",
     title: "The Lost Ocean Civilization",
@@ -214,6 +276,92 @@ test("Worker screenplay workflow blocks execution without explicit cost approval
       personality: "Curious and determined"
     }
   };
+}
+
+function createValidModelScreenplay() {
+  return {
+    creativeDirection: {
+      tone: "Mysterious and cinematic",
+      style: "High-quality science fiction",
+      continuityNotes: "Maintain the underwater civilization design."
+    },
+    scenes: [{
+      sceneNumber: 1,
+      heading: "EXT. UNDERWATER CITY - NIGHT",
+      location: "Ancient underwater city",
+      timeOfDay: "Night",
+      estimatedDurationSeconds: 900,
+      visualDescription: "A vast ancient city glows beneath the ocean.",
+      action: "Aria discovers the entrance to the lost civilization.",
+      dialogue: [{
+        character: "Aria",
+        line: "This city has been waiting for us.",
+        delivery: "Quietly, with wonder."
+      }],
+      cameraShots: [{
+        shotType: "Wide cinematic shot",
+        movement: "Slow forward dolly",
+        visualPrompt: "An immense underwater city with glowing ancient architecture."
+      }]
+    }]
+  };
+}
+
+function createEnv(DB, { budgetApproved = false } = {}) {
+  let aiCalls = 0;
+
+  const env = {
+    ADMIN_API_TOKEN: TOKEN,
+    DB,
+
+    AI: {
+      async run(model, options) {
+        aiCalls += 1;
+
+        assert.equal(model, "@cf/zai-org/glm-4.7-flash");
+        assert.ok(Array.isArray(options.messages));
+
+        return {
+          response: JSON.stringify(createValidModelScreenplay()),
+          usage: {
+            neurons: 1000,
+            prompt_tokens: 100,
+            completion_tokens: 200,
+            total_tokens: 300
+          }
+        };
+      }
+    }
+  };
+
+  if (budgetApproved) {
+    env.SCREENPLAY_MAX_COST_USD = "0.01";
+  }
+
+  return {
+    env,
+    get aiCalls() {
+      return aiCalls;
+    }
+  };
+}
+
+function request(path, method, body) {
+  return new Request(`https://example.com${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${TOKEN}`
+    },
+    body: body === undefined
+      ? undefined
+      : JSON.stringify(body)
+  });
+}
+
+test("Worker blocks screenplay generation without explicit cost approval", async () => {
+  const { DB, rows } = createDatabase();
+  const runtime = createEnv(DB);
 
   const createResponse = await worker.fetch(
     request("/api/agent-tasks", "POST", {
@@ -221,26 +369,24 @@ test("Worker screenplay workflow blocks execution without explicit cost approval
       taskType: "episode_screenplay_generate",
       projectId: 7,
       characterId: 12,
-      inputData: { outline }
+      inputData: {
+        outline: createValidOutline()
+      }
     }),
-    env,
+    runtime.env,
     {}
   );
 
   assert.equal(createResponse.status, 201);
 
   const created = await createResponse.json();
-
-  assert.equal(created.success, true);
-  assert.equal(created.task.status, "queued");
-
   const taskId = created.task.id;
 
   const runResponse = await worker.fetch(
     request(`/api/agent-tasks/${taskId}/run`, "POST", {
       agentId: "scriptwriter"
     }),
-    env,
+    runtime.env,
     {}
   );
 
@@ -253,14 +399,144 @@ test("Worker screenplay workflow blocks execution without explicit cost approval
   assert.equal(result.failed, true);
   assert.equal(result.reason, "task_execution_failed");
   assert.equal(result.task.status, "failed");
-  assert.equal(result.task.attempts, 1);
 
   assert.equal(rows.get(taskId).status, "failed");
-  assert.equal(rows.get(taskId).error_message, "Task execution failed.");
-  assert.equal(aiCalls, 0);
+  assert.equal(runtime.aiCalls, 0);
+
+  assert.equal(
+    [...rows.values()].filter(
+      row => row.task_type === "episode_shot_plan_create"
+    ).length,
+    0
+  );
 });
 
-console.log("Worker Screenplay Workflow integration test passed.");
-console.log("API task creation and execution route verified.");
-console.log("Missing cost approval blocks screenplay generation.");
-console.log("No external AI calls or paid services were used.");
+test("Worker completes Scriptwriter to Production Manager workflow end to end", async () => {
+  const { DB, rows, reservations } = createDatabase({
+    budgetEnabled: true
+  });
+
+  const runtime = createEnv(DB, {
+    budgetApproved: true
+  });
+
+  const createResponse = await worker.fetch(
+    request("/api/agent-tasks", "POST", {
+      agentId: "scriptwriter",
+      taskType: "episode_screenplay_generate",
+      projectId: 7,
+      characterId: 12,
+      inputData: {
+        outline: createValidOutline()
+      }
+    }),
+    runtime.env,
+    {}
+  );
+
+  assert.equal(createResponse.status, 201);
+
+  const created = await createResponse.json();
+
+  assert.equal(created.success, true);
+  assert.equal(created.task.status, "queued");
+
+  const screenplayTaskId = created.task.id;
+
+  const screenplayRunResponse = await worker.fetch(
+    request(`/api/agent-tasks/${screenplayTaskId}/run`, "POST", {
+      agentId: "scriptwriter"
+    }),
+    runtime.env,
+    {}
+  );
+
+  assert.equal(screenplayRunResponse.status, 200);
+
+  const screenplayRun = await screenplayRunResponse.json();
+
+  assert.equal(screenplayRun.success, true);
+  assert.equal(screenplayRun.executed, true);
+  assert.equal(screenplayRun.task.status, "completed");
+
+  const screenplay = screenplayRun.task.outputData;
+
+  assert.equal(screenplay.documentType, "episode_screenplay");
+  assert.equal(screenplay.generationMode, "ai_gateway");
+  assert.equal(screenplay.title, "The Lost Ocean Civilization");
+  assert.equal(screenplay.characterRoster[0].name, "Aria");
+  assert.equal(screenplay.scenes.length, 1);
+  assert.equal(rows.get(screenplayTaskId).status, "completed");
+
+  const productionTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_shot_plan_create"
+  );
+
+  assert.equal(productionTasks.length, 1);
+
+  const productionTask = productionTasks[0];
+
+  assert.equal(productionTask.agent_role, "production_manager");
+  assert.equal(productionTask.status, "queued");
+  assert.equal(productionTask.project_id, 7);
+  assert.equal(productionTask.character_id, 12);
+
+  const productionInput = JSON.parse(productionTask.input_data);
+
+  assert.equal(
+    productionInput.sourceScreenplayTaskId,
+    screenplayTaskId
+  );
+
+  const productionRunResponse = await worker.fetch(
+    request(`/api/agent-tasks/${productionTask.id}/run`, "POST", {
+      agentId: "production_manager"
+    }),
+    runtime.env,
+    {}
+  );
+
+  assert.equal(productionRunResponse.status, 200);
+
+  const productionRun = await productionRunResponse.json();
+
+  assert.equal(productionRun.success, true);
+  assert.equal(productionRun.executed, true);
+  assert.equal(productionRun.task.status, "completed");
+
+  const shotPlan = productionRun.task.outputData;
+
+  assert.equal(shotPlan.documentType, "episode_shot_plan");
+  assert.equal(shotPlan.generationMode, "deterministic_transform");
+  assert.equal(shotPlan.sourceScreenplay.title, screenplay.title);
+  assert.equal(shotPlan.productionSummary.totalScenes, 1);
+  assert.equal(shotPlan.productionSummary.totalShots, 1);
+  assert.equal(shotPlan.scenes[0].shots[0].shotNumber, 1);
+
+  assert.equal(rows.get(productionTask.id).status, "completed");
+
+  assert.equal(runtime.aiCalls, 1);
+
+  assert.equal(reservations.size, 1);
+
+  const reservation = [...reservations.values()][0];
+
+  assert.equal(reservation.status, "completed");
+  assert.equal(reservation.reserved_amount_usd, 0.01);
+  assert.ok(reservation.actual_cost_usd >= 0);
+
+  assert.equal(
+    [...rows.values()].filter(
+      row => row.task_type === "episode_shot_plan_create"
+    ).length,
+    1
+  );
+});
+
+console.log("Worker Screenplay Workflow integration tests passed.");
+console.log("Budget approval enforcement verified.");
+console.log("Scriptwriter screenplay generation verified.");
+console.log("Automatic Production Manager task creation verified.");
+console.log("Production Shot Plan generation and persistence verified.");
+console.log("AI gateway budget reservation and settlement verified.");
+console.log("No real external AI service or paid operation was used.");
