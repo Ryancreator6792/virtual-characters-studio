@@ -1,3 +1,4 @@
+
 name: Image, Budget, Storage and Agent Tests
 
 on:
@@ -135,3 +136,6 @@ jobs:
 
       - name: Run Scriptwriter Screenplay Generator safety tests
         run: node --experimental-default-type=module tests/scriptwriter-screenplay-generator.test.mjs
+
+      - name: Run Production Shot Plan Generator tests
+        run: node --experimental-default-type=module tests/production-shot-plan-generator.test.mjs
