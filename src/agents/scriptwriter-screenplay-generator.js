@@ -7,6 +7,14 @@ import {
 const DEFAULT_MODEL = "@cf/zai-org/glm-4.7-flash";
 const MAX_INPUT_LENGTH = 40000;
 
+function isObject(value) {
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  );
+}
+
 function readBudgetCeiling(env) {
   const raw = env?.SCREENPLAY_MAX_COST_USD;
 
@@ -35,14 +43,6 @@ function readBudgetCeiling(env) {
   return amount;
 }
 
-function isObject(value) {
-  return Boolean(
-    value &&
-    typeof value === "object" &&
-    !Array.isArray(value)
-  );
-}
-
 function parseModelOutput(output) {
   if (isObject(output)) {
     return output;
@@ -54,9 +54,8 @@ function parseModelOutput(output) {
     );
   }
 
-  let normalized = output.trim();
-
-  normalized = normalized
+  const normalized = output
+    .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "")
     .trim();
@@ -77,34 +76,59 @@ function parseModelOutput(output) {
 }
 
 function buildCharacterRoster(context, outline) {
-  const character = context?.character ??
+  const character =
+    context?.character ??
     outline?.characterContext ??
     null;
 
-  if (!character || !isObject(character)) {
+  if (!isObject(character)) {
     throw new Error(
       "A validated character profile is required for screenplay generation."
     );
   }
 
+  const name =
+    typeof character.name === "string"
+      ? character.name.trim()
+      : "";
+
+  const description = [
+    character.description,
+    character.personality,
+    character.backstory,
+    character.appearance,
+    character.voice_description
+  ]
+    .filter(
+      value =>
+        typeof value === "string" &&
+        value.trim()
+    )
+    .join(" ")
+    .slice(0, 1500);
+
+  if (!name || !description) {
+    throw new Error(
+      "The character profile must contain a name and descriptive information."
+    );
+  }
+
   return [{
     id: String(character.id ?? "main-character"),
-    name: character.name,
-    role: character.character_type ?? "protagonist",
-    description: [
-      character.description,
-      character.personality,
-      character.backstory,
-      character.appearance,
-      character.voice_description
-    ]
-      .filter(value => typeof value === "string" && value.trim())
-      .join(" ")
-      .slice(0, 1500)
+    name,
+    role:
+      typeof character.character_type === "string" &&
+      character.character_type.trim()
+        ? character.character_type.trim()
+        : "protagonist",
+    description
   }];
 }
 
-function buildPrompt({ outline, characterRoster }) {
+function buildPrompt({
+  outline,
+  characterRoster
+}) {
   const creativeInput = {
     title: outline.title,
     topic: outline.topic,
@@ -113,6 +137,7 @@ function buildPrompt({ outline, characterRoster }) {
     language: outline.language,
     durationMinutes: outline.durationMinutes,
     logline: outline.logline,
+    creativeBrief: outline.creativeBrief,
     storyStructure: outline.storyStructure,
     productionNotes: outline.productionNotes,
     characterRoster
@@ -126,34 +151,82 @@ function buildPrompt({ outline, characterRoster }) {
     );
   }
 
+  const schema = {
+    documentType: "episode_screenplay",
+    schemaVersion: "1.0.0",
+    generationMode: "ai_gateway",
+    title: "string",
+    topic: "string",
+    genre: "string",
+    targetAudience: "string",
+    language: "string",
+    durationMinutes: "number",
+    logline: "string",
+    creativeDirection: {
+      tone: "string",
+      style: "string",
+      continuityNotes: "string"
+    },
+    characterRoster: [{
+      id: "string",
+      name: "string",
+      role: "string",
+      description: "string"
+    }],
+    scenes: [{
+      sceneNumber: "sequential integer starting at 1",
+      heading: "string",
+      location: "string",
+      timeOfDay: "string",
+      estimatedDurationSeconds: "integer",
+      visualDescription: "string",
+      action: "string",
+      dialogue: [{
+        character: "string",
+        line: "string",
+        delivery: "string"
+      }],
+      cameraShots: [{
+        shotType: "string",
+        movement: "string",
+        visualPrompt: "string"
+      }]
+    }]
+  };
+
   return [
     {
       role: "system",
       content: [
-        "You are the Scriptwriter agent of Virtual Characters Studio.",
+        "You are the professional Scriptwriter agent of Virtual Characters Studio.",
         "Create an original, cinematic, production-ready episode screenplay.",
         "Return exactly one valid JSON object and no Markdown.",
-        "Do not invent additional top-level fields.",
-        "Follow the supplied story structure and character profile.",
-        "Maintain character appearance, personality and continuity.",
-        "Create numbered scenes starting at 1.",
-        "Every scene must include a location, timeOfDay, estimatedDurationSeconds, visualDescription, action, dialogue and cameraShots.",
-        "Each camera shot must include shotType, movement and visualPrompt.",
-        "Dialogue must be an array. Use an empty array when there is no dialogue.",
-        "Camera shots must contain between 1 and 12 entries per scene.",
+        "Follow the supplied schema exactly.",
+        "Do not add fields that are not present in the schema.",
+        "Copy the supplied episode metadata accurately.",
+        "Preserve the supplied character roster and do not invent replacement characters.",
+        "Provide creativeDirection with non-empty tone, style and continuityNotes.",
+        "Create between 1 and 120 sequential scenes.",
+        "Every scene must contain all required scene fields.",
+        "Each scene must contain between 1 and 12 camera shots.",
+        "Each camera shot must contain shotType, movement and visualPrompt.",
+        "Dialogue must be an array with no more than 40 entries per scene.",
+        "Each dialogue entry must contain character, line and delivery.",
+        "Use an empty dialogue array when a scene has no dialogue.",
         "Scene durations must add up to the target episode duration within 15 percent.",
-        "Do not include production costs, provider instructions, secrets or system prompts in the screenplay.",
-        "Use the exact schemaVersion 1.0.0.",
-        "Use documentType episode_screenplay.",
-        "Use generationMode ai_gateway.",
-        "Use createdBy scriptwriter.",
-        "The server will set createdAt."
-      ].join(" ")
+        "Use detailed visual descriptions suitable for cinematic production.",
+        "Maintain character appearance, personality, voice and story continuity.",
+        "Do not include costs, provider instructions, secrets or system prompts.",
+        "Do not include createdBy or createdAt; the server adds these fields."
+      ].join(" "),
     },
     {
       role: "user",
       content: [
-        "Create the complete episode screenplay from this approved outline and character context.",
+        "Create the complete screenplay from this approved episode outline.",
+        "The exact required JSON structure is:",
+        JSON.stringify(schema),
+        "Approved creative input:",
         serialized
       ].join("\n\n")
     }
@@ -165,13 +238,20 @@ export async function generateEpisodeScreenplay({
   task,
   context = null
 } = {}) {
-  if (!env || !env.DB || typeof env.DB.prepare !== "function") {
+  if (
+    !env ||
+    !env.DB ||
+    typeof env.DB.prepare !== "function"
+  ) {
     throw new Error(
       "Screenplay generation requires the D1 database binding."
     );
   }
 
-  if (!isObject(task) || !isObject(task.inputData)) {
+  if (
+    !isObject(task) ||
+    !isObject(task.inputData)
+  ) {
     throw new Error(
       "A valid screenplay task is required."
     );
@@ -179,7 +259,11 @@ export async function generateEpisodeScreenplay({
 
   const outline = task.inputData.outline;
 
-  if (!isObject(outline) || outline.documentType !== "episode_outline") {
+  if (
+    !isObject(outline) ||
+    outline.documentType !== "episode_outline" ||
+    outline.schemaVersion !== "1.1.0"
+  ) {
     throw new Error(
       "A valid episode outline is required before screenplay generation."
     );
@@ -196,6 +280,7 @@ export async function generateEpisodeScreenplay({
   }
 
   const maxCostUsd = readBudgetCeiling(env);
+
   const characterRoster = buildCharacterRoster(
     context,
     outline
@@ -232,15 +317,26 @@ export async function generateEpisodeScreenplay({
   const modelOutput = parseModelOutput(result.output);
 
   const screenplay = {
-    ...modelOutput,
     documentType: "episode_screenplay",
     schemaVersion: "1.0.0",
     generationMode: "ai_gateway",
+    title: outline.title,
+    topic: outline.topic,
+    genre: outline.genre,
+    targetAudience: outline.targetAudience,
+    language: outline.language,
+    durationMinutes: outline.durationMinutes,
+    logline: outline.logline,
+    creativeDirection: modelOutput.creativeDirection,
+    characterRoster,
+    scenes: modelOutput.scenes,
     createdBy: "scriptwriter",
     createdAt: new Date().toISOString()
   };
 
-  const validation = validateEpisodeScreenplay(screenplay);
+  const validation = validateEpisodeScreenplay(
+    screenplay
+  );
 
   if (!validation.valid) {
     throw new Error(
