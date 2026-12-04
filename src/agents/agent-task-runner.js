@@ -29,6 +29,10 @@ import {
   validateEpisodeOutline
 } from "./scriptwriter-output-validator.js";
 
+import {
+  generateEpisodeScreenplay
+} from "./scriptwriter-screenplay-generator.js";
+
 function readText(value, fallback, maxLength = 300) {
   if (value === undefined || value === null || value === "") {
     return fallback;
@@ -231,6 +235,24 @@ const TASK_HANDLERS = {
       });
 
       return createEpisodeOutline({
+        task,
+        context
+      });
+    }
+  },
+
+  episode_screenplay_generate: {
+    agentId: "scriptwriter",
+    permission: "create_draft",
+    execute: async ({ db, env, task }) => {
+      const context = await getAgentContext({
+        db,
+        projectId: task.projectId ?? null,
+        characterId: task.characterId ?? null
+      });
+
+      return generateEpisodeScreenplay({
+        env,
         task,
         context
       });
