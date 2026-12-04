@@ -130,3 +130,6 @@ jobs:
 
       - name: Run Scriptwriter Screenplay Validator tests
         run: node --experimental-default-type=module tests/scriptwriter-screenplay-validator.test.mjs
+
+      - name: Run Scriptwriter Screenplay Generator safety tests
+        run: node --experimental-default-type=module tests/scriptwriter-screenplay-generator.test.mjs
