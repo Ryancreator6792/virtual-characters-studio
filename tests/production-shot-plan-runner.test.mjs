@@ -3,7 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  createAgentTask
+  createAgentTask,
+  claimAgentTask,
+  completeAgentTask
 } from "../src/agents/agent-task-engine.js";
 
 import {
@@ -197,24 +199,67 @@ function createValidScreenplay() {
   };
 }
 
-async function createShotPlanTask(db, screenplay) {
+async function createCompletedScreenplayTask(db, screenplay) {
+  const created = await createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "scriptwriter",
+    taskType: "episode_screenplay_generate",
+    inputData: {
+      testFixture: true
+    },
+    projectId: 1,
+    characterId: 1
+  });
+
+  assert.equal(created.created, true);
+
+  const claim = await claimAgentTask({
+    db,
+    taskId: created.task.id,
+    agentId: "scriptwriter"
+  });
+
+  assert.equal(claim.claimed, true);
+
+  const completed = await completeAgentTask({
+    db,
+    taskId: created.task.id,
+    agentId: "scriptwriter",
+    outputData: screenplay
+  });
+
+  assert.equal(completed.completed, true);
+  assert.equal(completed.task.status, "completed");
+
+  return completed.task;
+}
+
+async function createShotPlanTask(db, sourceScreenplayTaskId) {
   return createAgentTask({
     db,
     creatorAgentId: "production_manager",
     agentId: "production_manager",
     taskType: "episode_shot_plan_create",
     inputData: {
-      screenplay
-    }
+      sourceScreenplayTaskId
+    },
+    projectId: 1,
+    characterId: 1
   });
 }
 
 test("production manager executes and stores an episode shot plan", async () => {
   const { db } = createDatabase();
 
-  const created = await createShotPlanTask(
+  const sourceTask = await createCompletedScreenplayTask(
     db,
     createValidScreenplay()
+  );
+
+  const created = await createShotPlanTask(
+    db,
+    sourceTask.id
   );
 
   const env = {
@@ -243,6 +288,7 @@ test("production manager executes and stores an episode shot plan", async () => 
   assert.equal(output.productionSummary.totalScenes, 1);
   assert.equal(output.productionSummary.totalShots, 1);
   assert.equal(output.scenes[0].shots[0].shotNumber, 1);
+
   assert.deepEqual(
     output.scenes[0].shots[0].characterReferences,
     ["character-1"]
@@ -255,7 +301,15 @@ test("rejects an invalid screenplay and records task failure", async () => {
 
   screenplay.scenes[0].sceneNumber = 9;
 
-  const created = await createShotPlanTask(db, screenplay);
+  const sourceTask = await createCompletedScreenplayTask(
+    db,
+    screenplay
+  );
+
+  const created = await createShotPlanTask(
+    db,
+    sourceTask.id
+  );
 
   const result = await runAgentTask({
     db,
@@ -272,9 +326,14 @@ test("rejects an invalid screenplay and records task failure", async () => {
 test("rejects execution by an agent other than production manager", async () => {
   const { db } = createDatabase();
 
-  const created = await createShotPlanTask(
+  const sourceTask = await createCompletedScreenplayTask(
     db,
     createValidScreenplay()
+  );
+
+  const created = await createShotPlanTask(
+    db,
+    sourceTask.id
   );
 
   const result = await runAgentTask({
@@ -291,9 +350,14 @@ test("rejects execution by an agent other than production manager", async () => 
 test("does not execute a shot plan task twice", async () => {
   const { db } = createDatabase();
 
-  const created = await createShotPlanTask(
+  const sourceTask = await createCompletedScreenplayTask(
     db,
     createValidScreenplay()
+  );
+
+  const created = await createShotPlanTask(
+    db,
+    sourceTask.id
   );
 
   const first = await runAgentTask({
@@ -315,6 +379,7 @@ test("does not execute a shot plan task twice", async () => {
 
 console.log("Production Shot Plan Runner tests passed.");
 console.log("Production manager authorization verified.");
+console.log("Completed screenplay source linking verified.");
 console.log("Shot plan output persistence verified.");
 console.log("Invalid screenplay rejection verified.");
 console.log("No external AI or paid media generation used.");
