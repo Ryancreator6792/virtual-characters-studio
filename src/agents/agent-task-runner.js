@@ -3,7 +3,8 @@ import {
   getAgentTask,
   claimAgentTask,
   completeAgentTask,
-  failAgentTask
+  failAgentTask,
+  createAgentTask
 } from "./agent-task-engine.js";
 
 import {
@@ -32,6 +33,10 @@ import {
 import {
   generateEpisodeScreenplay
 } from "./scriptwriter-screenplay-generator.js";
+
+import {
+  validateEpisodeScreenplay
+} from "./scriptwriter-screenplay-validator.js";
 
 import {
   createEpisodeShotPlan
@@ -190,6 +195,83 @@ function createEpisodeOutline({ task, context = null }) {
   };
 }
 
+async function enqueueProductionShotPlan({ db, screenplayTask }) {
+  if (
+    !screenplayTask ||
+    screenplayTask.status !== "processing" ||
+    screenplayTask.taskType !== "episode_screenplay_generate"
+  ) {
+    throw new Error("A processing screenplay task is required.");
+  }
+
+  return createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "production_manager",
+    taskType: "episode_shot_plan_create",
+    inputData: {
+      sourceScreenplayTaskId: screenplayTask.id
+    },
+    projectId: screenplayTask.projectId ?? null,
+    characterId: screenplayTask.characterId ?? null,
+    contentId: screenplayTask.contentId ?? null,
+    priority: screenplayTask.priority ?? 5
+  });
+}
+
+async function loadCompletedScreenplay({ db, task }) {
+  const sourceTaskId = Number(
+    task?.inputData?.sourceScreenplayTaskId
+  );
+
+  if (
+    !Number.isSafeInteger(sourceTaskId) ||
+    sourceTaskId < 1
+  ) {
+    throw new Error("A valid source screenplay task ID is required.");
+  }
+
+  if (sourceTaskId === task.id) {
+    throw new Error("A task cannot use itself as its screenplay source.");
+  }
+
+  const sourceTask = await getAgentTask({
+    db,
+    taskId: sourceTaskId
+  });
+
+  if (!sourceTask) {
+    throw new Error("The source screenplay task was not found.");
+  }
+
+  if (
+    sourceTask.taskType !== "episode_screenplay_generate" ||
+    sourceTask.agentId !== "scriptwriter"
+  ) {
+    throw new Error("The source task is not a Scriptwriter screenplay task.");
+  }
+
+  if (sourceTask.status !== "completed") {
+    throw new Error("The source screenplay task is not completed.");
+  }
+
+  if (
+    task.projectId !== sourceTask.projectId ||
+    task.characterId !== sourceTask.characterId
+  ) {
+    throw new Error("The screenplay source does not match the production task.");
+  }
+
+  const screenplay = sourceTask.outputData;
+  const validation = validateEpisodeScreenplay(screenplay);
+
+  if (!validation.valid) {
+    throw new Error("The stored screenplay is invalid.");
+  }
+
+  return screenplay;
+}
+
 const TASK_HANDLERS = {
   system_health_check: {
     agentId: "system_observer",
@@ -266,9 +348,14 @@ const TASK_HANDLERS = {
   episode_shot_plan_create: {
     agentId: "production_manager",
     permission: "create_task",
-    execute: async ({ task }) => {
+    execute: async ({ db, task }) => {
+      const screenplay = await loadCompletedScreenplay({
+        db,
+        task
+      });
+
       return createEpisodeShotPlan({
-        screenplay: task?.inputData?.screenplay
+        screenplay
       });
     }
   }
@@ -394,6 +481,19 @@ export async function runAgentTask({
       if (!validation.valid) {
         throw new Error("Episode outline validation failed.");
       }
+    }
+
+    if (existingTask.taskType === "episode_screenplay_generate") {
+      const validation = validateEpisodeScreenplay(outputData);
+
+      if (!validation.valid) {
+        throw new Error("Episode screenplay validation failed.");
+      }
+
+      await enqueueProductionShotPlan({
+        db,
+        screenplayTask: claim.task
+      });
     }
 
     const completed = await completeAgentTask({
