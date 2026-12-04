@@ -42,6 +42,10 @@ import {
   createEpisodeShotPlan
 } from "./production-shot-plan-generator.js";
 
+import {
+  createVisualProductionPack
+} from "./visual-production-pack-generator.js";
+
 function readText(value, fallback, maxLength = 300) {
   if (value === undefined || value === null || value === "") {
     return fallback;
@@ -160,12 +164,9 @@ function createEpisodeOutline({ task, context = null }) {
     targetAudience: audience,
     language,
     durationMinutes,
-
     projectContext: project,
     characterContext: character,
-
     logline: `An episode about ${topic}, designed for ${audience}.`,
-
     creativeBrief: {
       centralTopic: topic,
       intendedAudience: audience,
@@ -179,9 +180,7 @@ function createEpisodeOutline({ task, context = null }) {
       characterAppearance: character?.appearance || null,
       characterVoice: character?.voice_description || null
     },
-
     storyStructure: sections,
-
     productionNotes: [
       "Expand each story section into original scenes and dialogue.",
       "Maintain character and story continuity.",
@@ -189,7 +188,6 @@ function createEpisodeOutline({ task, context = null }) {
       "Review the completed script before production.",
       "Do not publish this outline as a finished episode."
     ],
-
     createdBy: "scriptwriter",
     createdAt: new Date().toISOString()
   };
@@ -270,6 +268,87 @@ async function loadCompletedScreenplay({ db, task }) {
   }
 
   return screenplay;
+}
+
+async function enqueueVisualProductionPack({
+  db,
+  shotPlanTask
+}) {
+  if (
+    !shotPlanTask ||
+    shotPlanTask.status !== "processing" ||
+    shotPlanTask.taskType !== "episode_shot_plan_create" ||
+    shotPlanTask.agentId !== "production_manager"
+  ) {
+    throw new Error("A processing Production Manager shot plan task is required.");
+  }
+
+  return createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "visual_director",
+    taskType: "episode_visual_pack_create",
+    inputData: {
+      sourceShotPlanTaskId: shotPlanTask.id
+    },
+    projectId: shotPlanTask.projectId ?? null,
+    characterId: shotPlanTask.characterId ?? null,
+    contentId: shotPlanTask.contentId ?? null,
+    priority: shotPlanTask.priority ?? 5
+  });
+}
+
+async function loadCompletedShotPlan({ db, task }) {
+  const sourceTaskId = Number(
+    task?.inputData?.sourceShotPlanTaskId
+  );
+
+  if (
+    !Number.isSafeInteger(sourceTaskId) ||
+    sourceTaskId < 1
+  ) {
+    throw new Error("A valid source shot plan task ID is required.");
+  }
+
+  if (sourceTaskId === task.id) {
+    throw new Error("A task cannot use itself as its shot plan source.");
+  }
+
+  const sourceTask = await getAgentTask({
+    db,
+    taskId: sourceTaskId
+  });
+
+  if (!sourceTask) {
+    throw new Error("The source shot plan task was not found.");
+  }
+
+  if (
+    sourceTask.taskType !== "episode_shot_plan_create" ||
+    sourceTask.agentId !== "production_manager"
+  ) {
+    throw new Error("The source task is not a Production Manager shot plan task.");
+  }
+
+  if (sourceTask.status !== "completed") {
+    throw new Error("The source shot plan task is not completed.");
+  }
+
+  if (
+    task.projectId !== sourceTask.projectId ||
+    task.characterId !== sourceTask.characterId
+  ) {
+    throw new Error("The shot plan source does not match the visual task.");
+  }
+
+  if (
+    !sourceTask.outputData ||
+    sourceTask.outputData.documentType !== "episode_shot_plan"
+  ) {
+    throw new Error("The stored shot plan is invalid.");
+  }
+
+  return sourceTask.outputData;
 }
 
 const TASK_HANDLERS = {
@@ -356,6 +435,21 @@ const TASK_HANDLERS = {
 
       return createEpisodeShotPlan({
         screenplay
+      });
+    }
+  },
+
+  episode_visual_pack_create: {
+    agentId: "visual_director",
+    permission: "create_draft",
+    execute: async ({ db, task }) => {
+      const shotPlan = await loadCompletedShotPlan({
+        db,
+        task
+      });
+
+      return createVisualProductionPack({
+        shotPlan
       });
     }
   }
@@ -493,6 +587,13 @@ export async function runAgentTask({
       await enqueueProductionShotPlan({
         db,
         screenplayTask: claim.task
+      });
+    }
+
+    if (existingTask.taskType === "episode_shot_plan_create") {
+      await enqueueVisualProductionPack({
+        db,
+        shotPlanTask: claim.task
       });
     }
 
