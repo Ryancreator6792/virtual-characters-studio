@@ -139,3 +139,6 @@ jobs:
 
       - name: Run Production Shot Plan Generator tests
         run: node --experimental-default-type=module tests/production-shot-plan-generator.test.mjs
+
+      - name: Run Production Shot Plan Runner tests
+        run: node --experimental-default-type=module tests/production-shot-plan-runner.test.mjs
