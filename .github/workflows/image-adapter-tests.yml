@@ -145,3 +145,6 @@ jobs:
 
       - name: Run Visual Production Pack Generator tests
         run: node --experimental-default-type=module tests/visual-production-pack-generator.test.mjs
+
+      - name: Run Visual Production Pack Runner integration tests
+        run: node --experimental-default-type=module tests/visual-production-pack-runner.test.mjs
