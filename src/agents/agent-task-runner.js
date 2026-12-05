@@ -223,7 +223,7 @@ async function enqueueDeterministicScreenplay({
 
   return createAgentTask({
     db,
-    creatorAgentId: "scriptwriter",
+    creatorAgentId: "production_manager",
     agentId: "scriptwriter",
     taskType: "episode_screenplay_template_draft",
     inputData: {
