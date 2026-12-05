@@ -148,8 +148,8 @@ function createDatabase() {
   return { db, rows };
 }
 
-function createValidVisualPack() {
-  const shotPlan = {
+function createValidShotPlan() {
+  return {
     documentType: "episode_shot_plan",
     schemaVersion: "1.0.0",
     sourceScreenplay: {
@@ -189,8 +189,48 @@ function createValidVisualPack() {
       }
     ]
   };
+}
 
-  return createVisualProductionPack({ shotPlan });
+function createValidVisualPack() {
+  return createVisualProductionPack({
+    shotPlan: createValidShotPlan()
+  });
+}
+
+async function createCompletedShotPlanTask(db) {
+  const created = await createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "production_manager",
+    taskType: "episode_shot_plan_create",
+    inputData: {
+      testFixture: true
+    },
+    projectId: 7,
+    characterId: 12
+  });
+
+  assert.equal(created.created, true);
+
+  const claim = await claimAgentTask({
+    db,
+    taskId: created.task.id,
+    agentId: "production_manager"
+  });
+
+  assert.equal(claim.claimed, true);
+
+  const completed = await completeAgentTask({
+    db,
+    taskId: created.task.id,
+    agentId: "production_manager",
+    outputData: createValidShotPlan()
+  });
+
+  assert.equal(completed.completed, true);
+  assert.equal(completed.task.status, "completed");
+
+  return completed.task;
 }
 
 async function createCompletedVisualPackTask(db) {
@@ -282,6 +322,7 @@ test("Visual Director creates a safe execution plan from a completed visual pack
   assert.equal(plan.executionPolicy.paidGenerationEnabled, false);
   assert.equal(plan.executionPolicy.publishingEnabled, false);
   assert.equal(plan.executionPolicy.requiresHumanReview, true);
+
   assert.equal(
     plan.executionPolicy.ownerApprovalRequiredForGeneration,
     true
@@ -291,6 +332,103 @@ test("Visual Director creates a safe execution plan from a completed visual pack
   assert.equal(plan.batches[0].jobs[0].provider, null);
   assert.equal(plan.batches[0].jobs[0].model, null);
   assert.equal(plan.batches[0].jobs[0].generationEnabled, false);
+});
+
+test("Visual Director automatically queues execution plan after completing visual pack", async () => {
+  const { db, rows } = createDatabase();
+
+  const shotPlanTask = await createCompletedShotPlanTask(db);
+
+  const visualTaskResult = await createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "visual_director",
+    taskType: "episode_visual_pack_create",
+    inputData: {
+      sourceShotPlanTaskId: shotPlanTask.id
+    },
+    projectId: 7,
+    characterId: 12
+  });
+
+  assert.equal(visualTaskResult.created, true);
+
+  const visualTaskId = visualTaskResult.task.id;
+
+  const env = {
+    AI: {
+      run() {
+        throw new Error("External AI calls are forbidden in this test.");
+      }
+    }
+  };
+
+  const visualResult = await runAgentTask({
+    db,
+    env,
+    taskId: visualTaskId,
+    agentId: "visual_director"
+  });
+
+  assert.equal(visualResult.executed, true);
+  assert.equal(visualResult.task.status, "completed");
+
+  assert.equal(
+    visualResult.task.outputData.documentType,
+    "episode_visual_production_pack"
+  );
+
+  const executionTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_visual_execution_plan_create"
+  );
+
+  assert.equal(executionTasks.length, 1);
+
+  const executionTask = executionTasks[0];
+
+  assert.equal(executionTask.agent_role, "visual_director");
+  assert.equal(executionTask.status, "queued");
+  assert.equal(executionTask.project_id, 7);
+  assert.equal(executionTask.character_id, 12);
+
+  const executionInput = JSON.parse(executionTask.input_data);
+
+  assert.equal(
+    executionInput.sourceVisualPackTaskId,
+    visualTaskId
+  );
+
+  assert.equal(rows.get(visualTaskId).status, "completed");
+
+  const executionResult = await runAgentTask({
+    db,
+    env,
+    taskId: executionTask.id,
+    agentId: "visual_director"
+  });
+
+  assert.equal(executionResult.executed, true);
+  assert.equal(executionResult.task.status, "completed");
+
+  const plan = executionResult.task.outputData;
+
+  assert.equal(
+    plan.documentType,
+    "episode_visual_execution_plan"
+  );
+
+  assert.equal(plan.sourceVisualPack.title, "The Last Signal");
+  assert.equal(plan.executionPolicy.mode, "review_only");
+  assert.equal(plan.executionPolicy.executionEnabled, false);
+  assert.equal(plan.executionPolicy.generationEnabled, false);
+  assert.equal(plan.executionPolicy.externalAiCallsEnabled, false);
+  assert.equal(plan.executionPolicy.paidGenerationEnabled, false);
+  assert.equal(plan.executionPolicy.publishingEnabled, false);
+  assert.equal(plan.executionPolicy.requiresHumanReview, true);
+  assert.equal(
+    plan.executionPolicy.ownerApprovalRequiredForGeneration,
+    true
+  );
 });
 
 test("Visual Director cannot execute an execution plan task assigned to another agent", async () => {
@@ -320,6 +458,7 @@ test("Visual Director cannot execute an execution plan task assigned to another 
 });
 
 console.log("Visual Execution Plan Runner integration tests passed.");
+console.log("Automatic Visual Pack to Execution Plan handoff verified.");
 console.log("Completed visual pack dependency verified.");
 console.log("Human review and owner approval safeguards verified.");
 console.log("Paid generation, external AI and publishing remain disabled.");
