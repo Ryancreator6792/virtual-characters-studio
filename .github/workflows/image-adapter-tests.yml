@@ -10,6 +10,7 @@ on:
       - "src/agents/**"
       - "src/entry.js"
       - "tests/**"
+      - "migrations/**"
       - ".github/workflows/image-adapter-tests.yml"
 
   pull_request:
@@ -20,6 +21,7 @@ on:
       - "src/agents/**"
       - "src/entry.js"
       - "tests/**"
+      - "migrations/**"
       - ".github/workflows/image-adapter-tests.yml"
 
   workflow_dispatch:
