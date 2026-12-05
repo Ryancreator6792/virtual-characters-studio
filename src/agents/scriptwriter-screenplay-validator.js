@@ -48,6 +48,11 @@ const CAMERA_FIELDS = [
   "visualPrompt"
 ];
 
+const ALLOWED_GENERATION_MODES = [
+  "ai_gateway",
+  "deterministic_template"
+];
+
 function isObject(value) {
   return Boolean(
     value &&
@@ -118,11 +123,15 @@ export function validateEpisodeScreenplay(output) {
     );
   }
 
-  if (output.generationMode !== "ai_gateway") {
+  if (
+    !ALLOWED_GENERATION_MODES.includes(
+      output.generationMode
+    )
+  ) {
     addError(
       errors,
       "invalid_generation_mode",
-      "Screenplay must identify the central AI gateway as its generation mode."
+      "Screenplay generation mode must be ai_gateway or deterministic_template."
     );
   }
 
