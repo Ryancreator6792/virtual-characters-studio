@@ -1,0 +1,421 @@
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  createAgentTask
+} from "../src/agents/agent-task-engine.js";
+
+import {
+  runAgentTask
+} from "../src/agents/agent-task-runner.js";
+
+function createDatabase() {
+  const rows = new Map();
+  let nextId = 1;
+
+  const project = {
+    id: 1,
+    name: "Virtual Characters Studio",
+    title: "Virtual Characters Studio",
+    description: "Fantasy and science-fiction story universe.",
+    genre: "fantasy science fiction",
+    target_audience: "Global audience",
+    language: "English",
+    status: "active"
+  };
+
+  const character = {
+    id: 1,
+    project_id: 1,
+    name: "Ragnar",
+    character_type: "protagonist",
+    description: "A bold and intelligent adventurer.",
+    status: "active",
+    personality: "Bold, curious, strategic and intelligent.",
+    backstory: "A mysterious hero connected to an ancient cosmic signal.",
+    appearance: "Cinematic fantasy science-fiction hero.",
+    voice_description: "Deep, confident and expressive.",
+    language: "English",
+    target_audience: "Global audience"
+  };
+
+  const db = {
+    prepare(sql) {
+      const normalized = sql.replace(/\s+/g, " ").trim();
+      let values = [];
+
+      return {
+        bind(...args) {
+          values = args;
+          return this;
+        },
+
+        async run() {
+          if (normalized.includes("INSERT INTO agent_tasks")) {
+            const [
+              projectId,
+              characterId,
+              contentId,
+              agentId,
+              taskType,
+              inputData,
+              priority
+            ] = values;
+
+            const id = nextId++;
+
+            rows.set(id, {
+              id,
+              project_id: projectId,
+              character_id: characterId,
+              content_id: contentId,
+              agent_role: agentId,
+              task_type: taskType,
+              input_data: inputData,
+              output_data: null,
+              status: "queued",
+              priority,
+              attempts: 0,
+              error_message: null,
+              created_at: "2026-12-06 00:00:00",
+              started_at: null,
+              completed_at: null
+            });
+
+            return {
+              meta: {
+                last_row_id: id,
+                changes: 1
+              }
+            };
+          }
+
+          if (normalized.includes("SET status = 'processing'")) {
+            const [id, agentId, maxAttempts] = values;
+            const row = rows.get(id);
+
+            if (
+              !row ||
+              row.agent_role !== agentId ||
+              row.status !== "queued" ||
+              row.attempts >= maxAttempts
+            ) {
+              return { meta: { changes: 0 } };
+            }
+
+            row.status = "processing";
+            row.attempts += 1;
+
+            return { meta: { changes: 1 } };
+          }
+
+          if (normalized.includes("SET status = 'completed'")) {
+            const [outputData, id, agentId] = values;
+            const row = rows.get(id);
+
+            if (
+              !row ||
+              row.agent_role !== agentId ||
+              row.status !== "processing"
+            ) {
+              return { meta: { changes: 0 } };
+            }
+
+            row.status = "completed";
+            row.output_data = outputData;
+
+            return { meta: { changes: 1 } };
+          }
+
+          if (normalized.includes("SET status = 'failed'")) {
+            const [error, id, agentId] = values;
+            const row = rows.get(id);
+
+            if (
+              !row ||
+              row.agent_role !== agentId ||
+              row.status !== "processing"
+            ) {
+              return { meta: { changes: 0 } };
+            }
+
+            row.status = "failed";
+            row.error_message = error;
+
+            return { meta: { changes: 1 } };
+          }
+
+          throw new Error(
+            `Unexpected database write: ${normalized}`
+          );
+        },
+
+        async first() {
+          if (normalized.includes("FROM characters c")) {
+            return character;
+          }
+
+          if (normalized.includes("FROM projects")) {
+            return project;
+          }
+
+          if (normalized.includes("FROM agent_tasks")) {
+            return rows.get(values[0]) ?? null;
+          }
+
+          throw new Error(
+            `Unexpected database read: ${normalized}`
+          );
+        },
+
+        async all() {
+          return { results: [] };
+        }
+      };
+    }
+  };
+
+  return { db, rows };
+}
+
+function findTask(rows, taskType) {
+  const matches = [...rows.values()].filter(
+    row => row.task_type === taskType
+  );
+
+  assert.equal(
+    matches.length,
+    1,
+    `Expected exactly one ${taskType} task`
+  );
+
+  return matches[0];
+}
+
+async function runTask(db, task, agentId, env) {
+  const result = await runAgentTask({
+    db,
+    env,
+    taskId: task.id,
+    agentId
+  });
+
+  assert.equal(
+    result.executed,
+    true,
+    `${task.task_type} should execute successfully`
+  );
+
+  assert.equal(result.task.status, "completed");
+
+  return result.task;
+}
+
+test("runs the complete Ragnar production pipeline without paid services or external AI", async () => {
+  const { db, rows } = createDatabase();
+
+  let aiCalls = 0;
+
+  const env = {
+    DB: db,
+    AI: {
+      async run() {
+        aiCalls += 1;
+        throw new Error("AI calls are forbidden in this test.");
+      }
+    }
+  };
+
+  const created = await createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "scriptwriter",
+    taskType: "episode_outline_draft",
+    projectId: 1,
+    characterId: 1,
+    priority: 5,
+    inputData: {
+      title: "RAGNAR: THE LAST GATE",
+      topic: "The Signal Beneath the Stars",
+      genre: "Fantasy Science Fiction",
+      audience: "Global audience",
+      language: "English",
+      durationMinutes: 15
+    }
+  });
+
+  assert.equal(created.created, true);
+
+  const outlineTask = await runTask(
+    db,
+    created.task,
+    "scriptwriter",
+    env
+  );
+
+  assert.equal(
+    outlineTask.outputData.documentType,
+    "episode_outline"
+  );
+
+  assert.equal(
+    outlineTask.outputData.characterContext.name,
+    "Ragnar"
+  );
+
+  const screenplayQueued = findTask(
+    rows,
+    "episode_screenplay_template_draft"
+  );
+
+  assert.equal(screenplayQueued.status, "queued");
+  assert.equal(screenplayQueued.agent_role, "scriptwriter");
+
+  const screenplayTask = await runTask(
+    db,
+    screenplayQueued,
+    "scriptwriter",
+    env
+  );
+
+  assert.equal(
+    screenplayTask.outputData.documentType,
+    "episode_screenplay"
+  );
+
+  assert.equal(
+    screenplayTask.outputData.generationMode,
+    "deterministic_template"
+  );
+
+  assert.ok(screenplayTask.outputData.scenes.length >= 1);
+
+  const shotPlanQueued = findTask(
+    rows,
+    "episode_shot_plan_create"
+  );
+
+  assert.equal(shotPlanQueued.status, "queued");
+  assert.equal(shotPlanQueued.agent_role, "production_manager");
+
+  const shotPlanTask = await runTask(
+    db,
+    shotPlanQueued,
+    "production_manager",
+    env
+  );
+
+  assert.equal(
+    shotPlanTask.outputData.documentType,
+    "episode_shot_plan"
+  );
+
+  assert.ok(
+    shotPlanTask.outputData.productionSummary.totalShots >= 1
+  );
+
+  const visualPackQueued = findTask(
+    rows,
+    "episode_visual_pack_create"
+  );
+
+  assert.equal(visualPackQueued.status, "queued");
+  assert.equal(visualPackQueued.agent_role, "visual_director");
+
+  const visualPackTask = await runTask(
+    db,
+    visualPackQueued,
+    "visual_director",
+    env
+  );
+
+  assert.equal(
+    visualPackTask.outputData.documentType,
+    "episode_visual_production_pack"
+  );
+
+  assert.ok(visualPackTask.outputData.assets.length >= 1);
+
+  assert.equal(
+    visualPackTask.outputData.productionSafety.mediaGenerationEnabled,
+    false
+  );
+
+  assert.equal(
+    visualPackTask.outputData.productionSafety.paidGenerationEnabled,
+    false
+  );
+
+  const executionQueued = findTask(
+    rows,
+    "episode_visual_execution_plan_create"
+  );
+
+  assert.equal(executionQueued.status, "queued");
+  assert.equal(executionQueued.agent_role, "visual_director");
+
+  const executionTask = await runTask(
+    db,
+    executionQueued,
+    "visual_director",
+    env
+  );
+
+  const plan = executionTask.outputData;
+
+  assert.equal(
+    plan.documentType,
+    "episode_visual_execution_plan"
+  );
+
+  assert.equal(plan.executionPolicy.mode, "review_only");
+  assert.equal(plan.executionPolicy.executionEnabled, false);
+  assert.equal(plan.executionPolicy.generationEnabled, false);
+  assert.equal(plan.executionPolicy.externalAiCallsEnabled, false);
+  assert.equal(plan.executionPolicy.paidGenerationEnabled, false);
+  assert.equal(plan.executionPolicy.publishingEnabled, false);
+  assert.equal(plan.executionPolicy.requiresHumanReview, true);
+
+  assert.equal(
+    plan.executionPolicy.ownerApprovalRequiredForGeneration,
+    true
+  );
+
+  assert.equal(
+    plan.executionSummary.totalJobs,
+    plan.batches.reduce(
+      (total, batch) => total + batch.jobs.length,
+      0
+    )
+  );
+
+  const expectedTaskTypes = [
+    "episode_outline_draft",
+    "episode_screenplay_template_draft",
+    "episode_shot_plan_create",
+    "episode_visual_pack_create",
+    "episode_visual_execution_plan_create"
+  ];
+
+  const pipelineTasks = [...rows.values()].sort(
+    (a, b) => a.id - b.id
+  );
+
+  assert.deepEqual(
+    pipelineTasks.map(task => task.task_type),
+    expectedTaskTypes
+  );
+
+  assert.ok(
+    pipelineTasks.every(task => task.status === "completed")
+  );
+
+  assert.ok(
+    pipelineTasks.every(
+      task => task.project_id === 1 && task.character_id === 1
+    )
+  );
+
+  assert.equal(aiCalls, 0);
+});
