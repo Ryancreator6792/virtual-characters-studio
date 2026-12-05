@@ -46,6 +46,10 @@ import {
   createVisualProductionPack
 } from "./visual-production-pack-generator.js";
 
+import {
+  createVisualExecutionPlan
+} from "./visual-execution-plan-generator.js";
+
 function readText(value, fallback, maxLength = 300) {
   if (value === undefined || value === null || value === "") {
     return fallback;
@@ -351,6 +355,87 @@ async function loadCompletedShotPlan({ db, task }) {
   return sourceTask.outputData;
 }
 
+async function enqueueVisualExecutionPlan({
+  db,
+  visualPackTask
+}) {
+  if (
+    !visualPackTask ||
+    visualPackTask.status !== "processing" ||
+    visualPackTask.taskType !== "episode_visual_pack_create" ||
+    visualPackTask.agentId !== "visual_director"
+  ) {
+    throw new Error("A processing Visual Director visual pack task is required.");
+  }
+
+  return createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "visual_director",
+    taskType: "episode_visual_execution_plan_create",
+    inputData: {
+      sourceVisualPackTaskId: visualPackTask.id
+    },
+    projectId: visualPackTask.projectId ?? null,
+    characterId: visualPackTask.characterId ?? null,
+    contentId: visualPackTask.contentId ?? null,
+    priority: visualPackTask.priority ?? 5
+  });
+}
+
+async function loadCompletedVisualPack({ db, task }) {
+  const sourceTaskId = Number(
+    task?.inputData?.sourceVisualPackTaskId
+  );
+
+  if (
+    !Number.isSafeInteger(sourceTaskId) ||
+    sourceTaskId < 1
+  ) {
+    throw new Error("A valid source visual pack task ID is required.");
+  }
+
+  if (sourceTaskId === task.id) {
+    throw new Error("A task cannot use itself as its visual pack source.");
+  }
+
+  const sourceTask = await getAgentTask({
+    db,
+    taskId: sourceTaskId
+  });
+
+  if (!sourceTask) {
+    throw new Error("The source visual pack task was not found.");
+  }
+
+  if (
+    sourceTask.taskType !== "episode_visual_pack_create" ||
+    sourceTask.agentId !== "visual_director"
+  ) {
+    throw new Error("The source task is not a Visual Director visual pack task.");
+  }
+
+  if (sourceTask.status !== "completed") {
+    throw new Error("The source visual pack task is not completed.");
+  }
+
+  if (
+    task.projectId !== sourceTask.projectId ||
+    task.characterId !== sourceTask.characterId
+  ) {
+    throw new Error("The visual pack source does not match the execution task.");
+  }
+
+  if (
+    !sourceTask.outputData ||
+    sourceTask.outputData.documentType !== "episode_visual_production_pack"
+  ) {
+    throw new Error("The stored visual production pack is invalid.");
+  }
+
+  return sourceTask.outputData;
+}
+
 const TASK_HANDLERS = {
   system_health_check: {
     agentId: "system_observer",
@@ -450,6 +535,21 @@ const TASK_HANDLERS = {
 
       return createVisualProductionPack({
         shotPlan
+      });
+    }
+  },
+
+  episode_visual_execution_plan_create: {
+    agentId: "visual_director",
+    permission: "create_draft",
+    execute: async ({ db, task }) => {
+      const visualPack = await loadCompletedVisualPack({
+        db,
+        task
+      });
+
+      return createVisualExecutionPlan({
+        visualPack
       });
     }
   }
@@ -594,6 +694,13 @@ export async function runAgentTask({
       await enqueueVisualProductionPack({
         db,
         shotPlanTask: claim.task
+      });
+    }
+
+    if (existingTask.taskType === "episode_visual_pack_create") {
+      await enqueueVisualExecutionPlan({
+        db,
+        visualPackTask: claim.task
       });
     }
 
