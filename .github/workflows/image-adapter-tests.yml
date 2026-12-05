@@ -151,3 +151,6 @@ jobs:
 
       - name: Run Visual Execution Plan Generator tests
         run: node --experimental-default-type=module tests/visual-execution-plan-generator.test.mjs
+
+      - name: Run Visual Execution Plan Runner integration tests
+        run: node --experimental-default-type=module tests/visual-execution-plan-runner.test.mjs
