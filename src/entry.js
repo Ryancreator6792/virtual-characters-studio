@@ -8,6 +8,7 @@ import { handleImageOutputRoute } from "./ai/image-output-route.js";
 import { handleObserverRoute } from "./agents/observer-route.js";
 import { handleAgentTaskRoute } from "./agents/agent-task-route.js";
 import { handleAgentTaskRunRoute } from "./agents/agent-task-run-route.js";
+import { handleVisualExecutionPlanReviewRoute } from "./agents/visual-execution-plan-review-route.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -39,7 +40,6 @@ button{background:#2563eb;color:white;border:0;font-size:16px}
 <button id="testButton" onclick="runTest()">اجرای تست امن</button>
 <div id="result"></div>
 </main>
-
 <script>
 async function runTest(){
  const id=document.getElementById("characterId").value.trim();
@@ -97,6 +97,17 @@ export default {
 
     if (observerResponse) {
       return observerResponse;
+    }
+
+    // Secure Visual Execution Plan Owner Review API
+    const visualReviewResponse =
+      await handleVisualExecutionPlanReviewRoute(
+        request,
+        env
+      );
+
+    if (visualReviewResponse) {
+      return visualReviewResponse;
     }
 
     // Secure Agent Task API
