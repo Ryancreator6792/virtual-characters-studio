@@ -9,6 +9,7 @@ import { handleObserverRoute } from "./agents/observer-route.js";
 import { handleAgentTaskRoute } from "./agents/agent-task-route.js";
 import { handleAgentTaskRunRoute } from "./agents/agent-task-run-route.js";
 import { handleVisualExecutionPlanReviewRoute } from "./agents/visual-execution-plan-review-route.js";
+import { handleAgentTaskTestPageRoute } from "./agents/agent-task-test-page.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -88,6 +89,14 @@ async function runTest(){
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    // Internal Agent Task Test Page
+    const agentTaskTestPageResponse =
+      await handleAgentTaskTestPageRoute(request);
+
+    if (agentTaskTestPageResponse) {
+      return agentTaskTestPageResponse;
+    }
 
     // Secure, read-only System Observer endpoint
     const observerResponse = await handleObserverRoute(
