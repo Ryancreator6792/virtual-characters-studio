@@ -156,3 +156,6 @@ jobs:
 
       - name: Run Visual Execution Plan Runner integration tests
         run: node --experimental-default-type=module tests/visual-execution-plan-runner.test.mjs
+
+      - name: Run Visual Execution Plan Review Route security tests
+        run: node --experimental-default-type=module tests/visual-execution-plan-review-route.test.mjs
