@@ -1,0 +1,41 @@
+
+name: Deterministic Screenplay Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/agents/deterministic-screenplay-generator.js"
+      - "tests/deterministic-screenplay-generator.test.mjs"
+      - ".github/workflows/deterministic-screenplay-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/agents/deterministic-screenplay-generator.js"
+      - "tests/deterministic-screenplay-generator.test.mjs"
+      - ".github/workflows/deterministic-screenplay-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deterministic-screenplay:
+    name: Validate Ragnar Screenplay Generator
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run deterministic screenplay generator tests
+        run: node --experimental-default-type=module tests/deterministic-screenplay-generator.test.mjs
