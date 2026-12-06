@@ -70,7 +70,7 @@ test("observer reports healthy database, task queue, registry and AI binding", a
   assert.match(queries[1], /FROM agent_tasks/);
 });
 
-test("observer reports failed agent tasks as a warning", async () => {
+test("observer reports failed agent tasks and retry activity separately", async () => {
   const { env } = createHealthyEnvironment([
     {
       status: "failed",
@@ -95,10 +95,24 @@ test("observer reports failed agent tasks as a warning", async () => {
   assert.equal(report.systemStatus, "degraded");
   assert.equal(report.checks[2].status, "degraded");
 
-  assert.equal(report.findings.length, 1);
-  assert.equal(report.findings[0].severity, "warning");
-  assert.equal(report.findings[0].source, "agent_tasks");
-  assert.match(report.findings[0].description, /2 failed task/);
+  assert.equal(report.findings.length, 2);
+
+  const failedTaskFinding = report.findings.find(
+    item => item.source === "agent_tasks"
+  );
+
+  assert.ok(failedTaskFinding);
+  assert.equal(failedTaskFinding.severity, "warning");
+  assert.match(failedTaskFinding.description, /2 failed task/);
+
+  const retryFinding = report.findings.find(
+    item => item.source === "agent_task_retries"
+  );
+
+  assert.ok(retryFinding);
+  assert.equal(retryFinding.severity, "info");
+  assert.match(retryFinding.description, /1 agent task/);
+  assert.equal(retryFinding.requiresHumanReview, false);
 
   assert.deepEqual(report.actionsTaken, []);
 });
@@ -227,5 +241,6 @@ test("observer registry inspection is read-only", async () => {
 });
 
 console.log("System Observer checks tests passed.");
+console.log("Retry activity is reported separately from failed tasks.");
 console.log("Database, task queue and agent registry inspection is read-only.");
 console.log("No task execution, registry mutation, AI invocation or paid service activation.");
