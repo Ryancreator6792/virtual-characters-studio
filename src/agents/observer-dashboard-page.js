@@ -42,6 +42,12 @@ button:disabled{opacity:.5;cursor:wait}
 .task-field{background:#151e33;padding:10px;border-radius:8px}
 .task-field span{display:block;color:#9eaccb;font-size:12px;margin-bottom:5px}
 .task-field strong{overflow-wrap:anywhere;font-size:14px}
+.performance-card{background:#10182b;border:1px solid #293653;border-radius:12px;padding:15px;margin:12px 0}
+.performance-card h3{margin:0 0 12px;font-size:17px}
+.performance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px}
+.performance-field{background:#151e33;padding:10px;border-radius:8px}
+.performance-field span{display:block;color:#9eaccb;font-size:12px;margin-bottom:6px}
+.performance-field strong{font-size:16px;overflow-wrap:anywhere}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;background:#080d19;padding:14px;border-radius:10px;max-height:420px;overflow:auto}
 #result{margin-top:16px}
 .hidden{display:none}
@@ -92,6 +98,27 @@ placeholder="توکن امنیتی را وارد کن">
 </section>
 
 <section class="panel">
+<h2>کارنامه عملکرد ایجنت‌ها</h2>
+<p class="muted">
+آمار تجمیعی وظایف، نرخ موفقیت، نرخ شکست و میانگین زمان انجام کار.
+این بخش فقط گزارش می‌دهد و هیچ وظیفه‌ای را اجرا یا تغییر نمی‌دهد.
+</p>
+
+<div class="grid">
+<div class="metric">کل وظایف ثبت‌شده<strong id="performanceTotal">—</strong></div>
+<div class="metric">وظایف موفق<strong id="performanceCompleted">—</strong></div>
+<div class="metric">وظایف ناموفق<strong id="performanceFailed">—</strong></div>
+<div class="metric">نرخ موفقیت کل<strong id="performanceSuccessRate">—</strong></div>
+<div class="metric">نرخ شکست کل<strong id="performanceFailureRate">—</strong></div>
+<div class="metric">وظایف در صف<strong id="performanceQueued">—</strong></div>
+<div class="metric">وظایف در حال اجرا<strong id="performanceProcessing">—</strong></div>
+<div class="metric">تعداد ایجنت‌های دارای سابقه<strong id="performanceAgentCount">—</strong></div>
+</div>
+
+<div id="performanceAgents"></div>
+</section>
+
+<section class="panel">
 <h2>بررسی‌های سلامت</h2>
 <div id="checks"></div>
 </section>
@@ -137,6 +164,52 @@ function renderItems(target, items, formatter) {
   element.innerHTML = items.map(item =>
     '<div class="item">' + formatter(item) + '</div>'
   ).join("");
+}
+
+function formatNumber(value) {
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) {
+    return "—";
+  }
+
+  return number.toLocaleString("fa-IR");
+}
+
+function formatRate(value) {
+  if (value === null || value === undefined) {
+    return "داده کافی نیست";
+  }
+
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) {
+    return "داده کافی نیست";
+  }
+
+  return number.toLocaleString("fa-IR") + "٪";
+}
+
+function formatDuration(value) {
+  if (value === null || value === undefined) {
+    return "داده کافی نیست";
+  }
+
+  const seconds = Number(value);
+
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return "نامشخص";
+  }
+
+  if (seconds < 60) {
+    return formatNumber(Math.round(seconds)) + " ثانیه";
+  }
+
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = Math.round(seconds % 60);
+
+  return formatNumber(minutes) + " دقیقه و " +
+    formatNumber(remainingSeconds) + " ثانیه";
 }
 
 function formatTimestamp(value) {
@@ -205,6 +278,121 @@ function renderStaleTasks(items) {
   }).join("");
 }
 
+function renderAgentPerformance(performance) {
+  const element = document.getElementById("performanceAgents");
+
+  if (!performance || !Array.isArray(performance.agents)) {
+    element.innerHTML =
+      '<p class="muted">اطلاعات عملکرد ایجنت‌ها در دسترس نیست.</p>';
+    return;
+  }
+
+  if (performance.agents.length === 0) {
+    element.innerHTML =
+      '<p class="muted">هنوز سابقه‌ای برای نمایش عملکرد ایجنت‌ها ثبت نشده است.</p>';
+    return;
+  }
+
+  element.innerHTML = performance.agents.map(agent => {
+    return '<div class="performance-card">' +
+      '<h3>' + safe(agent.agentId || "ایجنت نامشخص") + '</h3>' +
+      '<div class="performance-grid">' +
+
+      '<div class="performance-field">' +
+      '<span>کل وظایف</span>' +
+      '<strong>' + formatNumber(agent.totalTasks) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>وظایف موفق</span>' +
+      '<strong class="good">' + formatNumber(agent.completedTasks) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>وظایف ناموفق</span>' +
+      '<strong class="bad">' + formatNumber(agent.failedTasks) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>نرخ موفقیت</span>' +
+      '<strong>' + formatRate(agent.successRate) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>نرخ شکست</span>' +
+      '<strong>' + formatRate(agent.failureRate) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>وظایف تکرارشده</span>' +
+      '<strong>' + formatNumber(agent.retriedTasks) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>وظایف معطل‌مانده</span>' +
+      '<strong>' + formatNumber(agent.staleTasks) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>میانگین زمان انجام</span>' +
+      '<strong>' + formatDuration(agent.averageDurationSeconds) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>وظایف در صف</span>' +
+      '<strong>' + formatNumber(agent.queuedTasks) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>وظایف در حال اجرا</span>' +
+      '<strong>' + formatNumber(agent.processingTasks) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>آخرین وظیفه ثبت‌شده</span>' +
+      '<strong>' + formatTimestamp(agent.latestCreatedAt) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>آخرین وظیفه تکمیل‌شده</span>' +
+      '<strong>' + formatTimestamp(agent.latestCompletedAt) + '</strong>' +
+      '</div>' +
+
+      '</div>' +
+      '</div>';
+  }).join("");
+}
+
+function renderPerformanceSummary(performance) {
+  const totals = performance?.totals || {};
+
+  document.getElementById("performanceTotal").textContent =
+    formatNumber(totals.totalTasks);
+
+  document.getElementById("performanceCompleted").textContent =
+    formatNumber(totals.completedTasks);
+
+  document.getElementById("performanceFailed").textContent =
+    formatNumber(totals.failedTasks);
+
+  document.getElementById("performanceSuccessRate").textContent =
+    formatRate(totals.successRate);
+
+  document.getElementById("performanceFailureRate").textContent =
+    formatRate(totals.failureRate);
+
+  document.getElementById("performanceQueued").textContent =
+    formatNumber(totals.queuedTasks);
+
+  document.getElementById("performanceProcessing").textContent =
+    formatNumber(totals.processingTasks);
+
+  document.getElementById("performanceAgentCount").textContent =
+    formatNumber(performance?.agentCount);
+
+  renderAgentPerformance(performance);
+}
+
 async function loadReport() {
   const token = tokenInput.value.trim();
 
@@ -238,6 +426,7 @@ async function loadReport() {
     const operations = report.operations || {};
     const agents = operations.agentRegistry || {};
     const tasks = operations.taskQueue || {};
+    const performance = operations.agentPerformance || null;
 
     document.getElementById("systemStatus").textContent =
       report.systemStatus || "unknown";
@@ -281,6 +470,7 @@ async function loadReport() {
     );
 
     renderStaleTasks(tasks.staleTaskDetails);
+    renderPerformanceSummary(performance);
 
     renderItems("checks", report.checks, item =>
       '<strong>' + safe(item.name) + '</strong>' +
