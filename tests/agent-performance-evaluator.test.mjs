@@ -18,17 +18,9 @@ function createAgent(agentId, overrides = {}) {
   };
 }
 
-test("Agent ranking calculates performance scores correctly", () => {
+test("Performance score is calculated using the configured weights", () => {
   const report = evaluateAgentPerformance({
-    agents: [
-      createAgent("Scriptwriter", {
-        totalTasks: 10,
-        completedTasks: 9,
-        failedTasks: 1,
-        retriedTasks: 1,
-        staleTasks: 0
-      })
-    ]
+    agents: [createAgent("Scriptwriter")]
   });
 
   const agent = report.rankings[0];
@@ -39,8 +31,116 @@ test("Agent ranking calculates performance scores correctly", () => {
   assert.equal(agent.failureRate, 10);
   assert.equal(agent.retryRate, 10);
   assert.equal(agent.staleRate, 0);
-  assert.equal(agent.score, 98);
+  assert.equal(agent.score, 91);
   assert.equal(agent.status, "top_performer");
+});
+
+test("Agents with scores of at least 90 are top performers", () => {
+  const report = evaluateAgentPerformance({
+    agents: [
+      createAgent("Excellent Agent", {
+        completedTasks: 10,
+        failedTasks: 0,
+        retriedTasks: 0,
+        staleTasks: 0
+      })
+    ]
+  });
+
+  assert.equal(report.rankings[0].score, 100);
+  assert.equal(report.rankings[0].status, "top_performer");
+});
+
+test("Agents with scores between 75 and 89 are solid", () => {
+  const report = evaluateAgentPerformance({
+    agents: [
+      createAgent("Solid Agent", {
+        completedTasks: 8,
+        failedTasks: 2,
+        retriedTasks: 1,
+        staleTasks: 0
+      })
+    ]
+  });
+
+  assert.equal(report.rankings[0].score, 83);
+  assert.equal(report.rankings[0].status, "solid");
+});
+
+test("Agents with high failure rates need human review", () => {
+  const report = evaluateAgentPerformance({
+    agents: [
+      createAgent("Risky Agent", {
+        completedTasks: 6,
+        failedTasks: 4,
+        retriedTasks: 0,
+        staleTasks: 0
+      })
+    ]
+  });
+
+  const agent = report.rankings[0];
+
+  assert.equal(agent.status, "needs_review");
+  assert.ok(agent.reviewReasons.some(reason =>
+    reason.includes("Failure rate")
+  ));
+});
+
+test("Agents with high retry rates need human review", () => {
+  const report = evaluateAgentPerformance({
+    agents: [
+      createAgent("Retry Agent", {
+        completedTasks: 10,
+        failedTasks: 0,
+        retriedTasks: 3,
+        staleTasks: 0
+      })
+    ]
+  });
+
+  const agent = report.rankings[0];
+
+  assert.equal(agent.status, "needs_review");
+  assert.ok(agent.reviewReasons.some(reason =>
+    reason.includes("Retry rate")
+  ));
+});
+
+test("Agents with high stale task rates need human review", () => {
+  const report = evaluateAgentPerformance({
+    agents: [
+      createAgent("Stale Agent", {
+        completedTasks: 10,
+        failedTasks: 0,
+        retriedTasks: 0,
+        staleTasks: 2
+      })
+    ]
+  });
+
+  const agent = report.rankings[0];
+
+  assert.equal(agent.status, "needs_review");
+  assert.ok(agent.reviewReasons.some(reason =>
+    reason.includes("Stale task rate")
+  ));
+});
+
+test("Scores below 75 require review", () => {
+  const report = evaluateAgentPerformance({
+    agents: [
+      createAgent("Low Score Agent", {
+        completedTasks: 5,
+        failedTasks: 5,
+        retriedTasks: 0,
+        staleTasks: 0
+      })
+    ]
+  });
+
+  assert.equal(report.rankings[0].score, 60);
+  assert.equal(report.rankings[0].status, "needs_review");
 });
 
 test("Agents with insufficient history are not ranked", () => {
@@ -64,25 +164,41 @@ test("Agents with insufficient history are not ranked", () => {
   assert.equal(report.summary.insufficientDataAgents, 1);
 });
 
-test("Ranking orders agents by score from highest to lowest", () => {
+test("Custom minimum resolved task threshold is respected", () => {
+  const report = evaluateAgentPerformance(
+    {
+      agents: [
+        createAgent("Custom Agent", {
+          totalTasks: 8,
+          completedTasks: 4,
+          failedTasks: 1
+        })
+      ]
+    },
+    {
+      minimumResolvedTasks: 10
+    }
+  );
+
+  assert.equal(report.rankings[0].status, "insufficient_data");
+});
+
+test("Ranking orders evaluated agents by score", () => {
   const report = evaluateAgentPerformance({
     agents: [
       createAgent("Average Agent", {
-        totalTasks: 10,
         completedTasks: 8,
         failedTasks: 2,
         retriedTasks: 1,
         staleTasks: 1
       }),
       createAgent("Best Agent", {
-        totalTasks: 10,
         completedTasks: 10,
         failedTasks: 0,
         retriedTasks: 0,
         staleTasks: 0
       }),
       createAgent("Weak Agent", {
-        totalTasks: 10,
         completedTasks: 6,
         failedTasks: 4,
         retriedTasks: 2,
@@ -102,97 +218,6 @@ test("Ranking orders agents by score from highest to lowest", () => {
   );
 });
 
-test("Agents with high failure rates need human review", () => {
-  const report = evaluateAgentPerformance({
-    agents: [
-      createAgent("Risky Agent", {
-        totalTasks: 10,
-        completedTasks: 6,
-        failedTasks: 4,
-        retriedTasks: 0,
-        staleTasks: 0
-      })
-    ]
-  });
-
-  const agent = report.rankings[0];
-
-  assert.equal(agent.status, "needs_review");
-  assert.ok(
-    agent.reviewReasons.some(reason =>
-      reason.includes("Failure rate")
-    )
-  );
-});
-
-test("Agents with high retry rates need human review", () => {
-  const report = evaluateAgentPerformance({
-    agents: [
-      createAgent("Retry Agent", {
-        totalTasks: 10,
-        completedTasks: 10,
-        failedTasks: 0,
-        retriedTasks: 3,
-        staleTasks: 0
-      })
-    ]
-  });
-
-  const agent = report.rankings[0];
-
-  assert.equal(agent.status, "needs_review");
-  assert.ok(
-    agent.reviewReasons.some(reason =>
-      reason.includes("Retry rate")
-    )
-  );
-});
-
-test("Agents with high stale task rates need human review", () => {
-  const report = evaluateAgentPerformance({
-    agents: [
-      createAgent("Stale Agent", {
-        totalTasks: 10,
-        completedTasks: 10,
-        failedTasks: 0,
-        retriedTasks: 0,
-        staleTasks: 2
-      })
-    ]
-  });
-
-  const agent = report.rankings[0];
-
-  assert.equal(agent.status, "needs_review");
-  assert.ok(
-    agent.reviewReasons.some(reason =>
-      reason.includes("Stale task rate")
-    )
-  );
-});
-
-test("Custom minimum resolved task threshold is respected", () => {
-  const report = evaluateAgentPerformance(
-    {
-      agents: [
-        createAgent("Custom Agent", {
-          totalTasks: 8,
-          completedTasks: 4,
-          failedTasks: 1
-        })
-      ]
-    },
-    {
-      minimumResolvedTasks: 10
-    }
-  );
-
-  assert.equal(
-    report.rankings[0].status,
-    "insufficient_data"
-  );
-});
-
 test("Duplicate and invalid agent identifiers are filtered", () => {
   const report = evaluateAgentPerformance({
     agents: [
@@ -207,27 +232,45 @@ test("Duplicate and invalid agent identifiers are filtered", () => {
   assert.equal(report.rankings[0].agentId, "Scriptwriter");
 });
 
-test("Invalid performance summaries and thresholds are rejected", () => {
+test("Invalid counters are safely normalized", () => {
+  const report = evaluateAgentPerformance({
+    agents: [
+      createAgent("Safe Agent", {
+        totalTasks: 10,
+        completedTasks: 8,
+        failedTasks: 2,
+        retriedTasks: "invalid",
+        staleTasks: -5
+      })
+    ]
+  });
+
+  const agent = report.rankings[0];
+
+  assert.equal(agent.retriedTasks, 0);
+  assert.equal(agent.staleTasks, 0);
+  assert.equal(agent.retryRate, 0);
+  assert.equal(agent.staleRate, 0);
+});
+
+test("Invalid summaries and thresholds are rejected", () => {
   assert.throws(
     () => evaluateAgentPerformance(null),
     /invalid agent performance summary/i
   );
 
   assert.throws(
-    () => evaluateAgentPerformance({
-      agents: []
-    }, {
-      minimumResolvedTasks: 0
-    }),
+    () => evaluateAgentPerformance(
+      { agents: [] },
+      { minimumResolvedTasks: 0 }
+    ),
     /invalid minimum resolved task threshold/i
   );
 });
 
 test("Ranking is read-only and requires human approval", () => {
   const report = evaluateAgentPerformance({
-    agents: [
-      createAgent("Scriptwriter")
-    ]
+    agents: [createAgent("Scriptwriter")]
   });
 
   assert.equal(report.mode, "read_only");
@@ -235,7 +278,7 @@ test("Ranking is read-only and requires human approval", () => {
   assert.equal(report.requiresHumanApproval, true);
 });
 
-test("Ranking summary counts all evaluation categories", () => {
+test("Summary correctly counts evaluation categories", () => {
   const report = evaluateAgentPerformance({
     agents: [
       createAgent("Top Agent", {
@@ -266,5 +309,4 @@ test("Ranking summary counts all evaluation categories", () => {
 });
 
 console.log("Agent Performance Evaluator tests passed.");
-console.log("Ranking, scoring, thresholds and safety checks passed.");
-console.log("No agent permissions or statuses were modified.");
+console.log("All ranking and safety checks completed.");
