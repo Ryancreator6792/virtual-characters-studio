@@ -4,7 +4,7 @@ const TASK_SUMMARY_SQL = `
     status,
     COUNT(*) AS task_count,
     SUM(
-      CASE WHEN attempts > 0 THEN 1 ELSE 0 END
+      CASE WHEN attempts > 1 THEN 1 ELSE 0 END
     ) AS retried_tasks,
     MAX(created_at) AS latest_created_at,
     MAX(started_at) AS latest_started_at,
