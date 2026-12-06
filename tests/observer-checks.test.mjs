@@ -6,11 +6,18 @@ import {
   runObserverChecks
 } from "../src/agents/observer-checks.js";
 
-function createHealthyEnvironment(taskRows = []) {
+function createHealthyEnvironment(
+  taskRows = [],
+  performanceRows = []
+) {
   const queries = [];
+  let aiCallCount = 0;
 
   return {
     queries,
+    get aiCallCount() {
+      return aiCallCount;
+    },
     env: {
       DB: {
         prepare(sql) {
@@ -20,7 +27,14 @@ function createHealthyEnvironment(taskRows = []) {
             async first() {
               return { ok: 1 };
             },
+
             async all() {
+              if (/GROUP BY agent_role/i.test(sql)) {
+                return {
+                  results: performanceRows
+                };
+              }
+
               return {
                 results: taskRows
               };
@@ -28,9 +42,13 @@ function createHealthyEnvironment(taskRows = []) {
           };
         }
       },
+
       AI: {
         async run() {
-          throw new Error("AI model must not be called by observer.");
+          aiCallCount += 1;
+          throw new Error(
+            "AI model must not be called by observer."
+          );
         }
       }
     }
@@ -74,6 +92,142 @@ test("observer reports healthy database, task queue, registry and AI binding", a
   assert.ok(report.operations.agentPerformance);
   assert.equal(report.operations.agentPerformance.agentCount, 0);
   assert.deepEqual(report.operations.agentPerformance.agents, []);
+
+  assert.ok(report.operations.agentEvaluation);
+  assert.equal(
+    report.operations.agentEvaluation.summary.totalAgents,
+    0
+  );
+  assert.deepEqual(
+    report.operations.agentEvaluation.rankings,
+    []
+  );
+});
+
+test("observer evaluates agent rankings and flags agents requiring review", async () => {
+  const performanceRows = [
+    {
+      agent_id: "creative_director",
+      total_tasks: 5,
+      completed_tasks: 5,
+      failed_tasks: 0,
+      queued_tasks: 0,
+      processing_tasks: 0,
+      retried_tasks: 0,
+      stale_tasks: 0,
+      average_duration_seconds: 120,
+      latest_created_at: "2026-12-06 10:00:00",
+      latest_completed_at: "2026-12-06 10:02:00"
+    },
+    {
+      agent_id: "scriptwriter",
+      total_tasks: 5,
+      completed_tasks: 3,
+      failed_tasks: 2,
+      queued_tasks: 0,
+      processing_tasks: 0,
+      retried_tasks: 0,
+      stale_tasks: 0,
+      average_duration_seconds: 180,
+      latest_created_at: "2026-12-06 11:00:00",
+      latest_completed_at: "2026-12-06 11:03:00"
+    }
+  ];
+
+  const { env } = createHealthyEnvironment(
+    [],
+    performanceRows
+  );
+
+  const report = await runObserverChecks({ env });
+
+  const evaluation = report.operations.agentEvaluation;
+
+  assert.ok(evaluation);
+  assert.equal(evaluation.mode, "read_only");
+  assert.equal(evaluation.requiresHumanApproval, true);
+  assert.deepEqual(evaluation.actionsTaken, []);
+
+  assert.equal(evaluation.summary.totalAgents, 2);
+  assert.equal(evaluation.summary.evaluatedAgents, 2);
+  assert.equal(evaluation.summary.topPerformers, 1);
+  assert.equal(evaluation.summary.agentsNeedingReview, 1);
+
+  assert.equal(evaluation.rankings.length, 2);
+
+  const topPerformer = evaluation.rankings.find(
+    agent => agent.agentId === "creative_director"
+  );
+
+  assert.ok(topPerformer);
+  assert.equal(topPerformer.rank, 1);
+  assert.equal(topPerformer.score, 100);
+  assert.equal(topPerformer.status, "top_performer");
+
+  const agentNeedingReview = evaluation.rankings.find(
+    agent => agent.agentId === "scriptwriter"
+  );
+
+  assert.ok(agentNeedingReview);
+  assert.equal(agentNeedingReview.rank, 2);
+  assert.equal(agentNeedingReview.failureRate, 40);
+  assert.equal(agentNeedingReview.status, "needs_review");
+  assert.ok(agentNeedingReview.reviewReasons.length > 0);
+
+  const evaluationFinding = report.findings.find(
+    item => item.source === "agent_performance_evaluation"
+  );
+
+  assert.ok(evaluationFinding);
+  assert.equal(evaluationFinding.severity, "warning");
+  assert.equal(evaluationFinding.requiresHumanReview, true);
+  assert.match(
+    evaluationFinding.description,
+    /1 agent\(s\)/
+  );
+
+  assert.deepEqual(report.actionsTaken, []);
+});
+
+test("observer does not create performance review warnings when all evaluated agents are healthy", async () => {
+  const performanceRows = [
+    {
+      agent_id: "creative_director",
+      total_tasks: 5,
+      completed_tasks: 5,
+      failed_tasks: 0,
+      queued_tasks: 0,
+      processing_tasks: 0,
+      retried_tasks: 0,
+      stale_tasks: 0,
+      average_duration_seconds: 90,
+      latest_created_at: "2026-12-06 10:00:00",
+      latest_completed_at: "2026-12-06 10:01:30"
+    }
+  ];
+
+  const { env } = createHealthyEnvironment(
+    [],
+    performanceRows
+  );
+
+  const report = await runObserverChecks({ env });
+
+  const evaluation = report.operations.agentEvaluation;
+
+  assert.ok(evaluation);
+  assert.equal(evaluation.summary.topPerformers, 1);
+  assert.equal(evaluation.summary.agentsNeedingReview, 0);
+
+  assert.equal(
+    report.findings.some(
+      item => item.source === "agent_performance_evaluation"
+    ),
+    false
+  );
+
+  assert.equal(report.systemStatus, "healthy");
+  assert.deepEqual(report.actionsTaken, []);
 });
 
 test("observer reports failed agent tasks and retry activity separately", async () => {
@@ -121,6 +275,7 @@ test("observer reports failed agent tasks and retry activity separately", async 
   assert.equal(retryFinding.requiresHumanReview, false);
 
   assert.ok(report.operations.agentPerformance);
+  assert.ok(report.operations.agentEvaluation);
   assert.deepEqual(report.actionsTaken, []);
 });
 
@@ -156,11 +311,14 @@ test("observer reports task summary query failure safely", async () => {
   assert.equal(report.findings[0].source, "agent_tasks");
 
   assert.equal(
-    report.findings[0].description.includes("Sensitive database details"),
+    report.findings[0].description.includes(
+      "Sensitive database details"
+    ),
     false
   );
 
   assert.equal(report.operations.agentPerformance, null);
+  assert.equal(report.operations.agentEvaluation, null);
 });
 
 test("observer reports database failure as critical", async () => {
@@ -192,6 +350,7 @@ test("observer reports database failure as critical", async () => {
   assert.equal(report.findings[0].requiresHumanReview, true);
 
   assert.equal(report.operations.agentPerformance, null);
+  assert.equal(report.operations.agentEvaluation, null);
 });
 
 test("observer reports missing AI binding as warning", async () => {
@@ -212,6 +371,7 @@ test("observer reports missing AI binding as warning", async () => {
   assert.equal(report.findings[0].source, "cloudflare_ai");
 
   assert.ok(report.operations.agentPerformance);
+  assert.ok(report.operations.agentEvaluation);
 });
 
 test("observer handles missing database and AI bindings safely", async () => {
@@ -229,6 +389,7 @@ test("observer handles missing database and AI bindings safely", async () => {
   assert.equal(report.summary.requiresHumanReview, true);
 
   assert.equal(report.operations.agentPerformance, null);
+  assert.equal(report.operations.agentEvaluation, null);
 });
 
 test("observer does not call the AI model", async () => {
@@ -256,7 +417,8 @@ test("observer registry inspection is read-only", async () => {
 });
 
 console.log("System Observer checks tests passed.");
-console.log("Agent performance summary integration is read-only.");
+console.log("Agent performance summary and ranking integration passed.");
+console.log("Agents requiring review are reported without automatic changes.");
 console.log("Retry activity is reported separately from failed tasks.");
 console.log("Database, task queue and agent registry inspection is read-only.");
 console.log("No task execution, registry mutation, AI invocation or paid service activation.");
