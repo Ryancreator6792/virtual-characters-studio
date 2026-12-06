@@ -120,6 +120,26 @@ function buildTaskQueueOverview(taskSummary) {
   };
 }
 
+function buildRetryDescription(taskSummary) {
+  const retriedTasks = Number(taskSummary?.retriedTasks || 0);
+
+  const breakdown = (taskSummary?.statuses || [])
+    .filter(item => Number(item.retriedTasks || 0) > 0)
+    .map(item =>
+      `${item.status}: ${Number(item.retriedTasks)}`
+    );
+
+  const statusDetails = breakdown.length > 0
+    ? ` Status breakdown: ${breakdown.join(", ")}.`
+    : "";
+
+  return (
+    `${retriedTasks} agent task(s) required more than one execution attempt.` +
+    statusDetails +
+    " No automatic retry or task modification was performed."
+  );
+}
+
 export async function runObserverChecks({ env } = {}) {
   const generatedAt = new Date().toISOString();
   const checks = [];
@@ -190,6 +210,19 @@ export async function runObserverChecks({ env } = {}) {
           description:
             `The task queue contains ${failedTasks} failed task(s). No automatic retry or modification was performed.`,
           detectedAt: generatedAt
+        });
+      }
+
+      const retriedTasks = Number(taskSummary.retriedTasks || 0);
+
+      if (retriedTasks > 0) {
+        findings.push({
+          severity: "info",
+          source: "agent_task_retries",
+          title: "Agent task retries detected",
+          description: buildRetryDescription(taskSummary),
+          detectedAt: generatedAt,
+          requiresHumanReview: false
         });
       }
     } catch {
