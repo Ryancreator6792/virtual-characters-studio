@@ -65,9 +65,15 @@ test("observer reports healthy database, task queue, registry and AI binding", a
 
   assert.equal(report.findings.length, 0);
 
-  assert.equal(queries.length, 2);
+  assert.equal(queries.length, 3);
   assert.equal(queries[0], "SELECT 1 AS ok");
   assert.match(queries[1], /FROM agent_tasks/);
+  assert.match(queries[2], /GROUP BY agent_role/);
+  assert.match(queries[2], /average_duration_seconds/i);
+
+  assert.ok(report.operations.agentPerformance);
+  assert.equal(report.operations.agentPerformance.agentCount, 0);
+  assert.deepEqual(report.operations.agentPerformance.agents, []);
 });
 
 test("observer reports failed agent tasks and retry activity separately", async () => {
@@ -114,6 +120,7 @@ test("observer reports failed agent tasks and retry activity separately", async 
   assert.match(retryFinding.description, /1 agent task/);
   assert.equal(retryFinding.requiresHumanReview, false);
 
+  assert.ok(report.operations.agentPerformance);
   assert.deepEqual(report.actionsTaken, []);
 });
 
@@ -152,6 +159,8 @@ test("observer reports task summary query failure safely", async () => {
     report.findings[0].description.includes("Sensitive database details"),
     false
   );
+
+  assert.equal(report.operations.agentPerformance, null);
 });
 
 test("observer reports database failure as critical", async () => {
@@ -181,6 +190,8 @@ test("observer reports database failure as critical", async () => {
   assert.equal(report.findings[0].severity, "critical");
   assert.equal(report.findings[0].source, "database");
   assert.equal(report.findings[0].requiresHumanReview, true);
+
+  assert.equal(report.operations.agentPerformance, null);
 });
 
 test("observer reports missing AI binding as warning", async () => {
@@ -199,6 +210,8 @@ test("observer reports missing AI binding as warning", async () => {
   assert.equal(report.findings.length, 1);
   assert.equal(report.findings[0].severity, "warning");
   assert.equal(report.findings[0].source, "cloudflare_ai");
+
+  assert.ok(report.operations.agentPerformance);
 });
 
 test("observer handles missing database and AI bindings safely", async () => {
@@ -214,6 +227,8 @@ test("observer handles missing database and AI bindings safely", async () => {
   assert.equal(report.summary.critical, 1);
   assert.equal(report.summary.warnings, 1);
   assert.equal(report.summary.requiresHumanReview, true);
+
+  assert.equal(report.operations.agentPerformance, null);
 });
 
 test("observer does not call the AI model", async () => {
@@ -241,6 +256,7 @@ test("observer registry inspection is read-only", async () => {
 });
 
 console.log("System Observer checks tests passed.");
+console.log("Agent performance summary integration is read-only.");
 console.log("Retry activity is reported separately from failed tasks.");
 console.log("Database, task queue and agent registry inspection is read-only.");
 console.log("No task execution, registry mutation, AI invocation or paid service activation.");
