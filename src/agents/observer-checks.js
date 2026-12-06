@@ -1,6 +1,9 @@
 
 import { createObserverReport } from "./observer-report.js";
-import { getAgentTaskSummary } from "./agent-task-store.js";
+import {
+  getAgentTaskSummary,
+  getStaleAgentTaskDetails
+} from "./agent-task-store.js";
 import {
   AGENT_REGISTRY_VERSION,
   listAgents
@@ -98,7 +101,7 @@ function buildAgentOverview() {
   };
 }
 
-function buildTaskQueueOverview(taskSummary) {
+function buildTaskQueueOverview(taskSummary, staleTaskDetails = []) {
   const statuses = Array.isArray(taskSummary?.statuses)
     ? taskSummary.statuses
     : [];
@@ -107,6 +110,9 @@ function buildTaskQueueOverview(taskSummary) {
     totalTasks: Number(taskSummary?.totalTasks || 0),
     retriedTasks: Number(taskSummary?.retriedTasks || 0),
     staleTasks: Number(taskSummary?.staleTasks || 0),
+    staleTaskDetails: Array.isArray(staleTaskDetails)
+      ? staleTaskDetails
+      : [],
     thresholds: {
       queuedHours: Number(
         taskSummary?.thresholds?.queuedHours || 24
@@ -226,6 +232,7 @@ export async function runObserverChecks({ env } = {}) {
 
   let taskQueueStatus = "unknown";
   let taskSummary = null;
+  let staleTaskDetails = [];
 
   if (databaseHealthy) {
     try {
@@ -277,6 +284,22 @@ export async function runObserverChecks({ env } = {}) {
           detectedAt: generatedAt,
           requiresHumanReview: true
         });
+
+        try {
+          staleTaskDetails = await getStaleAgentTaskDetails({
+            db: env.DB
+          });
+        } catch {
+          findings.push({
+            severity: "warning",
+            source: "agent_task_details",
+            title: "Stale task details unavailable",
+            description:
+              "The observer detected stale tasks but could not retrieve their safe detail records. The task summary remains available. No task data was changed.",
+            detectedAt: generatedAt,
+            requiresHumanReview: true
+          });
+        }
       }
     } catch {
       taskQueueStatus = "degraded";
@@ -359,7 +382,10 @@ export async function runObserverChecks({ env } = {}) {
 
   report.operations = {
     agentRegistry: buildAgentOverview(),
-    taskQueue: buildTaskQueueOverview(taskSummary)
+    taskQueue: buildTaskQueueOverview(
+      taskSummary,
+      staleTaskDetails
+    )
   };
 
   return report;
