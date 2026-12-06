@@ -8,6 +8,9 @@ import {
   getAgentPerformanceSummary
 } from "./agent-performance-store.js";
 import {
+  evaluateAgentPerformance
+} from "./agent-performance-evaluator.js";
+import {
   AGENT_REGISTRY_VERSION,
   listAgents
 } from "./agent-registry.js";
@@ -238,6 +241,8 @@ export async function runObserverChecks({ env } = {}) {
   let staleTaskDetails = [];
   let performanceSummary = null;
   let performanceStatus = "unknown";
+  let agentEvaluation = null;
+  let evaluationStatus = "unknown";
 
   if (databaseHealthy) {
     try {
@@ -342,6 +347,40 @@ export async function runObserverChecks({ env } = {}) {
     }
   }
 
+  if (performanceSummary !== null) {
+    try {
+      agentEvaluation = evaluateAgentPerformance(
+        performanceSummary
+      );
+
+      evaluationStatus = "healthy";
+
+      if (agentEvaluation.summary.agentsNeedingReview > 0) {
+        findings.push({
+          severity: "warning",
+          source: "agent_performance_evaluation",
+          title: "Agents require performance review",
+          description:
+            `${agentEvaluation.summary.agentsNeedingReview} agent(s) were flagged by the performance evaluation policy. Rankings are informational only; no agent settings or permissions were changed.`,
+          detectedAt: generatedAt,
+          requiresHumanReview: true
+        });
+      }
+    } catch {
+      evaluationStatus = "degraded";
+
+      findings.push({
+        severity: "warning",
+        source: "agent_performance_evaluation",
+        title: "Agent performance evaluation unavailable",
+        description:
+          "Performance metrics were retrieved, but the ranking evaluator could not process them. No agent settings or permissions were changed.",
+        detectedAt: generatedAt,
+        requiresHumanReview: false
+      });
+    }
+  }
+
   checks.push({
     name: "Agent task queue",
     status: taskQueueStatus,
@@ -396,7 +435,8 @@ export async function runObserverChecks({ env } = {}) {
     !aiAvailable ||
     taskQueueStatus === "degraded" ||
     registryInspection.status === "degraded" ||
-    performanceStatus === "degraded"
+    performanceStatus === "degraded" ||
+    evaluationStatus === "degraded"
   ) {
     systemStatus = "degraded";
   }
@@ -414,7 +454,8 @@ export async function runObserverChecks({ env } = {}) {
       taskSummary,
       staleTaskDetails
     ),
-    agentPerformance: performanceSummary
+    agentPerformance: performanceSummary,
+    agentEvaluation
   };
 
   return report;
