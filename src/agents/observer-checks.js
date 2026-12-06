@@ -5,6 +5,9 @@ import {
   getStaleAgentTaskDetails
 } from "./agent-task-store.js";
 import {
+  getAgentPerformanceSummary
+} from "./agent-performance-store.js";
+import {
   AGENT_REGISTRY_VERSION,
   listAgents
 } from "./agent-registry.js";
@@ -233,6 +236,8 @@ export async function runObserverChecks({ env } = {}) {
   let taskQueueStatus = "unknown";
   let taskSummary = null;
   let staleTaskDetails = [];
+  let performanceSummary = null;
+  let performanceStatus = "unknown";
 
   if (databaseHealthy) {
     try {
@@ -315,6 +320,28 @@ export async function runObserverChecks({ env } = {}) {
     }
   }
 
+  if (databaseHealthy && taskSummary !== null) {
+    try {
+      performanceSummary = await getAgentPerformanceSummary({
+        db: env.DB
+      });
+
+      performanceStatus = "healthy";
+    } catch {
+      performanceStatus = "degraded";
+
+      findings.push({
+        severity: "warning",
+        source: "agent_performance",
+        title: "Agent performance metrics unavailable",
+        description:
+          "The observer could not retrieve the agent performance summary. Other observer data remains available. No task data was changed.",
+        detectedAt: generatedAt,
+        requiresHumanReview: false
+      });
+    }
+  }
+
   checks.push({
     name: "Agent task queue",
     status: taskQueueStatus,
@@ -368,7 +395,8 @@ export async function runObserverChecks({ env } = {}) {
   } else if (
     !aiAvailable ||
     taskQueueStatus === "degraded" ||
-    registryInspection.status === "degraded"
+    registryInspection.status === "degraded" ||
+    performanceStatus === "degraded"
   ) {
     systemStatus = "degraded";
   }
@@ -385,7 +413,8 @@ export async function runObserverChecks({ env } = {}) {
     taskQueue: buildTaskQueueOverview(
       taskSummary,
       staleTaskDetails
-    )
+    ),
+    agentPerformance: performanceSummary
   };
 
   return report;
