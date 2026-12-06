@@ -1,6 +1,7 @@
 
 const QUEUED_STALE_AFTER_HOURS = 24;
 const PROCESSING_STALE_AFTER_MINUTES = 30;
+const STALE_TASK_DETAILS_LIMIT = 50;
 
 const TASK_SUMMARY_SQL = `
   SELECT
@@ -35,6 +36,41 @@ const TASK_SUMMARY_SQL = `
   ORDER BY task_count DESC
 `;
 
+const STALE_TASK_DETAILS_SQL = `
+  SELECT
+    id,
+    agent_role AS agent_id,
+    task_type,
+    status,
+    created_at,
+    started_at,
+    CASE
+      WHEN status = 'queued' THEN created_at
+      WHEN status = 'processing' THEN started_at
+      ELSE NULL
+    END AS stale_since
+  FROM agent_tasks
+  WHERE
+    (
+      status = 'queued'
+      AND datetime(created_at) <= datetime(
+        'now',
+        '-${QUEUED_STALE_AFTER_HOURS} hours'
+      )
+    )
+    OR
+    (
+      status = 'processing'
+      AND started_at IS NOT NULL
+      AND datetime(started_at) <= datetime(
+        'now',
+        '-${PROCESSING_STALE_AFTER_MINUTES} minutes'
+      )
+    )
+  ORDER BY datetime(stale_since) ASC
+  LIMIT ${STALE_TASK_DETAILS_LIMIT}
+`;
+
 function normalizeCount(value) {
   const number = Number(value ?? 0);
 
@@ -49,6 +85,12 @@ function normalizeTimestamp(value) {
   return typeof value === "string" && value.length > 0
     ? value
     : null;
+}
+
+function normalizeSafeText(value, maxLength = 128) {
+  return typeof value === "string"
+    ? value.trim().slice(0, maxLength)
+    : "";
 }
 
 export async function getAgentTaskSummary({ db } = {}) {
@@ -119,4 +161,37 @@ export async function getAgentTaskSummary({ db } = {}) {
     latestStartedAt: latestTimestamp("latestStartedAt"),
     latestCompletedAt: latestTimestamp("latestCompletedAt")
   };
+}
+
+export async function getStaleAgentTaskDetails({ db } = {}) {
+  if (!db || typeof db.prepare !== "function") {
+    throw new Error("Agent task database is unavailable.");
+  }
+
+  let result;
+
+  try {
+    result = await db
+      .prepare(STALE_TASK_DETAILS_SQL)
+      .all();
+  } catch {
+    throw new Error("Stale agent task details query failed.");
+  }
+
+  if (!result || !Array.isArray(result.results)) {
+    throw new Error("Invalid stale agent task query result.");
+  }
+
+  return result.results.map(row => ({
+    taskId: normalizeCount(row.id),
+    agentId: normalizeSafeText(row.agent_id, 128),
+    taskType: normalizeSafeText(row.task_type, 128),
+    status: normalizeSafeText(row.status, 50),
+    createdAt: normalizeTimestamp(row.created_at),
+    startedAt: normalizeTimestamp(row.started_at),
+    staleSince: normalizeTimestamp(row.stale_since)
+  })).filter(task =>
+    task.taskId > 0 &&
+    (task.status === "queued" || task.status === "processing")
+  );
 }
