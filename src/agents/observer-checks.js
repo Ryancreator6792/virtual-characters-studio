@@ -106,10 +106,20 @@ function buildTaskQueueOverview(taskSummary) {
   return {
     totalTasks: Number(taskSummary?.totalTasks || 0),
     retriedTasks: Number(taskSummary?.retriedTasks || 0),
+    staleTasks: Number(taskSummary?.staleTasks || 0),
+    thresholds: {
+      queuedHours: Number(
+        taskSummary?.thresholds?.queuedHours || 24
+      ),
+      processingMinutes: Number(
+        taskSummary?.thresholds?.processingMinutes || 30
+      )
+    },
     byStatus: statuses.map(item => ({
       status: item.status,
       taskCount: item.taskCount,
       retriedTasks: item.retriedTasks,
+      staleTasks: Number(item.staleTasks || 0),
       latestCreatedAt: item.latestCreatedAt,
       latestStartedAt: item.latestStartedAt,
       latestCompletedAt: item.latestCompletedAt
@@ -137,6 +147,35 @@ function buildRetryDescription(taskSummary) {
     `${retriedTasks} agent task(s) required more than one execution attempt.` +
     statusDetails +
     " No automatic retry or task modification was performed."
+  );
+}
+
+function buildStaleTaskDescription(taskSummary) {
+  const staleTasks = Number(taskSummary?.staleTasks || 0);
+
+  const breakdown = (taskSummary?.statuses || [])
+    .filter(item => Number(item.staleTasks || 0) > 0)
+    .map(item =>
+      `${item.status}: ${Number(item.staleTasks)}`
+    );
+
+  const statusDetails = breakdown.length > 0
+    ? ` Status breakdown: ${breakdown.join(", ")}.`
+    : "";
+
+  const queuedHours = Number(
+    taskSummary?.thresholds?.queuedHours || 24
+  );
+
+  const processingMinutes = Number(
+    taskSummary?.thresholds?.processingMinutes || 30
+  );
+
+  return (
+    `${staleTasks} agent task(s) exceeded the configured waiting or processing threshold.` +
+    statusDetails +
+    ` Queued threshold: ${queuedHours} hours; processing threshold: ${processingMinutes} minutes.` +
+    " The observer did not modify, stop, or restart any task. Human inspection is recommended."
   );
 }
 
@@ -198,9 +237,12 @@ export async function runObserverChecks({ env } = {}) {
         .filter(item => item.status.toLowerCase() === "failed")
         .reduce((sum, item) => sum + item.taskCount, 0);
 
-      taskQueueStatus = failedTasks > 0
-        ? "degraded"
-        : "healthy";
+      const staleTasks = Number(taskSummary.staleTasks || 0);
+
+      taskQueueStatus =
+        failedTasks > 0 || staleTasks > 0
+          ? "degraded"
+          : "healthy";
 
       if (failedTasks > 0) {
         findings.push({
@@ -223,6 +265,17 @@ export async function runObserverChecks({ env } = {}) {
           description: buildRetryDescription(taskSummary),
           detectedAt: generatedAt,
           requiresHumanReview: false
+        });
+      }
+
+      if (staleTasks > 0) {
+        findings.push({
+          severity: "warning",
+          source: "agent_task_stale_tasks",
+          title: "Stale agent tasks detected",
+          description: buildStaleTaskDescription(taskSummary),
+          detectedAt: generatedAt,
+          requiresHumanReview: true
         });
       }
     } catch {
