@@ -1,0 +1,247 @@
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
+
+function renderDashboard() {
+  return `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System Observer | Virtual Characters Studio</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1020;color:#edf2ff;font-family:Arial,sans-serif;padding:22px}
+main{max-width:1000px;margin:auto}
+h1{font-size:25px;margin-bottom:8px}
+p{color:#aab6d3;line-height:1.8}
+.panel{background:#151e33;border:1px solid #293653;border-radius:14px;padding:18px;margin:16px 0}
+input,button{width:100%;padding:14px;border-radius:9px;font-size:15px}
+input{background:#0b1020;color:white;border:1px solid #344362;margin:10px 0}
+button{background:#4778ed;color:white;border:0;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.metric{background:#10182b;border:1px solid #293653;border-radius:12px;padding:16px}
+.metric strong{display:block;font-size:25px;margin-top:10px}
+.muted{color:#9eaccb;font-size:13px}
+.status{font-weight:bold}
+.good{color:#48d597}
+.warn{color:#f4bd59}
+.bad{color:#ff737d}
+.item{padding:12px 0;border-bottom:1px solid #293653}
+.item:last-child{border:0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;background:#080d19;padding:14px;border-radius:10px;max-height:420px;overflow:auto}
+#result{margin-top:16px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>مرکز پایش ایجنت‌ها</h1>
+<p>گزارش زنده و فقط‌خواندنی سیستم Virtual Characters Studio</p>
+
+<section class="panel">
+<label for="token">توکن مدیر (ADMIN_API_TOKEN)</label>
+<input id="token" type="password" autocomplete="off"
+placeholder="توکن امنیتی را وارد کن">
+<button id="refresh" type="button">دریافت گزارش سیستم</button>
+<p class="muted">توکن در مرورگر ذخیره نمی‌شود و فقط برای درخواست فعلی استفاده می‌شود.</p>
+<div id="message" aria-live="polite"></div>
+</section>
+
+<section id="overview" class="hidden">
+<div class="grid">
+<div class="metric">وضعیت سیستم<strong id="systemStatus">—</strong></div>
+<div class="metric">کل ایجنت‌ها<strong id="agentTotal">—</strong></div>
+<div class="metric">ایجنت‌های فعال<strong id="agentEnabled">—</strong></div>
+<div class="metric">کل وظایف<strong id="taskTotal">—</strong></div>
+<div class="metric">وظایف تکرارشده<strong id="taskRetries">—</strong></div>
+<div class="metric">هشدارها<strong id="warningTotal">—</strong></div>
+</div>
+
+<section class="panel">
+<h2>وضعیت ایجنت‌ها</h2>
+<div id="agents"></div>
+</section>
+
+<section class="panel">
+<h2>صف وظایف</h2>
+<div id="tasks"></div>
+</section>
+
+<section class="panel">
+<h2>بررسی‌های سلامت</h2>
+<div id="checks"></div>
+</section>
+
+<section class="panel">
+<h2>یافته‌ها و هشدارها</h2>
+<div id="findings"></div>
+</section>
+
+<section class="panel">
+<h2>گزارش خام</h2>
+<pre id="raw"></pre>
+</section>
+</section>
+</main>
+
+<script>
+const button = document.getElementById("refresh");
+const tokenInput = document.getElementById("token");
+const message = document.getElementById("message");
+
+function safe(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[char]);
+}
+
+function statusClass(status) {
+  if (status === "healthy") return "good";
+  if (status === "degraded" || status === "warning") return "warn";
+  if (status === "unhealthy" || status === "critical") return "bad";
+  return "muted";
+}
+
+function renderItems(target, items, formatter) {
+  const element = document.getElementById(target);
+  if (!Array.isArray(items) || items.length === 0) {
+    element.innerHTML = '<p class="muted">موردی برای نمایش وجود ندارد.</p>';
+    return;
+  }
+  element.innerHTML = items.map(item =>
+    '<div class="item">' + formatter(item) + '</div>'
+  ).join("");
+}
+
+async function loadReport() {
+  const token = tokenInput.value.trim();
+
+  if (!token) {
+    message.textContent = "ابتدا توکن مدیر را وارد کن.";
+    return;
+  }
+
+  button.disabled = true;
+  message.textContent = "در حال دریافت گزارش امن...";
+  document.getElementById("overview").classList.add("hidden");
+
+  try {
+    const response = await fetch("/api/system/observer", {
+      method: "GET",
+      headers: { "Authorization": "Bearer " + token },
+      cache: "no-store"
+    });
+
+    const body = await response.json();
+
+    if (!response.ok || body.success !== true) {
+      throw new Error(
+        response.status === 401
+          ? "توکن مدیر معتبر نیست."
+          : "دریافت گزارش ناموفق بود. HTTP " + response.status
+      );
+    }
+
+    const report = body.report || {};
+    const operations = report.operations || {};
+    const agents = operations.agentRegistry || {};
+    const tasks = operations.taskQueue || {};
+
+    document.getElementById("systemStatus").textContent =
+      report.systemStatus || "unknown";
+    document.getElementById("systemStatus").className =
+      "status " + statusClass(report.systemStatus);
+
+    document.getElementById("agentTotal").textContent =
+      agents.total ?? 0;
+    document.getElementById("agentEnabled").textContent =
+      agents.enabled ?? 0;
+    document.getElementById("taskTotal").textContent =
+      tasks.totalTasks ?? 0;
+    document.getElementById("taskRetries").textContent =
+      tasks.retriedTasks ?? 0;
+    document.getElementById("warningTotal").textContent =
+      report.summary?.warnings ?? 0;
+
+    renderItems("agents", agents.agents, agent =>
+      '<strong>' + safe(agent.name) + '</strong>' +
+      '<div class="muted">' + safe(agent.id) + '</div>' +
+      '<div>بخش: ' + safe(agent.department || "نامشخص") + '</div>' +
+      '<div>سطح اختیار: ' + safe(agent.autonomy) + '</div>' +
+      '<div>قابلیت‌ها: ' + safe(agent.capabilityCount) + '</div>' +
+      '<div class="' + (agent.enabled ? "good" : "warn") + '">' +
+      (agent.enabled ? "فعال" : "غیرفعال") + '</div>'
+    );
+
+    renderItems("tasks", tasks.byStatus, item =>
+      '<strong>' + safe(item.status) + '</strong>' +
+      '<div>تعداد: ' + safe(item.taskCount) + '</div>' +
+      '<div class="muted">تلاش مجدد: ' + safe(item.retriedTasks) + '</div>'
+    );
+
+    renderItems("checks", report.checks, item =>
+      '<strong>' + safe(item.name) + '</strong>' +
+      '<span class="status ' + statusClass(item.status) + '">' +
+      ' — ' + safe(item.status) + '</span>'
+    );
+
+    renderItems("findings", report.findings, item =>
+      '<strong>' + safe(item.title) + '</strong>' +
+      '<div class="status ' + statusClass(item.severity) + '">' +
+      safe(item.severity) + '</div>' +
+      '<p>' + safe(item.description) + '</p>'
+    );
+
+    document.getElementById("raw").textContent =
+      JSON.stringify(report, null, 2);
+
+    document.getElementById("overview").classList.remove("hidden");
+    message.textContent = "گزارش با موفقیت دریافت شد.";
+    message.className = "good";
+  } catch (error) {
+    message.textContent = error.message || "خطای ناشناخته";
+    message.className = "bad";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+button.addEventListener("click", loadReport);
+</script>
+</body>
+</html>`;
+}
+
+export async function handleObserverDashboardPageRoute(request) {
+  const url = new URL(request.url);
+
+  if (url.pathname !== "/system-observer") {
+    return null;
+  }
+
+  if (request.method !== "GET") {
+    return new Response("Method not allowed.", {
+      status: 405,
+      headers: { "Cache-Control": "no-store" }
+    });
+  }
+
+  return new Response(renderDashboard(), {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=UTF-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer"
+    }
+  });
+}
