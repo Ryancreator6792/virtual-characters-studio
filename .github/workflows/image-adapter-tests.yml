@@ -106,6 +106,9 @@ jobs:
       - name: Run Agent Task Stale Detection tests
         run: node --experimental-default-type=module tests/agent-task-stale-detection.test.mjs
 
+      - name: Run Agent Task Stale Details tests
+        run: node --experimental-default-type=module tests/agent-task-stale-details.test.mjs
+
       - name: Run Agent Task Retry Count tests
         run: node --experimental-default-type=module tests/agent-task-retry-count.test.mjs
 
