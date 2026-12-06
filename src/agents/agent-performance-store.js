@@ -104,6 +104,10 @@ function normalizeTimestamp(value) {
 }
 
 function normalizeDuration(value) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
   const number = Number(value);
 
   if (!Number.isFinite(number) || number < 0) {
