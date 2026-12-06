@@ -127,6 +127,9 @@ jobs:
       - name: Run Main Worker Screenplay Workflow integration tests
         run: node --experimental-default-type=module tests/entry-screenplay-workflow.test.mjs
 
+      - name: Run System Observer dashboard integration tests
+        run: node --experimental-default-type=module tests/entry-observer-dashboard.test.mjs
+
       - name: Run Agent Context Store security tests
         run: node --experimental-default-type=module tests/agent-context-store.test.mjs
 
