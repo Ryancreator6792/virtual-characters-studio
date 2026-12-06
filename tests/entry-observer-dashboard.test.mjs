@@ -29,6 +29,76 @@ test("main Worker serves the System Observer dashboard page", async () => {
   assert.match(html, /ADMIN_API_TOKEN/);
 });
 
+test("dashboard renders stale task metrics and detail fields", async () => {
+  const response = await worker.fetch(
+    makeRequest("/system-observer"),
+    {},
+    {}
+  );
+
+  const html = await response.text();
+
+  assert.equal(response.status, 200);
+
+  assert.match(html, /staleTaskTotal/);
+  assert.match(html, /جزئیات وظایف معطل‌مانده/);
+  assert.match(html, /id="staleTasks"/);
+
+  assert.match(html, /task\.taskId/);
+  assert.match(html, /task\.agentId/);
+  assert.match(html, /task\.taskType/);
+  assert.match(html, /task\.status/);
+  assert.match(html, /task\.createdAt/);
+  assert.match(html, /task\.startedAt/);
+  assert.match(html, /task\.staleSince/);
+
+  assert.match(html, /renderStaleTasks/);
+  assert.match(html, /safe\(task\.taskId\)/);
+  assert.match(html, /safe\(task\.agentId/);
+  assert.match(html, /safe\(task\.taskType/);
+});
+
+test("dashboard does not render private task input, output or error fields", async () => {
+  const response = await worker.fetch(
+    makeRequest("/system-observer"),
+    {},
+    {}
+  );
+
+  const html = await response.text();
+
+  assert.doesNotMatch(
+    html,
+    /task\.(input_data|output_data|error_message)/
+  );
+
+  assert.doesNotMatch(
+    html,
+    /task\.(inputData|outputData|errorMessage)/
+  );
+
+  assert.match(
+    html,
+    /textContent\s*=\s*JSON\.stringify\(report/
+  );
+});
+
+test("dashboard escapes dynamic stale task values before HTML rendering", async () => {
+  const response = await worker.fetch(
+    makeRequest("/system-observer"),
+    {},
+    {}
+  );
+
+  const html = await response.text();
+
+  assert.match(html, /function safe\(value\)/);
+  assert.match(html, /replace\(\/\[&<>/);
+  assert.match(html, /safe\(task\.agentId/);
+  assert.match(html, /safe\(task\.taskType/);
+  assert.match(html, /safe\(task\.status/);
+});
+
 test("System Observer dashboard is served with security headers", async () => {
   const response = await worker.fetch(
     makeRequest("/system-observer"),
@@ -95,5 +165,6 @@ test("dashboard page does not access database or invoke AI", async () => {
 });
 
 console.log("System Observer dashboard integration tests passed.");
-console.log("Dashboard route, security headers and method restrictions verified.");
-console.log("No database queries, AI calls or paid services were used.");
+console.log("Stale task metrics and safe detail rendering verified.");
+console.log("Private task fields are excluded from dashboard rendering.");
+console.log("Dashboard security and read-only behavior verified.");
