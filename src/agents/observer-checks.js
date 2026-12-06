@@ -70,6 +70,56 @@ function inspectAgentRegistry() {
   };
 }
 
+function buildAgentOverview() {
+  const agents = listAgents();
+
+  const autonomyCounts = {};
+
+  for (const agent of agents) {
+    const autonomy = agent.autonomy || "unknown";
+
+    autonomyCounts[autonomy] =
+      (autonomyCounts[autonomy] || 0) + 1;
+  }
+
+  return {
+    total: agents.length,
+    enabled: agents.filter(agent => agent.enabled).length,
+    disabled: agents.filter(agent => !agent.enabled).length,
+    autonomyCounts,
+    agents: agents.map(agent => ({
+      id: agent.id,
+      name: agent.name,
+      department: agent.department,
+      autonomy: agent.autonomy,
+      enabled: agent.enabled,
+      capabilityCount: agent.capabilities.length
+    }))
+  };
+}
+
+function buildTaskQueueOverview(taskSummary) {
+  const statuses = Array.isArray(taskSummary?.statuses)
+    ? taskSummary.statuses
+    : [];
+
+  return {
+    totalTasks: Number(taskSummary?.totalTasks || 0),
+    retriedTasks: Number(taskSummary?.retriedTasks || 0),
+    byStatus: statuses.map(item => ({
+      status: item.status,
+      taskCount: item.taskCount,
+      retriedTasks: item.retriedTasks,
+      latestCreatedAt: item.latestCreatedAt,
+      latestStartedAt: item.latestStartedAt,
+      latestCompletedAt: item.latestCompletedAt
+    })),
+    latestCreatedAt: taskSummary?.latestCreatedAt ?? null,
+    latestStartedAt: taskSummary?.latestStartedAt ?? null,
+    latestCompletedAt: taskSummary?.latestCompletedAt ?? null
+  };
+}
+
 export async function runObserverChecks({ env } = {}) {
   const generatedAt = new Date().toISOString();
   const checks = [];
@@ -116,10 +166,11 @@ export async function runObserverChecks({ env } = {}) {
   }
 
   let taskQueueStatus = "unknown";
+  let taskSummary = null;
 
   if (databaseHealthy) {
     try {
-      const taskSummary = await getAgentTaskSummary({
+      taskSummary = await getAgentTaskSummary({
         db: env.DB
       });
 
@@ -213,10 +264,17 @@ export async function runObserverChecks({ env } = {}) {
     systemStatus = "degraded";
   }
 
-  return createObserverReport({
+  const report = createObserverReport({
     systemStatus,
     generatedAt,
     checks,
     findings
   });
+
+  report.operations = {
+    agentRegistry: buildAgentOverview(),
+    taskQueue: buildTaskQueueOverview(taskSummary)
+  };
+
+  return report;
 }
