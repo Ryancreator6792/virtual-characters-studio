@@ -19,7 +19,7 @@ function renderDashboard() {
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b1020;color:#edf2ff;font-family:Arial,sans-serif;padding:22px}
-main{max-width:1000px;margin:auto}
+main{max-width:1100px;margin:auto}
 h1{font-size:25px;margin-bottom:8px}
 p{color:#aab6d3;line-height:1.8}
 .panel{background:#151e33;border:1px solid #293653;border-radius:14px;padding:18px;margin:16px 0}
@@ -27,7 +27,7 @@ input,button{width:100%;padding:14px;border-radius:9px;font-size:15px}
 input{background:#0b1020;color:white;border:1px solid #344362;margin:10px 0}
 button{background:#4778ed;color:white;border:0;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5;cursor:wait}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}
 .metric{background:#10182b;border:1px solid #293653;border-radius:12px;padding:16px}
 .metric strong{display:block;font-size:25px;margin-top:10px}
 .muted{color:#9eaccb;font-size:13px}
@@ -35,8 +35,13 @@ button:disabled{opacity:.5;cursor:wait}
 .good{color:#48d597}
 .warn{color:#f4bd59}
 .bad{color:#ff737d}
-.item{padding:12px 0;border-bottom:1px solid #293653}
+.item{padding:12px 0;border-bottom:1px solid #293653;overflow-wrap:anywhere}
 .item:last-child{border:0}
+.task-card{background:#10182b;border:1px solid #293653;border-radius:10px;padding:14px;margin:10px 0}
+.task-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:12px}
+.task-field{background:#151e33;padding:10px;border-radius:8px}
+.task-field span{display:block;color:#9eaccb;font-size:12px;margin-bottom:5px}
+.task-field strong{overflow-wrap:anywhere;font-size:14px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;background:#080d19;padding:14px;border-radius:10px;max-height:420px;overflow:auto}
 #result{margin-top:16px}
 .hidden{display:none}
@@ -63,6 +68,7 @@ placeholder="توکن امنیتی را وارد کن">
 <div class="metric">ایجنت‌های فعال<strong id="agentEnabled">—</strong></div>
 <div class="metric">کل وظایف<strong id="taskTotal">—</strong></div>
 <div class="metric">وظایف تکرارشده<strong id="taskRetries">—</strong></div>
+<div class="metric">وظایف معطل‌مانده<strong id="staleTaskTotal">—</strong></div>
 <div class="metric">هشدارها<strong id="warningTotal">—</strong></div>
 </div>
 
@@ -74,6 +80,15 @@ placeholder="توکن امنیتی را وارد کن">
 <section class="panel">
 <h2>صف وظایف</h2>
 <div id="tasks"></div>
+</section>
+
+<section class="panel">
+<h2>جزئیات وظایف معطل‌مانده</h2>
+<p class="muted">
+وظیفه در صف بیش از ۲۴ ساعت یا وظیفه در حال اجرا بیش از ۳۰ دقیقه،
+در این بخش نمایش داده می‌شود. این گزارش فقط‌خواندنی است.
+</p>
+<div id="staleTasks"></div>
 </section>
 
 <section class="panel">
@@ -106,20 +121,88 @@ function safe(value) {
 
 function statusClass(status) {
   if (status === "healthy") return "good";
-  if (status === "degraded" || status === "warning") return "warn";
-  if (status === "unhealthy" || status === "critical") return "bad";
+  if (status === "degraded" || status === "warning" || status === "queued") return "warn";
+  if (status === "unhealthy" || status === "critical" || status === "failed") return "bad";
   return "muted";
 }
 
 function renderItems(target, items, formatter) {
   const element = document.getElementById(target);
+
   if (!Array.isArray(items) || items.length === 0) {
     element.innerHTML = '<p class="muted">موردی برای نمایش وجود ندارد.</p>';
     return;
   }
+
   element.innerHTML = items.map(item =>
     '<div class="item">' + formatter(item) + '</div>'
   ).join("");
+}
+
+function formatTimestamp(value) {
+  if (!value) return "ثبت نشده";
+
+  const date = new Date(
+    String(value).replace(" ", "T") +
+    (String(value).endsWith("Z") ? "" : "Z")
+  );
+
+  if (Number.isNaN(date.getTime())) {
+    return safe(value);
+  }
+
+  return safe(date.toLocaleString("fa-IR", {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }));
+}
+
+function renderStaleTasks(items) {
+  const element = document.getElementById("staleTasks");
+
+  if (!Array.isArray(items) || items.length === 0) {
+    element.innerHTML =
+      '<p class="good">در حال حاضر جزئیات وظیفه معطل‌مانده‌ای برای نمایش وجود ندارد.</p>';
+    return;
+  }
+
+  element.innerHTML = items.map(task => {
+    const status = safe(task.status);
+    const statusColor = statusClass(task.status);
+
+    return '<div class="task-card">' +
+      '<strong>وظیفه شماره ' + safe(task.taskId) + '</strong>' +
+      '<span class="status ' + statusColor + '"> — ' + status + '</span>' +
+      '<div class="task-grid">' +
+
+      '<div class="task-field">' +
+      '<span>شناسه ایجنت</span>' +
+      '<strong>' + safe(task.agentId || "نامشخص") + '</strong>' +
+      '</div>' +
+
+      '<div class="task-field">' +
+      '<span>نوع وظیفه</span>' +
+      '<strong>' + safe(task.taskType || "نامشخص") + '</strong>' +
+      '</div>' +
+
+      '<div class="task-field">' +
+      '<span>زمان ایجاد</span>' +
+      '<strong>' + formatTimestamp(task.createdAt) + '</strong>' +
+      '</div>' +
+
+      '<div class="task-field">' +
+      '<span>زمان آغاز اجرا</span>' +
+      '<strong>' + formatTimestamp(task.startedAt) + '</strong>' +
+      '</div>' +
+
+      '<div class="task-field">' +
+      '<span>از چه زمانی معطل است</span>' +
+      '<strong>' + formatTimestamp(task.staleSince) + '</strong>' +
+      '</div>' +
+
+      '</div>' +
+      '</div>';
+  }).join("");
 }
 
 async function loadReport() {
@@ -158,17 +241,25 @@ async function loadReport() {
 
     document.getElementById("systemStatus").textContent =
       report.systemStatus || "unknown";
+
     document.getElementById("systemStatus").className =
       "status " + statusClass(report.systemStatus);
 
     document.getElementById("agentTotal").textContent =
       agents.total ?? 0;
+
     document.getElementById("agentEnabled").textContent =
       agents.enabled ?? 0;
+
     document.getElementById("taskTotal").textContent =
       tasks.totalTasks ?? 0;
+
     document.getElementById("taskRetries").textContent =
       tasks.retriedTasks ?? 0;
+
+    document.getElementById("staleTaskTotal").textContent =
+      tasks.staleTasks ?? 0;
+
     document.getElementById("warningTotal").textContent =
       report.summary?.warnings ?? 0;
 
@@ -185,8 +276,11 @@ async function loadReport() {
     renderItems("tasks", tasks.byStatus, item =>
       '<strong>' + safe(item.status) + '</strong>' +
       '<div>تعداد: ' + safe(item.taskCount) + '</div>' +
-      '<div class="muted">تلاش مجدد: ' + safe(item.retriedTasks) + '</div>'
+      '<div class="muted">تلاش مجدد: ' + safe(item.retriedTasks) + '</div>' +
+      '<div class="muted">وظایف معطل‌مانده: ' + safe(item.staleTasks) + '</div>'
     );
+
+    renderStaleTasks(tasks.staleTaskDetails);
 
     renderItems("checks", report.checks, item =>
       '<strong>' + safe(item.name) + '</strong>' +
