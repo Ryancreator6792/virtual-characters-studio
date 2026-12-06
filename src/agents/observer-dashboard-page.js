@@ -48,6 +48,13 @@ button:disabled{opacity:.5;cursor:wait}
 .performance-field{background:#151e33;padding:10px;border-radius:8px}
 .performance-field span{display:block;color:#9eaccb;font-size:12px;margin-bottom:6px}
 .performance-field strong{font-size:16px;overflow-wrap:anywhere}
+.ranking-card{background:#10182b;border:1px solid #344362;border-radius:12px;padding:16px;margin:12px 0}
+.ranking-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.ranking-title{font-size:17px;font-weight:bold;overflow-wrap:anywhere}
+.rank-number{font-size:20px;font-weight:bold;color:#8eb5ff}
+.score{font-size:25px;font-weight:bold}
+.review-reason{color:#f4bd59;font-size:13px;padding:5px 0}
+.ranking-status{display:inline-block;border:1px solid #344362;border-radius:20px;padding:5px 10px;font-size:12px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;background:#080d19;padding:14px;border-radius:10px;max-height:420px;overflow:auto}
 #result{margin-top:16px}
 .hidden{display:none}
@@ -119,6 +126,25 @@ placeholder="توکن امنیتی را وارد کن">
 </section>
 
 <section class="panel">
+<h2>رتبه‌بندی و ارزیابی ایجنت‌ها</h2>
+<p class="muted">
+رتبه‌بندی بر پایه نرخ موفقیت، تلاش مجدد و وظایف معطل‌مانده محاسبه می‌شود.
+حداقل ۵ وظیفه تکمیل‌شده یا ناموفق برای دریافت رتبه لازم است.
+این ارزیابی فقط‌خواندنی است و هیچ سطح دسترسی یا تنظیمی را تغییر نمی‌دهد.
+</p>
+
+<div class="grid">
+<div class="metric">ایجنت‌های ارزیابی‌شده<strong id="evaluatedAgentCount">—</strong></div>
+<div class="metric">ایجنت‌های برتر<strong id="topPerformerCount">—</strong></div>
+<div class="metric">ایجنت‌های عادی<strong id="solidAgentCount">—</strong></div>
+<div class="metric">نیازمند بازبینی<strong id="reviewAgentCount">—</strong></div>
+<div class="metric">داده ناکافی<strong id="insufficientAgentCount">—</strong></div>
+</div>
+
+<div id="agentRankings"></div>
+</section>
+
+<section class="panel">
 <h2>بررسی‌های سلامت</h2>
 <div id="checks"></div>
 </section>
@@ -147,10 +173,34 @@ function safe(value) {
 }
 
 function statusClass(status) {
-  if (status === "healthy") return "good";
-  if (status === "degraded" || status === "warning" || status === "queued") return "warn";
-  if (status === "unhealthy" || status === "critical" || status === "failed") return "bad";
+  if (status === "healthy" || status === "top_performer") return "good";
+  if (
+    status === "degraded" ||
+    status === "warning" ||
+    status === "queued" ||
+    status === "solid" ||
+    status === "insufficient_data"
+  ) return "warn";
+
+  if (
+    status === "unhealthy" ||
+    status === "critical" ||
+    status === "failed" ||
+    status === "needs_review"
+  ) return "bad";
+
   return "muted";
+}
+
+function statusLabel(status) {
+  const labels = {
+    top_performer: "ایجنت برتر",
+    solid: "عملکرد قابل قبول",
+    needs_review: "نیازمند بازبینی",
+    insufficient_data: "داده ناکافی"
+  };
+
+  return labels[status] || status || "نامشخص";
 }
 
 function renderItems(target, items, formatter) {
@@ -393,6 +443,114 @@ function renderPerformanceSummary(performance) {
   renderAgentPerformance(performance);
 }
 
+function renderAgentRankings(evaluation) {
+  const element = document.getElementById("agentRankings");
+
+  if (!evaluation || !Array.isArray(evaluation.rankings)) {
+    element.innerHTML =
+      '<p class="muted">اطلاعات رتبه‌بندی در دسترس نیست.</p>';
+    return;
+  }
+
+  const summary = evaluation.summary || {};
+
+  document.getElementById("evaluatedAgentCount").textContent =
+    formatNumber(summary.evaluatedAgents);
+
+  document.getElementById("topPerformerCount").textContent =
+    formatNumber(summary.topPerformers);
+
+  document.getElementById("solidAgentCount").textContent =
+    formatNumber(summary.solidAgents);
+
+  document.getElementById("reviewAgentCount").textContent =
+    formatNumber(summary.agentsNeedingReview);
+
+  document.getElementById("insufficientAgentCount").textContent =
+    formatNumber(summary.insufficientDataAgents);
+
+  if (evaluation.rankings.length === 0) {
+    element.innerHTML =
+      '<p class="muted">هنوز داده‌ای برای رتبه‌بندی ایجنت‌ها وجود ندارد.</p>';
+    return;
+  }
+
+  element.innerHTML = evaluation.rankings.map(agent => {
+    const rank = agent.rank === null
+      ? "بدون رتبه"
+      : "رتبه " + formatNumber(agent.rank);
+
+    const score = agent.score === null
+      ? "—"
+      : formatRate(agent.score);
+
+    const reasons = Array.isArray(agent.reviewReasons)
+      ? agent.reviewReasons
+      : [];
+
+    const reasonsHtml = reasons.length > 0
+      ? reasons.map(reason =>
+          '<div class="review-reason">• ' + safe(reason) + '</div>'
+        ).join("")
+      : '<div class="muted">دلیل بازبینی ثبت نشده است.</div>';
+
+    return '<div class="ranking-card">' +
+      '<div class="ranking-head">' +
+      '<div>' +
+      '<div class="rank-number">' + rank + '</div>' +
+      '<div class="ranking-title">' + safe(agent.agentId) + '</div>' +
+      '</div>' +
+      '<div>' +
+      '<div class="score">' + score + '</div>' +
+      '<span class="ranking-status ' +
+      statusClass(agent.status) + '">' +
+      safe(statusLabel(agent.status)) +
+      '</span>' +
+      '</div>' +
+      '</div>' +
+
+      '<div class="performance-grid">' +
+
+      '<div class="performance-field">' +
+      '<span>کل وظایف</span>' +
+      '<strong>' + formatNumber(agent.totalTasks) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>وظایف تکمیل‌شده یا ناموفق</span>' +
+      '<strong>' + formatNumber(agent.resolvedTasks) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>نرخ موفقیت</span>' +
+      '<strong>' + formatRate(agent.successRate) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>نرخ شکست</span>' +
+      '<strong>' + formatRate(agent.failureRate) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>نرخ تلاش مجدد</span>' +
+      '<strong>' + formatRate(agent.retryRate) + '</strong>' +
+      '</div>' +
+
+      '<div class="performance-field">' +
+      '<span>نرخ وظایف معطل‌مانده</span>' +
+      '<strong>' + formatRate(agent.staleRate) + '</strong>' +
+      '</div>' +
+
+      '</div>' +
+
+      '<div style="margin-top:12px">' +
+      '<strong>دلیل و وضعیت ارزیابی</strong>' +
+      reasonsHtml +
+      '</div>' +
+      '</div>';
+  }).join("");
+}
+
 async function loadReport() {
   const token = tokenInput.value.trim();
 
@@ -427,6 +585,7 @@ async function loadReport() {
     const agents = operations.agentRegistry || {};
     const tasks = operations.taskQueue || {};
     const performance = operations.agentPerformance || null;
+    const evaluation = operations.agentEvaluation || null;
 
     document.getElementById("systemStatus").textContent =
       report.systemStatus || "unknown";
@@ -471,6 +630,7 @@ async function loadReport() {
 
     renderStaleTasks(tasks.staleTaskDetails);
     renderPerformanceSummary(performance);
+    renderAgentRankings(evaluation);
 
     renderItems("checks", report.checks, item =>
       '<strong>' + safe(item.name) + '</strong>' +
