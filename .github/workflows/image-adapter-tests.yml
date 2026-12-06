@@ -112,6 +112,9 @@ jobs:
       - name: Run Agent Task Retry Count tests
         run: node --experimental-default-type=module tests/agent-task-retry-count.test.mjs
 
+      - name: Run Agent Performance Store tests
+        run: node --experimental-default-type=module tests/agent-performance-store.test.mjs
+
       - name: Run Agent Task Engine tests
         run: node --experimental-default-type=module tests/agent-task-engine.test.mjs
 
