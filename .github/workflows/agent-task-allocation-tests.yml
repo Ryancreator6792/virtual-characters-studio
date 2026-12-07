@@ -1,0 +1,45 @@
+
+name: Agent Task Allocation Route Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/agents/agent-task-allocation-route.js"
+      - "src/agents/agent-task-allocation-policy.js"
+      - "src/agents/agent-task-queue-store.js"
+      - "tests/agent-task-allocation-route.test.mjs"
+      - ".github/workflows/agent-task-allocation-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/agents/agent-task-allocation-route.js"
+      - "src/agents/agent-task-allocation-policy.js"
+      - "src/agents/agent-task-queue-store.js"
+      - "tests/agent-task-allocation-route.test.mjs"
+      - ".github/workflows/agent-task-allocation-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  allocation-route-tests:
+    name: Run Agent Task Allocation Route Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Agent Task Allocation Route tests
+        run: node --experimental-default-type=module tests/agent-task-allocation-route.test.mjs
