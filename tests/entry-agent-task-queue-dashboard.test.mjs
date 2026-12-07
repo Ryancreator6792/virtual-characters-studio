@@ -27,12 +27,7 @@ test("main Worker serves the Agent Task Queue dashboard", async () => {
   const { response, html } = await getDashboard();
 
   assert.equal(response.status, 200);
-
-  assert.match(
-    response.headers.get("Content-Type"),
-    /text\/html/
-  );
-
+  assert.match(response.headers.get("Content-Type"), /text\/html/);
   assert.match(html, /مدیریت صف وظایف ایجنت‌ها/);
   assert.match(html, /\/api\/agent-tasks\/queue\?limit=20/);
   assert.match(html, /ADMIN_API_TOKEN/);
@@ -110,8 +105,11 @@ test("dashboard safely escapes dynamic task values", async () => {
 
   assert.match(html, /function safe\(value\)/);
   assert.match(html, /replace\(\/\[&<>/);
-  assert.match(html, /safe\(task\.taskId\)/);
-  assert.match(html, /safe\(task\.priority\)/);
+
+  // Numeric values are normalized before HTML escaping.
+  assert.match(html, /safe\(number\(task\.taskId\)\)/);
+  assert.match(html, /safe\(number\(task\.priority\)\)/);
+
   assert.match(html, /safe\(task\.agentId\)/);
   assert.match(html, /safe\(task\.taskType\)/);
   assert.match(html, /safe\(task\.status\)/);
