@@ -8,6 +8,7 @@ import { handleImageOutputRoute } from "./ai/image-output-route.js";
 import { handleObserverRoute } from "./agents/observer-route.js";
 import { handleObserverDashboardPageRoute } from "./agents/observer-dashboard-page.js";
 import { handleAgentTaskRoute } from "./agents/agent-task-route.js";
+import { handleAgentTaskQueueRoute } from "./agents/agent-task-queue-route.js";
 import { handleAgentTaskRunRoute } from "./agents/agent-task-run-route.js";
 import { handleVisualExecutionPlanReviewRoute } from "./agents/visual-execution-plan-review-route.js";
 import { handleAgentTaskTestPageRoute } from "./agents/agent-task-test-page.js";
@@ -126,6 +127,14 @@ export default {
 
     if (visualReviewResponse) {
       return visualReviewResponse;
+    }
+
+    // Secure, read-only prioritized Agent Task Queue API
+    const agentTaskQueueResponse =
+      await handleAgentTaskQueueRoute(request, env);
+
+    if (agentTaskQueueResponse) {
+      return agentTaskQueueResponse;
     }
 
     // Secure Agent Task API
