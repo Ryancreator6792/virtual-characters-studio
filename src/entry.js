@@ -10,6 +10,7 @@ import { handleObserverDashboardPageRoute } from "./agents/observer-dashboard-pa
 import { handleAgentTaskQueueDashboardPageRoute } from "./agents/agent-task-queue-dashboard-page.js";
 import { handleAgentTaskRoute } from "./agents/agent-task-route.js";
 import { handleAgentTaskQueueRoute } from "./agents/agent-task-queue-route.js";
+import { handleAgentTaskAllocationRoute } from "./agents/agent-task-allocation-route.js";
 import { handleAgentTaskRunRoute } from "./agents/agent-task-run-route.js";
 import { handleVisualExecutionPlanReviewRoute } from "./agents/visual-execution-plan-review-route.js";
 import { handleAgentTaskTestPageRoute } from "./agents/agent-task-test-page.js";
@@ -136,6 +137,14 @@ export default {
 
     if (visualReviewResponse) {
       return visualReviewResponse;
+    }
+
+    // Secure, read-only Agent Task Allocation Plan API
+    const agentTaskAllocationResponse =
+      await handleAgentTaskAllocationRoute(request, env);
+
+    if (agentTaskAllocationResponse) {
+      return agentTaskAllocationResponse;
     }
 
     // Secure, read-only prioritized Agent Task Queue API
