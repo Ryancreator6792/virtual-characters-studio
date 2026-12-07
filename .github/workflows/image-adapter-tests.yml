@@ -154,6 +154,9 @@ jobs:
       - name: Run System Observer dashboard integration tests
         run: node --experimental-default-type=module tests/entry-observer-dashboard.test.mjs
 
+      - name: Run Agent Task Queue dashboard integration tests
+        run: node --experimental-default-type=module tests/entry-agent-task-queue-dashboard.test.mjs
+
       - name: Run Agent Context Store security tests
         run: node --experimental-default-type=module tests/agent-context-store.test.mjs
 
