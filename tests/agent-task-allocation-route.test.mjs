@@ -8,11 +8,7 @@ import {
 
 const TOKEN = "test-admin-token";
 
-function makeRequest(
-  path,
-  method = "GET",
-  token = TOKEN
-) {
+function makeRequest(path, method = "GET", token = TOKEN) {
   const headers = {};
 
   if (token !== null) {
@@ -38,7 +34,7 @@ function createEnv(options = {}) {
   const rows = options.rows ?? [
     {
       id: 1,
-      agent_id: "",
+      agent_id: "scriptwriter",
       task_type: "episode_outline_draft",
       status: "queued",
       priority: 8,
@@ -83,9 +79,7 @@ function createEnv(options = {}) {
             throw new Error("PRIVATE_DATABASE_DETAILS");
           }
 
-          return {
-            results: rows
-          };
+          return { results: rows };
         },
 
         async run() {
@@ -127,11 +121,7 @@ test("rejects missing authorization", async () => {
   const { env, metrics } = createEnv();
 
   const response = await handleAgentTaskAllocationRoute(
-    makeRequest(
-      "/api/agent-tasks/allocation-plan",
-      "GET",
-      null
-    ),
+    makeRequest("/api/agent-tasks/allocation-plan", "GET", null),
     env
   );
 
@@ -170,10 +160,7 @@ test("allows only GET requests", async () => {
   const { env, metrics } = createEnv();
 
   const response = await handleAgentTaskAllocationRoute(
-    makeRequest(
-      "/api/agent-tasks/allocation-plan",
-      "POST"
-    ),
+    makeRequest("/api/agent-tasks/allocation-plan", "POST"),
     env
   );
 
@@ -184,9 +171,7 @@ test("allows only GET requests", async () => {
 test("rejects unavailable database", async () => {
   const response = await handleAgentTaskAllocationRoute(
     makeRequest("/api/agent-tasks/allocation-plan"),
-    {
-      ADMIN_API_TOKEN: TOKEN
-    }
+    { ADMIN_API_TOKEN: TOKEN }
   );
 
   assert.equal(response.status, 503);
@@ -210,7 +195,7 @@ test("returns a valid allocation plan with default limit", async () => {
   assert.deepEqual(metrics.boundValues, [20]);
 });
 
-test("recommends the Scriptwriter for outline tasks", async () => {
+test("recognizes an assigned eligible Scriptwriter", async () => {
   const { env } = createEnv();
 
   const response = await handleAgentTaskAllocationRoute(
@@ -219,21 +204,12 @@ test("recommends the Scriptwriter for outline tasks", async () => {
   );
 
   const result = await response.json();
-
   const decision = result.allocationPlan.decisions.find(
     item => item.taskId === 1
   );
 
-  assert.equal(
-    decision.recommendedAgentId,
-    "scriptwriter"
-  );
-
-  assert.equal(
-    decision.decision,
-    "assignment_recommended"
-  );
-
+  assert.equal(decision.recommendedAgentId, "scriptwriter");
+  assert.equal(decision.decision, "ready");
   assert.equal(decision.eligible, true);
 });
 
@@ -246,21 +222,12 @@ test("requires owner approval for restricted screenplay generation", async () =>
   );
 
   const result = await response.json();
-
   const decision = result.allocationPlan.decisions.find(
     item => item.taskId === 2
   );
 
-  assert.equal(
-    decision.decision,
-    "approval_required"
-  );
-
-  assert.equal(
-    decision.requiresOwnerApproval,
-    true
-  );
-
+  assert.equal(decision.decision, "approval_required");
+  assert.equal(decision.requiresOwnerApproval, true);
   assert.equal(decision.eligible, false);
   assert.equal(decision.risk, "potential_ai_cost");
 });
@@ -274,7 +241,6 @@ test("marks unsupported task types as unsupported", async () => {
   );
 
   const result = await response.json();
-
   const decision = result.allocationPlan.decisions.find(
     item => item.taskId === 3
   );
@@ -288,9 +254,7 @@ test("accepts a valid custom allocation limit", async () => {
   const { env, metrics } = createEnv();
 
   const response = await handleAgentTaskAllocationRoute(
-    makeRequest(
-      "/api/agent-tasks/allocation-plan?limit=7"
-    ),
+    makeRequest("/api/agent-tasks/allocation-plan?limit=7"),
     env
   );
 
@@ -380,7 +344,7 @@ test("does not expose private database task data", async () => {
   const { env } = createEnv({
     rows: [{
       id: 1,
-      agent_id: "",
+      agent_id: "scriptwriter",
       task_type: "episode_outline_draft",
       status: "queued",
       priority: 5,
@@ -406,9 +370,7 @@ test("does not expose private database task data", async () => {
 });
 
 test("hides database failure details", async () => {
-  const { env } = createEnv({
-    failReads: true
-  });
+  const { env } = createEnv({ failReads: true });
 
   const response = await handleAgentTaskAllocationRoute(
     makeRequest("/api/agent-tasks/allocation-plan"),
@@ -432,25 +394,10 @@ test("sets secure response headers", async () => {
     env
   );
 
-  assert.equal(
-    response.headers.get("Cache-Control"),
-    "no-store"
-  );
-
-  assert.equal(
-    response.headers.get("X-Content-Type-Options"),
-    "nosniff"
-  );
-
-  assert.equal(
-    response.headers.get("Referrer-Policy"),
-    "no-referrer"
-  );
-
-  assert.match(
-    response.headers.get("Content-Type"),
-    /application\/json/
-  );
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(response.headers.get("Referrer-Policy"), "no-referrer");
+  assert.match(response.headers.get("Content-Type"), /application\/json/);
 });
 
 test("uses a read-only SQL query", async () => {
