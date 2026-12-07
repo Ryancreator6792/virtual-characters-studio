@@ -7,6 +7,7 @@ import { handleImageJobReadinessRoute } from "./ai/image-job-readiness-route.js"
 import { handleImageOutputRoute } from "./ai/image-output-route.js";
 import { handleObserverRoute } from "./agents/observer-route.js";
 import { handleObserverDashboardPageRoute } from "./agents/observer-dashboard-page.js";
+import { handleAgentTaskQueueDashboardPageRoute } from "./agents/agent-task-queue-dashboard-page.js";
 import { handleAgentTaskRoute } from "./agents/agent-task-route.js";
 import { handleAgentTaskQueueRoute } from "./agents/agent-task-queue-route.js";
 import { handleAgentTaskRunRoute } from "./agents/agent-task-run-route.js";
@@ -106,6 +107,14 @@ export default {
 
     if (observerDashboardResponse) {
       return observerDashboardResponse;
+    }
+
+    // Read-only Agent Task Queue Dashboard
+    const agentTaskQueueDashboardResponse =
+      await handleAgentTaskQueueDashboardPageRoute(request);
+
+    if (agentTaskQueueDashboardResponse) {
+      return agentTaskQueueDashboardResponse;
     }
 
     // Secure, read-only System Observer endpoint
