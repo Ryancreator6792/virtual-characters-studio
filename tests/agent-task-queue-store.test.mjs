@@ -50,18 +50,6 @@ function createMockDb({
 function sampleTasks() {
   return [
     {
-      id: 3,
-      agent_id: "scriptwriter",
-      task_type: "write_scene",
-      status: "queued",
-      priority: 8,
-      attempts: 1,
-      created_at: "2026-12-01 10:00:00",
-      input_data: "PRIVATE INPUT",
-      output_data: "PRIVATE OUTPUT",
-      error_message: "PRIVATE ERROR"
-    },
-    {
       id: 2,
       agent_id: "visual_director",
       task_type: "prepare_visuals",
@@ -78,6 +66,18 @@ function sampleTasks() {
       priority: 8,
       attempts: 1,
       created_at: "2026-12-01 09:00:00"
+    },
+    {
+      id: 3,
+      agent_id: "scriptwriter",
+      task_type: "write_scene",
+      status: "queued",
+      priority: 8,
+      attempts: 1,
+      created_at: "2026-12-01 10:00:00",
+      input_data: "PRIVATE INPUT",
+      output_data: "PRIVATE OUTPUT",
+      error_message: "PRIVATE ERROR"
     }
   ];
 }
