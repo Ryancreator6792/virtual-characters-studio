@@ -1,3 +1,4 @@
+
 name: Image, Budget, Storage and Agent Tests
 
 on:
@@ -140,6 +141,9 @@ jobs:
 
       - name: Run Main Worker Agent Task Run Route integration tests
         run: node --experimental-default-type=module tests/entry-agent-task-run-route.test.mjs
+
+      - name: Run Main Worker Agent Task Queue integration tests
+        run: node --experimental-default-type=module tests/entry-agent-task-queue-route.test.mjs
 
       - name: Run Main Worker Scriptwriter Workflow integration tests
         run: node --experimental-default-type=module tests/entry-scriptwriter-workflow.test.mjs
