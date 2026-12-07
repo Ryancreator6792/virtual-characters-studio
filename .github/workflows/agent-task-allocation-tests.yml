@@ -1,25 +1,29 @@
 
-name: Agent Task Allocation Route Tests
+name: Agent Task Allocation Tests
 
 on:
   push:
     branches:
       - main
     paths:
+      - "src/entry.js"
       - "src/agents/agent-task-allocation-route.js"
       - "src/agents/agent-task-allocation-policy.js"
       - "src/agents/agent-task-queue-store.js"
       - "tests/agent-task-allocation-route.test.mjs"
+      - "tests/entry-agent-task-allocation-route.test.mjs"
       - ".github/workflows/agent-task-allocation-tests.yml"
 
   pull_request:
     branches:
       - main
     paths:
+      - "src/entry.js"
       - "src/agents/agent-task-allocation-route.js"
       - "src/agents/agent-task-allocation-policy.js"
       - "src/agents/agent-task-queue-store.js"
       - "tests/agent-task-allocation-route.test.mjs"
+      - "tests/entry-agent-task-allocation-route.test.mjs"
       - ".github/workflows/agent-task-allocation-tests.yml"
 
   workflow_dispatch:
@@ -28,8 +32,8 @@ permissions:
   contents: read
 
 jobs:
-  allocation-route-tests:
-    name: Run Agent Task Allocation Route Tests
+  allocation-tests:
+    name: Run Allocation API Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -41,5 +45,8 @@ jobs:
         with:
           node-version: 22
 
-      - name: Run Agent Task Allocation Route tests
+      - name: Test Allocation Route
         run: node --experimental-default-type=module tests/agent-task-allocation-route.test.mjs
+
+      - name: Test Worker Integration
+        run: node --experimental-default-type=module tests/entry-agent-task-allocation-route.test.mjs
