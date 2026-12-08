@@ -72,6 +72,21 @@ placeholder="توکن امنیتی را وارد کن">
 </div>
 
 <section class="panel">
+<h2>گزارش آمادگی تخصیص</h2>
+<p class="muted">
+این گزارش دوباره فعال بودن ایجنت، مجوزهای لازم و نیاز به تأیید مدیر
+را بررسی می‌کند. آماده بودن به معنی تخصیص خودکار نیست.
+</p>
+<div class="grid">
+<div class="metric">کل وظایف ارزیابی‌شده<strong id="readinessTotal">—</strong></div>
+<div class="metric">آماده بازبینی دستی<strong id="readinessReady">—</strong></div>
+<div class="metric">نیازمند تأیید مالک<strong id="readinessApproval">—</strong></div>
+<div class="metric">مسدود<strong id="readinessBlocked">—</strong></div>
+</div>
+<div id="readinessDecisions"></div>
+</section>
+
+<section class="panel">
 <h2>وضعیت ایمنی و محدودیت‌ها</h2>
 <div id="safety" class="notice"></div>
 </section>
@@ -158,6 +173,54 @@ function decisionClass(value) {
   return "bad";
 }
 
+function readinessLabel(value) {
+  const labels = {
+    eligible_for_manual_assignment_review:
+      "آماده برای بازبینی واگذاری دستی",
+    owner_approval_required:
+      "نیازمند تأیید مالک",
+    blocked:
+      "مسدود"
+  };
+
+  return labels[value] || "وضعیت نامشخص";
+}
+
+function readinessClass(value) {
+  if (value === "eligible_for_manual_assignment_review") {
+    return "good";
+  }
+
+  if (value === "owner_approval_required") {
+    return "warn";
+  }
+
+  return "bad";
+}
+
+function readinessReasonLabel(value) {
+  const labels = {
+    agent_and_permission_revalidated:
+      "فعال بودن ایجنت و مجوز آن دوباره بررسی شده است.",
+    owner_approval_required:
+      "پیش از هر واگذاری، تأیید مالک لازم است.",
+    unsupported_task_type:
+      "برای این نوع وظیفه قانون تخصیص تعریف نشده است.",
+    allocation_policy_mismatch:
+      "اطلاعات وظیفه با قانون تخصیص همخوانی ندارد.",
+    agent_unavailable:
+      "ایجنت موردنظر فعال یا در دسترس نیست.",
+    permission_not_granted:
+      "مجوز لازم برای ایجنت ثبت نشده است.",
+    assigned_agent_mismatch:
+      "مسئول فعلی با ایجنت پیشنهادی تفاوت دارد.",
+    allocation_not_eligible:
+      "وظیفه شرایط لازم برای بازبینی واگذاری را ندارد."
+  };
+
+  return labels[value] || value || "دلیل مشخص نشده است.";
+}
+
 function reasonLabel(value) {
   const labels = {
     agent_and_permission_verified: "ایجنت و مجوز لازم تأیید شده‌اند.",
@@ -171,6 +234,69 @@ function reasonLabel(value) {
   };
 
   return labels[value] || value || "دلیل مشخص نشده است.";
+}
+
+function renderReadiness(readiness) {
+  const summary = readiness?.summary || {};
+  const decisions = Array.isArray(readiness?.decisions)
+    ? readiness.decisions
+    : [];
+
+  document.getElementById("readinessTotal").textContent =
+    number(summary.totalTasks);
+
+  document.getElementById("readinessReady").textContent =
+    number(summary.readyTasks);
+
+  document.getElementById("readinessApproval").textContent =
+    number(summary.approvalRequiredTasks);
+
+  document.getElementById("readinessBlocked").textContent =
+    number(summary.blockedTasks);
+
+  const element = document.getElementById("readinessDecisions");
+
+  if (decisions.length === 0) {
+    element.innerHTML =
+      '<div class="empty">وظیفه‌ای برای ارزیابی آمادگی وجود ندارد.</div>';
+    return;
+  }
+
+  element.innerHTML = decisions.map(item => {
+    const approvalNotice = item.requiresOwnerApproval
+      ? '<span class="pill warn">تأیید مالک الزامی است</span>'
+      : "";
+
+    const manualNotice = item.readyForAssignment === true
+      ? '<span class="pill good">فقط آماده بازبینی دستی</span>'
+      : "";
+
+    return '<article class="task">' +
+      '<div class="task-head">' +
+        '<div class="task-title">وظیفه شماره ' +
+          safe(number(item.taskId)) + '</div>' +
+        '<span class="pill ' + readinessClass(item.readiness) + '">' +
+          safe(readinessLabel(item.readiness)) +
+        '</span>' +
+      '</div>' +
+      '<div style="margin-top:10px">' +
+        approvalNotice + " " + manualNotice +
+      '</div>' +
+      '<div class="task-grid">' +
+        '<div class="field"><span>نوع وظیفه</span><strong>' +
+          safe(item.taskType) + '</strong></div>' +
+        '<div class="field"><span>ایجنت پیشنهادی</span><strong>' +
+          safe(item.recommendedAgentId || "بدون ایجنت") + '</strong></div>' +
+        '<div class="field"><span>مجوز موردنیاز</span><strong>' +
+          safe(item.requiredPermission || "—") + '</strong></div>' +
+        '<div class="field"><span>آمادگی واگذاری</span><strong>' +
+          (item.readyForAssignment === true ? "بله؛ بازبینی دستی" : "خیر") +
+        '</strong></div>' +
+        '<div class="field"><span>دلیل ارزیابی</span><strong>' +
+          safe(readinessReasonLabel(item.reason)) + '</strong></div>' +
+      '</div>' +
+    '</article>';
+  }).join("");
 }
 
 function renderDecisions(decisions) {
@@ -251,7 +377,7 @@ function renderRules(rules) {
   ).join("");
 }
 
-function renderSafety(safety, policy) {
+function renderSafety(safety, policy, readinessSafety) {
   const element = document.getElementById("safety");
 
   const checks = [
@@ -262,7 +388,12 @@ function renderSafety(safety, policy) {
     ["هوش مصنوعی پولی غیرفعال", safety.paidAiEnabled === false],
     ["فراخوانی هوش مصنوعی خارجی غیرفعال", safety.externalAiCallsEnabled === false],
     ["تأیید مدیر برای وظایف محدودشده", safety.ownerApprovalRequiredForRestrictedTasks === true],
-    ["سیاست بدون اجرای خودکار", policy?.automaticExecution === false]
+    ["سیاست بدون اجرای خودکار", policy?.automaticExecution === false],
+    ["ارزیابی آمادگی فقط‌خواندنی", readinessSafety?.readOnly === true],
+    ["تخصیص خودکار در ارزیابی غیرفعال", readinessSafety?.automaticAssignment === false],
+    ["اجرای خودکار در ارزیابی غیرفعال", readinessSafety?.automaticExecution === false],
+    ["هوش مصنوعی پولی در ارزیابی غیرفعال", readinessSafety?.paidAiEnabled === false],
+    ["فراخوانی هوش مصنوعی خارجی در ارزیابی غیرفعال", readinessSafety?.externalAiCallsEnabled === false]
   ];
 
   element.innerHTML = checks.map(item =>
@@ -317,6 +448,12 @@ async function loadPlan() {
     const rules = Array.isArray(body.supportedRules)
       ? body.supportedRules
       : [];
+    const readiness = body.allocationReadiness;
+
+    if (!readiness || !readiness.summary ||
+        !Array.isArray(readiness.decisions)) {
+      throw new Error("گزارش آمادگی تخصیص در پاسخ سرور وجود ندارد.");
+    }
 
     document.getElementById("total").textContent =
       number(summary.totalTasks);
@@ -336,14 +473,19 @@ async function loadPlan() {
     document.getElementById("generated").textContent =
       timestamp(body.generatedAt || plan.generatedAt);
 
-    renderSafety(body.safety || {}, plan.policy || {});
+    renderReadiness(readiness);
+    renderSafety(
+      body.safety || {},
+      plan.policy || {},
+      readiness.safety || {}
+    );
     renderDecisions(decisions);
     renderRules(rules);
 
     document.getElementById("dashboard").classList.remove("hidden");
 
     message.textContent =
-      "برنامه تخصیص با موفقیت دریافت شد. هیچ وظیفه‌ای تخصیص یا اجرا نشد.";
+      "برنامه و گزارش آمادگی با موفقیت دریافت شدند. هیچ وظیفه‌ای تخصیص یا اجرا نشد.";
 
     message.className = "good";
 
