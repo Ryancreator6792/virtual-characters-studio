@@ -124,7 +124,7 @@ test("marks eligible task as ready for manual assignment review", async () => {
   assert.equal(result.readyForAssignment, true);
   assert.equal(
     result.reason,
-    "agent_and_permission_revalidated"
+    "agent_capability_tool_and_permission_revalidated"
   );
 });
 
