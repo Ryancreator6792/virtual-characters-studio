@@ -16,6 +16,7 @@ on:
       - "tests/entry-agent-task-allocation-route.test.mjs"
       - "tests/entry-agent-task-allocation-dashboard.test.mjs"
       - "tests/agent-task-allocation-readiness.test.mjs"
+      - "tests/agent-task-allocation-readiness-route.test.mjs"
       - ".github/workflows/agent-task-allocation-tests.yml"
 
   pull_request:
@@ -32,6 +33,7 @@ on:
       - "tests/entry-agent-task-allocation-route.test.mjs"
       - "tests/entry-agent-task-allocation-dashboard.test.mjs"
       - "tests/agent-task-allocation-readiness.test.mjs"
+      - "tests/agent-task-allocation-readiness-route.test.mjs"
       - ".github/workflows/agent-task-allocation-tests.yml"
 
   workflow_dispatch:
@@ -64,3 +66,6 @@ jobs:
 
       - name: Test Allocation Readiness
         run: node --experimental-default-type=module tests/agent-task-allocation-readiness.test.mjs
+
+      - name: Test Allocation Readiness Route
+        run: node --experimental-default-type=module tests/agent-task-allocation-readiness-route.test.mjs
