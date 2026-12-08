@@ -33,7 +33,7 @@ test("Worker serves the Agent Task Allocation dashboard", async () => {
   assert.match(html, /ADMIN_API_TOKEN/);
 });
 
-test("dashboard renders all allocation metrics", async () => {
+test("dashboard renders all allocation and readiness metrics", async () => {
   const { html } = await getDashboard();
 
   const expectedElements = [
@@ -48,7 +48,12 @@ test("dashboard renders all allocation metrics", async () => {
     'id="rules"',
     'id="dashboard"',
     'id="refresh"',
-    'id="token"'
+    'id="token"',
+    'id="readinessTotal"',
+    'id="readinessReady"',
+    'id="readinessApproval"',
+    'id="readinessBlocked"',
+    'id="readinessDecisions"'
   ];
 
   for (const element of expectedElements) {
@@ -64,13 +69,43 @@ test("dashboard renders allocation decisions and safety checks", async () => {
 
   assert.match(html, /function renderDecisions\(decisions\)/);
   assert.match(html, /function renderRules\(rules\)/);
-  assert.match(html, /function renderSafety\(safety, policy\)/);
+  assert.match(
+    html,
+    /function renderSafety\(safety, policy, readinessSafety\)/
+  );
 
   assert.match(html, /automaticAssignment/);
   assert.match(html, /automaticExecution/);
   assert.match(html, /paidAiEnabled/);
   assert.match(html, /externalAiCallsEnabled/);
   assert.match(html, /ownerApprovalRequiredForRestrictedTasks/);
+});
+
+test("dashboard renders allocation readiness decisions and statuses", async () => {
+  const { html } = await getDashboard();
+
+  assert.match(html, /function renderReadiness\(readiness\)/);
+  assert.match(html, /eligible_for_manual_assignment_review/);
+  assert.match(html, /owner_approval_required/);
+  assert.match(html, /readinessReasonLabel/);
+  assert.match(html, /readyForAssignment/);
+  assert.match(html, /requiresOwnerApproval/);
+
+  assert.match(html, /آماده برای بازبینی واگذاری دستی/);
+  assert.match(html, /نیازمند تأیید مالک/);
+});
+
+test("dashboard checks readiness safety restrictions", async () => {
+  const { html } = await getDashboard();
+
+  assert.match(html, /readinessSafety\?\.readOnly/);
+  assert.match(html, /readinessSafety\?\.automaticAssignment/);
+  assert.match(html, /readinessSafety\?\.automaticExecution/);
+  assert.match(html, /readinessSafety\?\.paidAiEnabled/);
+  assert.match(html, /readinessSafety\?\.externalAiCallsEnabled/);
+
+  assert.match(html, /renderReadiness\(readiness\)/);
+  assert.match(html, /readiness\.safety/);
 });
 
 test("dashboard safely escapes dynamic values", async () => {
@@ -81,6 +116,7 @@ test("dashboard safely escapes dynamic values", async () => {
   assert.match(html, /safe\(item\.taskType\)/);
   assert.match(html, /safe\(item\.recommendedAgentId/);
   assert.match(html, /safe\(rule\.agentId\)/);
+  assert.match(html, /safe\(readinessReasonLabel\(item\.reason\)\)/);
 });
 
 test("dashboard does not expose private task data", async () => {
@@ -102,6 +138,7 @@ test("dashboard is explicitly read-only", async () => {
 
   assert.match(html, /هیچ تغییری در مسئولیت وظایف یا صف ایجاد نمی‌کنند/);
   assert.match(html, /هیچ وظیفه‌ای تخصیص یا اجرا نشد/);
+  assert.match(html, /آماده بودن به معنی تخصیص خودکار نیست/);
 });
 
 test("dashboard uses secure response headers", async () => {
@@ -189,7 +226,7 @@ test("dashboard does not persist administrator tokens", async () => {
 });
 
 console.log("Agent Task Allocation Dashboard integration tests passed.");
-console.log("Dashboard metrics, decisions and safety checks verified.");
+console.log("Dashboard metrics, decisions and readiness checks verified.");
 console.log("Read-only behavior and secure headers verified.");
 console.log("No database access or AI invocation during page rendering.");
 console.log("Administrator token non-persistence verified.");
