@@ -8,10 +8,12 @@ on:
     paths:
       - "src/entry.js"
       - "src/agents/agent-task-allocation-route.js"
+      - "src/agents/agent-task-allocation-dashboard-page.js"
       - "src/agents/agent-task-allocation-policy.js"
       - "src/agents/agent-task-queue-store.js"
       - "tests/agent-task-allocation-route.test.mjs"
       - "tests/entry-agent-task-allocation-route.test.mjs"
+      - "tests/entry-agent-task-allocation-dashboard.test.mjs"
       - ".github/workflows/agent-task-allocation-tests.yml"
 
   pull_request:
@@ -20,10 +22,12 @@ on:
     paths:
       - "src/entry.js"
       - "src/agents/agent-task-allocation-route.js"
+      - "src/agents/agent-task-allocation-dashboard-page.js"
       - "src/agents/agent-task-allocation-policy.js"
       - "src/agents/agent-task-queue-store.js"
       - "tests/agent-task-allocation-route.test.mjs"
       - "tests/entry-agent-task-allocation-route.test.mjs"
+      - "tests/entry-agent-task-allocation-dashboard.test.mjs"
       - ".github/workflows/agent-task-allocation-tests.yml"
 
   workflow_dispatch:
@@ -33,7 +37,7 @@ permissions:
 
 jobs:
   allocation-tests:
-    name: Run Allocation API Tests
+    name: Run Allocation API and Dashboard Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -50,3 +54,6 @@ jobs:
 
       - name: Test Worker Integration
         run: node --experimental-default-type=module tests/entry-agent-task-allocation-route.test.mjs
+
+      - name: Test Allocation Dashboard Integration
+        run: node --experimental-default-type=module tests/entry-agent-task-allocation-dashboard.test.mjs
