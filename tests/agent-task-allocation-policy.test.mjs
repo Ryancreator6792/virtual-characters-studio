@@ -218,25 +218,10 @@ test("never enables paid AI or automatic execution", () => {
     tasks: sampleTasks()
   });
 
-  assert.equal(
-    report.policy.paidAiEnabled,
-    false
-  );
-
-  assert.equal(
-    report.policy.automaticExecution,
-    false
-  );
-
-  assert.equal(
-    report.policy.automaticAssignment,
-    false
-  );
-
-  assert.equal(
-    report.policy.automaticPriorityChanges,
-    false
-  );
+  assert.equal(report.policy.paidAiEnabled, false);
+  assert.equal(report.policy.automaticExecution, false);
+  assert.equal(report.policy.automaticAssignment, false);
+  assert.equal(report.policy.automaticPriorityChanges, false);
 });
 
 test("sorts tasks by priority and deterministic tie breakers", () => {
@@ -285,15 +270,8 @@ test("normalizes invalid priorities and counters safely", () => {
     }]
   });
 
-  assert.equal(
-    report.decisions[0].priority,
-    5
-  );
-
-  assert.equal(
-    report.decisions[0].attempts,
-    0
-  );
+  assert.equal(report.decisions[0].priority, 5);
+  assert.equal(report.decisions[0].attempts, 0);
 });
 
 test("filters malformed tasks", () => {
@@ -312,15 +290,8 @@ test("filters malformed tasks", () => {
     ]
   });
 
-  assert.equal(
-    report.summary.totalTasks,
-    1
-  );
-
-  assert.equal(
-    report.decisions[0].taskId,
-    1
-  );
+  assert.equal(report.summary.totalTasks, 1);
+  assert.equal(report.decisions[0].taskId, 1);
 });
 
 test("returns accurate decision summaries", () => {
@@ -328,24 +299,16 @@ test("returns accurate decision summaries", () => {
     tasks: sampleTasks()
   });
 
-  assert.equal(
-    report.summary.totalTasks,
-    3
-  );
+  assert.equal(report.summary.totalTasks, 3);
+  assert.equal(report.summary.readyTasks, 2);
+  assert.equal(report.summary.blockedTasks, 0);
+  assert.equal(report.summary.approvalRequiredTasks, 1);
 
   assert.equal(
-    report.summary.readyTasks,
-    2
-  );
-
-  assert.equal(
-    report.summary.blockedTasks,
-    1
-  );
-
-  assert.equal(
+    report.summary.readyTasks +
+    report.summary.blockedTasks +
     report.summary.approvalRequiredTasks,
-    1
+    report.summary.totalTasks
   );
 });
 
@@ -391,4 +354,5 @@ test("returns a valid generation timestamp", () => {
 
 console.log("Agent Task Allocation Policy tests passed.");
 console.log("Permission, assignment and approval checks completed.");
+console.log("Decision summaries count each task exactly once.");
 console.log("No database writes or AI calls were performed.");
