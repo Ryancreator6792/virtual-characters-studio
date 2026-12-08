@@ -1,6 +1,7 @@
 
 import {
   getAgent,
+  isAgentAllowedToUseTool,
   isAgentPermissionGranted
 } from "./agent-registry.js";
 
@@ -40,6 +41,12 @@ function normalizeDecision(item) {
     recommendedAgentId: safeText(
       item.recommendedAgentId
     ),
+    requiredCapability: safeText(
+      item.requiredCapability
+    ),
+    requiredTool: safeText(
+      item.requiredTool
+    ),
     requiredPermission: safeText(
       item.requiredPermission
     ),
@@ -65,6 +72,8 @@ function evaluateDecision(decision, rulesMap) {
 
   if (
     decision.recommendedAgentId !== rule.agentId ||
+    decision.requiredCapability !== rule.capability ||
+    decision.requiredTool !== rule.tool ||
     decision.requiredPermission !== rule.permission
   ) {
     return {
@@ -83,6 +92,29 @@ function evaluateDecision(decision, rulesMap) {
       readiness: "blocked",
       readyForAssignment: false,
       reason: "agent_unavailable"
+    };
+  }
+
+  if (!agent.capabilities.includes(rule.capability)) {
+    return {
+      ...decision,
+      readiness: "blocked",
+      readyForAssignment: false,
+      reason: "capability_not_available"
+    };
+  }
+
+  if (
+    !isAgentAllowedToUseTool(
+      rule.agentId,
+      rule.tool
+    )
+  ) {
+    return {
+      ...decision,
+      readiness: "blocked",
+      readyForAssignment: false,
+      reason: "tool_not_allowed"
     };
   }
 
@@ -146,7 +178,7 @@ function evaluateDecision(decision, rulesMap) {
     readiness: "eligible_for_manual_assignment_review",
     readyForAssignment: true,
     requiresOwnerApproval: false,
-    reason: "agent_and_permission_revalidated"
+    reason: "agent_capability_tool_and_permission_revalidated"
   };
 }
 
