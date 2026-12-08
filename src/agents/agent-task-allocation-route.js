@@ -8,6 +8,10 @@ import {
   getTaskAllocationRules
 } from "./agent-task-allocation-policy.js";
 
+import {
+  evaluateAgentTaskAllocationReadiness
+} from "./agent-task-allocation-readiness.js";
+
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 
@@ -118,16 +122,27 @@ export async function handleAgentTaskAllocationRoute(
       tasks: queue.tasks
     });
 
+    const allocationReadiness =
+      evaluateAgentTaskAllocationReadiness({
+        decisions: allocationPlan.decisions
+      });
+
     return jsonResponse({
       success: true,
       generatedAt: allocationPlan.generatedAt,
+
       source: {
         type: "prioritized_agent_task_queue",
         limit: queue.limit,
         returnedTasks: queue.returnedTasks
       },
+
       allocationPlan,
+
+      allocationReadiness,
+
       supportedRules: getTaskAllocationRules(),
+
       safety: {
         readOnly: true,
         automaticAssignment: false,
