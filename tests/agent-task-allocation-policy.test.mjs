@@ -8,7 +8,9 @@ import {
 } from "../src/agents/agent-task-allocation-policy.js";
 
 import {
-  getAgent
+  getAgent,
+  isAgentAllowedToUseTool,
+  isAgentPermissionGranted
 } from "../src/agents/agent-registry.js";
 
 function sampleTasks() {
@@ -47,9 +49,7 @@ test("rejects missing or invalid task collections", () => {
   );
 
   assert.throws(
-    () => planAgentTaskAllocations({
-      tasks: {}
-    }),
+    () => planAgentTaskAllocations({ tasks: {} }),
     /array/
   );
 });
@@ -77,23 +77,17 @@ test("recommends the registered Scriptwriter for outline tasks", () => {
     }]
   });
 
-  assert.equal(
-    report.decisions[0].recommendedAgentId,
-    "scriptwriter"
-  );
+  const decision = report.decisions[0];
 
-  assert.equal(
-    report.decisions[0].decision,
-    "assignment_recommended"
-  );
-
-  assert.equal(
-    report.decisions[0].eligible,
-    true
-  );
+  assert.equal(decision.recommendedAgentId, "scriptwriter");
+  assert.equal(decision.decision, "assignment_recommended");
+  assert.equal(decision.eligible, true);
+  assert.equal(decision.requiredCapability, "story_outlining");
+  assert.equal(decision.requiredTool, "content_draft");
+  assert.equal(decision.requiredPermission, "create_draft");
 });
 
-test("verifies that the recommended agent has the required permission", () => {
+test("verifies the recommended agent capability, tool and permission", () => {
   const report = planAgentTaskAllocations({
     tasks: [{
       taskId: 1,
@@ -105,11 +99,48 @@ test("verifies that the recommended agent has the required permission", () => {
   const agent = getAgent(decision.recommendedAgentId);
 
   assert.ok(agent);
-  assert.ok(
-    agent.permissions.includes(
-      decision.requiredPermission
-    )
+  assert.ok(agent.capabilities.includes(decision.requiredCapability));
+  assert.equal(
+    isAgentAllowedToUseTool(
+      decision.recommendedAgentId,
+      decision.requiredTool
+    ),
+    true
   );
+  assert.equal(
+    isAgentPermissionGranted(
+      decision.recommendedAgentId,
+      decision.requiredPermission
+    ),
+    true
+  );
+});
+
+test("every allocation rule matches its agent capabilities, tools and permissions", () => {
+  const rules = getTaskAllocationRules();
+
+  assert.ok(rules.length > 0);
+
+  for (const rule of rules) {
+    const agent = getAgent(rule.agentId);
+
+    assert.ok(agent, `Missing agent: ${rule.agentId}`);
+    assert.equal(agent.enabled, true);
+    assert.ok(
+      agent.capabilities.includes(rule.capability),
+      `${rule.agentId} lacks ${rule.capability}`
+    );
+    assert.equal(
+      isAgentAllowedToUseTool(rule.agentId, rule.tool),
+      true,
+      `${rule.agentId} cannot use ${rule.tool}`
+    );
+    assert.equal(
+      isAgentPermissionGranted(rule.agentId, rule.permission),
+      true,
+      `${rule.agentId} lacks ${rule.permission}`
+    );
+  }
 });
 
 test("recognizes an already correct task assignment", () => {
@@ -121,15 +152,8 @@ test("recognizes an already correct task assignment", () => {
     }]
   });
 
-  assert.equal(
-    report.decisions[0].decision,
-    "ready"
-  );
-
-  assert.equal(
-    report.decisions[0].eligible,
-    true
-  );
+  assert.equal(report.decisions[0].decision, "ready");
+  assert.equal(report.decisions[0].eligible, true);
 });
 
 test("blocks an assignment to the wrong agent", () => {
@@ -141,20 +165,11 @@ test("blocks an assignment to the wrong agent", () => {
     }]
   });
 
-  assert.equal(
-    report.decisions[0].decision,
-    "reassignment_required"
-  );
+  const decision = report.decisions[0];
 
-  assert.equal(
-    report.decisions[0].eligible,
-    false
-  );
-
-  assert.equal(
-    report.decisions[0].recommendedAgentId,
-    "scriptwriter"
-  );
+  assert.equal(decision.decision, "reassignment_required");
+  assert.equal(decision.eligible, false);
+  assert.equal(decision.recommendedAgentId, "scriptwriter");
 });
 
 test("blocks unsupported task types", () => {
@@ -165,20 +180,13 @@ test("blocks unsupported task types", () => {
     }]
   });
 
-  assert.equal(
-    report.decisions[0].decision,
-    "unsupported"
-  );
+  const decision = report.decisions[0];
 
-  assert.equal(
-    report.decisions[0].eligible,
-    false
-  );
-
-  assert.equal(
-    report.decisions[0].recommendedAgentId,
-    null
-  );
+  assert.equal(decision.decision, "unsupported");
+  assert.equal(decision.eligible, false);
+  assert.equal(decision.recommendedAgentId, null);
+  assert.equal(decision.requiredCapability, null);
+  assert.equal(decision.requiredTool, null);
 });
 
 test("requires owner approval for AI screenplay generation", () => {
@@ -192,25 +200,10 @@ test("requires owner approval for AI screenplay generation", () => {
 
   const decision = report.decisions[0];
 
-  assert.equal(
-    decision.decision,
-    "approval_required"
-  );
-
-  assert.equal(
-    decision.eligible,
-    false
-  );
-
-  assert.equal(
-    decision.requiresOwnerApproval,
-    true
-  );
-
-  assert.equal(
-    decision.risk,
-    "potential_ai_cost"
-  );
+  assert.equal(decision.decision, "approval_required");
+  assert.equal(decision.eligible, false);
+  assert.equal(decision.requiresOwnerApproval, true);
+  assert.equal(decision.risk, "potential_ai_cost");
 });
 
 test("never enables paid AI or automatic execution", () => {
@@ -321,7 +314,7 @@ test("does not mutate input task records", () => {
   assert.deepEqual(tasks, original);
 });
 
-test("returns only known allocation rules", () => {
+test("returns complete and valid allocation rules", () => {
   const rules = getTaskAllocationRules();
 
   assert.ok(rules.length > 0);
@@ -337,6 +330,8 @@ test("returns only known allocation rules", () => {
   for (const rule of rules) {
     assert.equal(typeof rule.taskType, "string");
     assert.equal(typeof rule.agentId, "string");
+    assert.equal(typeof rule.capability, "string");
+    assert.equal(typeof rule.tool, "string");
     assert.equal(typeof rule.permission, "string");
   }
 });
@@ -353,6 +348,5 @@ test("returns a valid generation timestamp", () => {
 });
 
 console.log("Agent Task Allocation Policy tests passed.");
-console.log("Permission, assignment and approval checks completed.");
-console.log("Decision summaries count each task exactly once.");
+console.log("Capability, tool, permission and approval checks completed.");
 console.log("No database writes or AI calls were performed.");
