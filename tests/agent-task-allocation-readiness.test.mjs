@@ -17,6 +17,8 @@ function createDecision(overrides = {}) {
     decision: "assignment_recommended",
     eligible: true,
     recommendedAgentId: "scriptwriter",
+    requiredCapability: "story_outlining",
+    requiredTool: "content_draft",
     requiredPermission: "create_draft",
     assignedAgentId: "",
     requiresOwnerApproval: false,
@@ -84,9 +86,15 @@ test("marks an eligible Scriptwriter decision ready for manual review", () => {
 
   const result = report.decisions[0];
 
-  assert.equal(result.readiness, "eligible_for_manual_assignment_review");
+  assert.equal(
+    result.readiness,
+    "eligible_for_manual_assignment_review"
+  );
   assert.equal(result.readyForAssignment, true);
-  assert.equal(result.reason, "agent_and_permission_revalidated");
+  assert.equal(
+    result.reason,
+    "agent_capability_tool_and_permission_revalidated"
+  );
   assert.equal(result.requiresOwnerApproval, false);
 });
 
@@ -112,6 +120,8 @@ test("blocks unsupported task types", () => {
       createDecision({
         taskType: "unknown_operation",
         recommendedAgentId: "",
+        requiredCapability: "",
+        requiredTool: "",
         requiredPermission: "",
         eligible: false,
         decision: "unsupported"
@@ -120,8 +130,14 @@ test("blocks unsupported task types", () => {
   });
 
   assert.equal(report.decisions[0].readiness, "blocked");
-  assert.equal(report.decisions[0].reason, "unsupported_task_type");
-  assert.equal(report.decisions[0].readyForAssignment, false);
+  assert.equal(
+    report.decisions[0].reason,
+    "unsupported_task_type"
+  );
+  assert.equal(
+    report.decisions[0].readyForAssignment,
+    false
+  );
 });
 
 test("blocks mismatched recommended agent", () => {
@@ -134,7 +150,42 @@ test("blocks mismatched recommended agent", () => {
   });
 
   assert.equal(report.decisions[0].readiness, "blocked");
-  assert.equal(report.decisions[0].reason, "allocation_policy_mismatch");
+  assert.equal(
+    report.decisions[0].reason,
+    "allocation_policy_mismatch"
+  );
+});
+
+test("blocks mismatched required capability", () => {
+  const report = evaluateAgentTaskAllocationReadiness({
+    decisions: [
+      createDecision({
+        requiredCapability: "unrelated_capability"
+      })
+    ]
+  });
+
+  assert.equal(report.decisions[0].readiness, "blocked");
+  assert.equal(
+    report.decisions[0].reason,
+    "allocation_policy_mismatch"
+  );
+});
+
+test("blocks mismatched required tool", () => {
+  const report = evaluateAgentTaskAllocationReadiness({
+    decisions: [
+      createDecision({
+        requiredTool: "unapproved_tool"
+      })
+    ]
+  });
+
+  assert.equal(report.decisions[0].readiness, "blocked");
+  assert.equal(
+    report.decisions[0].reason,
+    "allocation_policy_mismatch"
+  );
 });
 
 test("blocks mismatched required permission", () => {
@@ -147,7 +198,10 @@ test("blocks mismatched required permission", () => {
   });
 
   assert.equal(report.decisions[0].readiness, "blocked");
-  assert.equal(report.decisions[0].reason, "allocation_policy_mismatch");
+  assert.equal(
+    report.decisions[0].reason,
+    "allocation_policy_mismatch"
+  );
 });
 
 test("blocks assignment to a different agent", () => {
@@ -161,7 +215,10 @@ test("blocks assignment to a different agent", () => {
   });
 
   assert.equal(report.decisions[0].readiness, "blocked");
-  assert.equal(report.decisions[0].reason, "assigned_agent_mismatch");
+  assert.equal(
+    report.decisions[0].reason,
+    "assigned_agent_mismatch"
+  );
 });
 
 test("requires owner approval for AI screenplay generation", () => {
@@ -179,7 +236,10 @@ test("requires owner approval for AI screenplay generation", () => {
 
   const result = report.decisions[0];
 
-  assert.equal(result.readiness, "owner_approval_required");
+  assert.equal(
+    result.readiness,
+    "owner_approval_required"
+  );
   assert.equal(result.readyForAssignment, false);
   assert.equal(result.requiresOwnerApproval, true);
   assert.equal(result.reason, "owner_approval_required");
@@ -257,13 +317,13 @@ test("returns accurate summary for an empty decision list", () => {
 test("does not mutate input decisions", () => {
   const decisions = [
     createDecision(),
-    createDecision({
-      taskId: 2,
-      taskType: "episode_screenplay_generate",
-      decision: "approval_required",
-      eligible: false,
-      requiresOwnerApproval: true
-    })
+    ...createPolicyDecisions([
+      {
+        taskId: 2,
+        taskType: "episode_screenplay_generate",
+        agentId: "scriptwriter"
+      }
+    ])
   ];
 
   const original = structuredClone(decisions);
@@ -303,5 +363,5 @@ test("never enables automatic assignment or execution", () => {
 });
 
 console.log("Agent Task Allocation Readiness tests passed.");
-console.log("Eligibility, permissions and owner approval checks completed.");
+console.log("Capability, tool, permission and approval checks completed.");
 console.log("No database writes, assignments, execution or AI calls were performed.");
