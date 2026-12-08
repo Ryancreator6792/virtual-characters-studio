@@ -1,46 +1,65 @@
 
 import {
   getAgent,
+  isAgentAllowedToUseTool,
   isAgentPermissionGranted
 } from "./agent-registry.js";
 
 const TASK_ALLOCATION_RULES = Object.freeze({
   system_health_check: {
     agentId: "system_observer",
+    capability: "system_health_monitoring",
+    tool: "health_read",
     permission: "read_health"
   },
   agent_registry_snapshot: {
     agentId: "system_observer",
+    capability: "agent_activity_review",
+    tool: "agent_registry_read",
     permission: "read_agent_registry"
   },
   task_queue_summary: {
     agentId: "system_observer",
+    capability: "task_queue_monitoring",
+    tool: "task_read",
     permission: "read_task"
   },
   episode_outline_draft: {
     agentId: "scriptwriter",
+    capability: "story_outlining",
+    tool: "content_draft",
     permission: "create_draft"
   },
   episode_screenplay_template_draft: {
     agentId: "scriptwriter",
+    capability: "script_writing",
+    tool: "content_draft",
     permission: "create_draft"
   },
   episode_screenplay_generate: {
     agentId: "scriptwriter",
+    capability: "script_writing",
+    tool: "content_draft",
     permission: "create_draft",
     requiresOwnerApproval: true,
     risk: "potential_ai_cost"
   },
   episode_shot_plan_create: {
     agentId: "production_manager",
+    capability: "task_planning",
+    tool: "task_create",
     permission: "create_task"
   },
   episode_visual_pack_create: {
     agentId: "visual_director",
+    capability: "visual_design",
+    tool: "content_draft",
     permission: "create_draft"
   },
   episode_visual_execution_plan_create: {
     agentId: "visual_director",
+    capability: "shot_planning",
+    tool: "content_draft",
     permission: "create_draft"
   }
 });
@@ -106,6 +125,8 @@ function evaluateTask(task) {
     return {
       ...task,
       recommendedAgentId: null,
+      requiredCapability: null,
+      requiredTool: null,
       requiredPermission: null,
       decision: "unsupported",
       eligible: false,
@@ -120,6 +141,8 @@ function evaluateTask(task) {
     return {
       ...task,
       recommendedAgentId: rule.agentId,
+      requiredCapability: rule.capability,
+      requiredTool: rule.tool,
       requiredPermission: rule.permission,
       decision: "blocked",
       eligible: false,
@@ -127,6 +150,43 @@ function evaluateTask(task) {
         rule.requiresOwnerApproval
       ),
       reason: "agent_unavailable"
+    };
+  }
+
+  if (!agent.capabilities.includes(rule.capability)) {
+    return {
+      ...task,
+      recommendedAgentId: rule.agentId,
+      requiredCapability: rule.capability,
+      requiredTool: rule.tool,
+      requiredPermission: rule.permission,
+      decision: "blocked",
+      eligible: false,
+      requiresOwnerApproval: Boolean(
+        rule.requiresOwnerApproval
+      ),
+      reason: "capability_not_available"
+    };
+  }
+
+  if (
+    !isAgentAllowedToUseTool(
+      rule.agentId,
+      rule.tool
+    )
+  ) {
+    return {
+      ...task,
+      recommendedAgentId: rule.agentId,
+      requiredCapability: rule.capability,
+      requiredTool: rule.tool,
+      requiredPermission: rule.permission,
+      decision: "blocked",
+      eligible: false,
+      requiresOwnerApproval: Boolean(
+        rule.requiresOwnerApproval
+      ),
+      reason: "tool_not_allowed"
     };
   }
 
@@ -139,6 +199,8 @@ function evaluateTask(task) {
     return {
       ...task,
       recommendedAgentId: rule.agentId,
+      requiredCapability: rule.capability,
+      requiredTool: rule.tool,
       requiredPermission: rule.permission,
       decision: "blocked",
       eligible: false,
@@ -153,6 +215,8 @@ function evaluateTask(task) {
     return {
       ...task,
       recommendedAgentId: rule.agentId,
+      requiredCapability: rule.capability,
+      requiredTool: rule.tool,
       requiredPermission: rule.permission,
       decision: "approval_required",
       eligible: false,
@@ -169,6 +233,8 @@ function evaluateTask(task) {
     return {
       ...task,
       recommendedAgentId: rule.agentId,
+      requiredCapability: rule.capability,
+      requiredTool: rule.tool,
       requiredPermission: rule.permission,
       decision: "reassignment_required",
       eligible: false,
@@ -180,6 +246,8 @@ function evaluateTask(task) {
   return {
     ...task,
     recommendedAgentId: rule.agentId,
+    requiredCapability: rule.capability,
+    requiredTool: rule.tool,
     requiredPermission: rule.permission,
     decision: task.assignedAgentId
       ? "ready"
@@ -187,8 +255,8 @@ function evaluateTask(task) {
     eligible: true,
     requiresOwnerApproval: false,
     reason: task.assignedAgentId
-      ? "agent_and_permission_verified"
-      : "eligible_agent_identified"
+      ? "agent_capability_tool_and_permission_verified"
+      : "eligible_agent_capability_tool_and_permission_identified"
   };
 }
 
@@ -267,6 +335,8 @@ export function getTaskAllocationRules() {
     ([taskType, rule]) => ({
       taskType,
       agentId: rule.agentId,
+      capability: rule.capability,
+      tool: rule.tool,
       permission: rule.permission,
       requiresOwnerApproval: Boolean(
         rule.requiresOwnerApproval
