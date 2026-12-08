@@ -229,16 +229,19 @@ export function planAgentTaskAllocations({
     item => item.eligible
   ).length;
 
-  const blockedTasks = decisions.filter(
-    item => !item.eligible
+  const approvalRequiredTasks = decisions.filter(
+    item => item.decision === "approval_required"
   ).length;
 
-  const approvalRequiredTasks = decisions.filter(
-    item => item.requiresOwnerApproval
+  const blockedTasks = decisions.filter(
+    item =>
+      !item.eligible &&
+      item.decision !== "approval_required"
   ).length;
 
   return {
     generatedAt: new Date().toISOString(),
+
     policy: {
       type: "deterministic_role_based",
       automaticAssignment: false,
@@ -247,12 +250,14 @@ export function planAgentTaskAllocations({
       paidAiEnabled: false,
       ownerApprovalRequiredForRestrictedTasks: true
     },
+
     summary: {
       totalTasks: decisions.length,
       readyTasks,
       blockedTasks,
       approvalRequiredTasks
     },
+
     decisions
   };
 }
