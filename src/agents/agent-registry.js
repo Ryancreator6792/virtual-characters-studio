@@ -144,6 +144,7 @@ const AGENTS = [
     capabilities: [
       "system_health_monitoring",
       "agent_activity_review",
+      "task_queue_monitoring",
       "ci_status_review",
       "error_detection",
       "security_risk_reporting",
