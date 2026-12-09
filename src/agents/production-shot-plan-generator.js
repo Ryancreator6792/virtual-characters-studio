@@ -94,7 +94,11 @@ function buildScenePlan(scene, characterRoster) {
       "scene.visualDescription",
       5000
     ),
-    action: requiredText(scene.action, "scene.action", 5000),
+    action: requiredText(
+      scene.action,
+      "scene.action",
+      5000
+    ),
     shots
   };
 }
@@ -114,6 +118,12 @@ export function createEpisodeShotPlan({
     );
   }
 
+  const productionLanguage = requiredText(
+    screenplay.language,
+    "screenplay.language",
+    50
+  );
+
   const characterRoster = buildCharacterContinuity(
     screenplay.characterRoster
   );
@@ -132,12 +142,14 @@ export function createEpisodeShotPlan({
     schemaVersion: "1.0.0",
     generationMode: "deterministic_transform",
 
+    language: productionLanguage,
+
     sourceScreenplay: {
       title: screenplay.title,
       topic: screenplay.topic,
       genre: screenplay.genre,
       targetAudience: screenplay.targetAudience,
-      language: screenplay.language,
+      language: productionLanguage,
       durationMinutes: screenplay.durationMinutes,
       logline: screenplay.logline
     },
