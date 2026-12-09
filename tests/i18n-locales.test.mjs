@@ -19,18 +19,23 @@ test("uses English as the default locale", () => {
   assert.equal(resolveLocale(""), "en");
 });
 
-test("registers all seven supported locales", () => {
+test("registers exactly ten supported locales", () => {
   const codes = SUPPORTED_LOCALES.map(locale => locale.code);
 
   assert.deepEqual(codes, [
     "en",
-    "fa",
-    "tr",
-    "pt-BR",
     "es",
+    "pt-BR",
+    "de",
     "fr",
-    "de"
+    "ru",
+    "fa",
+    "ar",
+    "tr",
+    "zh-CN"
   ]);
+
+  assert.equal(SUPPORTED_LOCALES.length, 10);
 });
 
 test("provides complete configuration for every locale", () => {
@@ -41,20 +46,43 @@ test("provides complete configuration for every locale", () => {
   }
 });
 
-test("uses right-to-left direction only for Persian", () => {
+test("uses right-to-left direction for Persian and Arabic only", () => {
   assert.equal(getTextDirection("fa"), "rtl");
+  assert.equal(getTextDirection("ar"), "rtl");
 
-  for (const code of ["en", "tr", "pt-BR", "es", "fr", "de"]) {
+  for (const code of [
+    "en",
+    "es",
+    "pt-BR",
+    "de",
+    "fr",
+    "ru",
+    "tr",
+    "zh-CN"
+  ]) {
     assert.equal(getTextDirection(code), "ltr");
   }
 });
 
 test("recognizes supported locale codes without case sensitivity", () => {
-  assert.equal(isSupportedLocale("en"), true);
-  assert.equal(isSupportedLocale("EN"), true);
-  assert.equal(isSupportedLocale("fa"), true);
-  assert.equal(isSupportedLocale("PT-br"), true);
+  for (const code of [
+    "en",
+    "es",
+    "pt-BR",
+    "de",
+    "fr",
+    "ru",
+    "fa",
+    "ar",
+    "tr",
+    "zh-CN"
+  ]) {
+    assert.equal(isSupportedLocale(code), true);
+    assert.equal(isSupportedLocale(code.toUpperCase()), true);
+  }
+
   assert.equal(isSupportedLocale("pt"), true);
+  assert.equal(isSupportedLocale("zh"), true);
   assert.equal(isSupportedLocale("unknown"), false);
 });
 
@@ -62,7 +90,9 @@ test("normalizes locale separators and letter case", () => {
   assert.equal(resolveLocale("pt_br"), "pt-BR");
   assert.equal(resolveLocale("PT-BR"), "pt-BR");
   assert.equal(resolveLocale("FA"), "fa");
+  assert.equal(resolveLocale("AR"), "ar");
   assert.equal(resolveLocale("TR"), "tr");
+  assert.equal(resolveLocale("ZH-cn"), "zh-CN");
 });
 
 test("uses Brazilian Portuguese as the fallback for Portuguese variants", () => {
@@ -71,16 +101,27 @@ test("uses Brazilian Portuguese as the fallback for Portuguese variants", () => 
   assert.equal(resolveLocale("pt-AO"), "pt-BR");
 });
 
+test("uses Simplified Chinese as the fallback for Chinese variants", () => {
+  assert.equal(resolveLocale("zh"), "zh-CN");
+  assert.equal(resolveLocale("zh-TW"), "zh-CN");
+  assert.equal(resolveLocale("zh-Hans"), "zh-CN");
+});
+
 test("uses the base language for regional variants", () => {
   assert.equal(resolveLocale("en-US"), "en");
   assert.equal(resolveLocale("en-GB"), "en");
+  assert.equal(resolveLocale("es-MX"), "es");
+  assert.equal(resolveLocale("de-AT"), "de");
+  assert.equal(resolveLocale("fr-CA"), "fr");
+  assert.equal(resolveLocale("ru-RU"), "ru");
   assert.equal(resolveLocale("fa-IR"), "fa");
+  assert.equal(resolveLocale("ar-SA"), "ar");
   assert.equal(resolveLocale("tr-TR"), "tr");
 });
 
 test("falls back to English for unsupported languages", () => {
   assert.equal(resolveLocale("ja"), "en");
-  assert.equal(resolveLocale("zh-CN"), "en");
+  assert.equal(resolveLocale("ko"), "en");
   assert.equal(resolveLocale("unknown"), "en");
 });
 
@@ -94,7 +135,13 @@ test("handles invalid locale input safely", () => {
 test("returns the correct locale configuration", () => {
   assert.equal(getLocaleConfig("fa").code, "fa");
   assert.equal(getLocaleConfig("fa").direction, "rtl");
+
+  assert.equal(getLocaleConfig("ar").code, "ar");
+  assert.equal(getLocaleConfig("ar").direction, "rtl");
+
   assert.equal(getLocaleConfig("en-US").code, "en");
+  assert.equal(getLocaleConfig("pt-PT").code, "pt-BR");
+  assert.equal(getLocaleConfig("zh-TW").code, "zh-CN");
   assert.equal(getLocaleConfig("unknown").code, "en");
 });
 
@@ -119,4 +166,5 @@ test("keeps the original locale registry protected from changes", () => {
 });
 
 console.log("Internationalization locale tests passed.");
-console.log("All supported locale and text direction checks completed.");
+console.log("All ten locale checks completed.");
+console.log("Text direction and fallback checks completed.");
