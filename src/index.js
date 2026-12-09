@@ -125,6 +125,7 @@ button{width:100%;padding:15px;margin-top:18px;border:0;border-radius:9px;backgr
 button:disabled{opacity:.5}
 #result{white-space:pre-wrap;line-height:1.8;margin-top:15px}
 .character{padding:13px;margin-top:10px;background:#111827;border-radius:9px}
+.character-language{font-size:13px;color:#93c5fd;margin:7px 0 0}
 .small{font-size:12px;color:#9ca3af}
 </style>
 </head>
@@ -281,7 +282,15 @@ async function loadCharacters(){
    const details=document.createElement("p");
    details.textContent="شناسه: "+character.id+" | وضعیت: "+character.status;
 
-   item.append(title,details);
+   const language=document.createElement("p");
+   language.className="character-language";
+   language.textContent="🌐 "+(
+    typeof character.language === "string" && character.language.trim()
+     ? character.language.trim()
+     : "Not set"
+   );
+
+   item.append(title,details,language);
    container.appendChild(item);
   });
  }catch(error){
