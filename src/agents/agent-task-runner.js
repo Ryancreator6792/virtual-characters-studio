@@ -642,6 +642,26 @@ function validateAgent(agentId) {
   return agent;
 }
 
+function hasExplicitScreenplayCostApproval(env) {
+  const raw = env?.SCREENPLAY_MAX_COST_USD;
+
+  if (
+    raw === undefined ||
+    raw === null ||
+    String(raw).trim() === ""
+  ) {
+    return false;
+  }
+
+  const amount = Number(raw);
+
+  return (
+    Number.isFinite(amount) &&
+    amount > 0 &&
+    amount <= 10
+  );
+}
+
 export async function runAgentTask({
   db,
   env,
@@ -699,11 +719,16 @@ export async function runAgentTask({
     };
   }
 
-  // Runtime authorization is checked before the task is claimed.
-  // Approval is deliberately not read from task input or caller data.
+  // Only a server-side cost ceiling can approve this restricted task.
+  // Caller data and task input are never accepted as owner approval.
+  const ownerApproved =
+    existingTask.taskType === "episode_screenplay_generate" &&
+    hasExplicitScreenplayCostApproval(env);
+
   const authorization = authorizeAgentTaskExecution({
     taskType: existingTask.taskType,
-    agentId: agent.id
+    agentId: agent.id,
+    ownerApproved
   });
 
   if (!authorization.allowed) {
