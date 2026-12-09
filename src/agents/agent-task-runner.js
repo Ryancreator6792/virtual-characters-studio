@@ -227,6 +227,18 @@ function createEpisodeOutline({ task, context = null }) {
   };
 }
 
+function resolveScreenplayTaskType(outline) {
+  const language = readText(
+    outline?.language,
+    "English",
+    50
+  );
+
+  return language.toLowerCase() === "english"
+    ? "episode_screenplay_template_draft"
+    : "episode_screenplay_generate";
+}
+
 async function enqueueDeterministicScreenplay({
   db,
   outlineTask,
@@ -247,11 +259,13 @@ async function enqueueDeterministicScreenplay({
     throw new Error("A valid episode outline is required.");
   }
 
+  const screenplayTaskType = resolveScreenplayTaskType(outline);
+
   return createAgentTask({
     db,
     creatorAgentId: "production_manager",
     agentId: "scriptwriter",
-    taskType: "episode_screenplay_template_draft",
+    taskType: screenplayTaskType,
     inputData: {
       outline
     },
