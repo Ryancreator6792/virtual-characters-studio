@@ -65,7 +65,7 @@ test("Character Studio provides all ten supported languages", async () => {
 test("Character Studio defaults to English and supports RTL languages", async () => {
   const { html } = await getStudioPage();
 
-  assert.match(html, /defaultLocale:\s*"en"/);
+  assert.match(html, /["']?defaultLocale["']?\s*:\s*["']en["']/);
   assert.match(html, /document\.documentElement\.dir\s*=\s*language\.direction/);
   assert.match(html, /document\.documentElement\.lang\s*=\s*language\.code/);
   assert.match(html, /"fa"/);
