@@ -396,11 +396,16 @@ test("Worker blocks screenplay generation without explicit cost approval", async
 
   assert.equal(result.success, false);
   assert.equal(result.executed, false);
-  assert.equal(result.failed, true);
-  assert.equal(result.reason, "task_execution_failed");
-  assert.equal(result.task.status, "failed");
+  assert.equal(result.reason, "owner_approval_required");
+  assert.equal(result.authorization.allowed, false);
+  assert.equal(result.authorization.reason, "owner_approval_required");
 
-  assert.equal(rows.get(taskId).status, "failed");
+  // A denied task must remain queued and must not be claimed.
+  assert.equal(result.task.status, "queued");
+  assert.equal(rows.get(taskId).status, "queued");
+  assert.equal(rows.get(taskId).attempts, 0);
+
+  // No AI call and no production task may be created.
   assert.equal(runtime.aiCalls, 0);
 
   assert.equal(
