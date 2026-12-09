@@ -280,6 +280,12 @@ export async function handleVisualExecutionPlanReviewRoute(
       note = body.note.trim() || null;
     }
 
+    if (body.decision === "rejected" && !note) {
+      return jsonResponse({
+        error: "A review note is required when rejecting a plan."
+      }, 400);
+    }
+
     await env.DB.prepare(`
       INSERT INTO visual_execution_plan_reviews (
         execution_plan_task_id,
