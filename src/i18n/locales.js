@@ -9,15 +9,9 @@ export const SUPPORTED_LOCALES = Object.freeze([
     direction: "ltr"
   }),
   Object.freeze({
-    code: "fa",
-    name: "Persian",
-    nativeName: "فارسی",
-    direction: "rtl"
-  }),
-  Object.freeze({
-    code: "tr",
-    name: "Turkish",
-    nativeName: "Türkçe",
+    code: "es",
+    name: "Spanish",
+    nativeName: "Español",
     direction: "ltr"
   }),
   Object.freeze({
@@ -27,9 +21,9 @@ export const SUPPORTED_LOCALES = Object.freeze([
     direction: "ltr"
   }),
   Object.freeze({
-    code: "es",
-    name: "Spanish",
-    nativeName: "Español",
+    code: "de",
+    name: "German",
+    nativeName: "Deutsch",
     direction: "ltr"
   }),
   Object.freeze({
@@ -39,9 +33,33 @@ export const SUPPORTED_LOCALES = Object.freeze([
     direction: "ltr"
   }),
   Object.freeze({
-    code: "de",
-    name: "German",
-    nativeName: "Deutsch",
+    code: "ru",
+    name: "Russian",
+    nativeName: "Русский",
+    direction: "ltr"
+  }),
+  Object.freeze({
+    code: "fa",
+    name: "Persian",
+    nativeName: "فارسی",
+    direction: "rtl"
+  }),
+  Object.freeze({
+    code: "ar",
+    name: "Arabic",
+    nativeName: "العربية",
+    direction: "rtl"
+  }),
+  Object.freeze({
+    code: "tr",
+    name: "Turkish",
+    nativeName: "Türkçe",
+    direction: "ltr"
+  }),
+  Object.freeze({
+    code: "zh-CN",
+    name: "Chinese (Simplified)",
+    nativeName: "简体中文",
     direction: "ltr"
   })
 ]);
@@ -54,7 +72,8 @@ const LOCALE_LOOKUP = new Map(
 );
 
 const LANGUAGE_FALLBACKS = Object.freeze({
-  pt: "pt-BR"
+  pt: "pt-BR",
+  zh: "zh-CN"
 });
 
 export function isSupportedLocale(locale) {
