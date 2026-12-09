@@ -6,7 +6,7 @@ import worker from "../src/entry.js";
 
 const TOKEN = "test-admin-token";
 
-function createDatabase() {
+function createDatabase(characterLanguage = "Persian") {
   const rows = new Map();
   let nextId = 1;
 
@@ -35,7 +35,7 @@ function createDatabase() {
     backstory: "Raised near the ocean, Aria searches for lost civilizations.",
     appearance: "Silver hair and blue eyes.",
     voice_description: "Calm, confident and expressive.",
-    language: "Persian",
+    language: characterLanguage,
     target_audience: "young adults",
     private_internal_data: "must-not-leak"
   };
@@ -219,11 +219,11 @@ function apiRequest(path, method, body, token = TOKEN) {
   });
 }
 
-test("Scriptwriter uses character language when task language is not supplied", async () => {
-  const { DB, rows } = createDatabase();
-  const runtime = createEnv(DB);
-  const env = runtime.env;
-
+async function createAndRunOutline({
+  DB,
+  env,
+  language
+}) {
   const createResponse = await worker.fetch(
     apiRequest(
       "/api/agent-tasks",
@@ -238,7 +238,8 @@ test("Scriptwriter uses character language when task language is not supplied", 
           title: "The Lost Ocean Civilization",
           genre: "science fiction",
           audience: "young adults",
-          durationMinutes: 15
+          durationMinutes: 15,
+          ...(language ? { language } : {})
         }
       }
     ),
@@ -278,7 +279,20 @@ test("Scriptwriter uses character language when task language is not supplied", 
   assert.equal(executed.executed, true);
   assert.equal(executed.task.status, "completed");
 
-  const output = executed.task.outputData;
+  return {
+    taskId,
+    output: executed.task.outputData
+  };
+}
+
+test("Persian character language selects the approval-required multilingual route", async () => {
+  const { DB, rows } = createDatabase("Persian");
+  const runtime = createEnv(DB);
+
+  const { taskId, output } = await createAndRunOutline({
+    DB,
+    env: runtime.env
+  });
 
   assert.equal(output.documentType, "episode_outline");
   assert.equal(output.schemaVersion, "1.1.0");
@@ -288,7 +302,6 @@ test("Scriptwriter uses character language when task language is not supplied", 
 
   assert.equal(output.language, "Persian");
   assert.equal(output.creativeBrief.productionLanguage, "Persian");
-
   assert.equal(output.createdBy, "scriptwriter");
 
   assert.equal(output.projectContext.id, 7);
@@ -350,8 +363,45 @@ test("Scriptwriter uses character language when task language is not supplied", 
   );
 
   assert.equal(totalPercentage, 100);
-
   assert.equal(rows.get(taskId).status, "completed");
+
+  const screenplayTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_screenplay_generate"
+  );
+
+  assert.equal(screenplayTasks.length, 1);
+  assert.equal(screenplayTasks[0].status, "queued");
+  assert.equal(screenplayTasks[0].agent_role, "scriptwriter");
+
+  assert.equal(runtime.aiCalls, 0);
+});
+
+test("English character language selects the free deterministic screenplay route", async () => {
+  const { DB, rows } = createDatabase("English");
+  const runtime = createEnv(DB);
+
+  const { taskId, output } = await createAndRunOutline({
+    DB,
+    env: runtime.env
+  });
+
+  assert.equal(output.language, "English");
+  assert.equal(output.creativeBrief.productionLanguage, "English");
+  assert.equal(rows.get(taskId).status, "completed");
+
+  const screenplayTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_screenplay_template_draft"
+  );
+
+  assert.equal(screenplayTasks.length, 1);
+  assert.equal(screenplayTasks[0].status, "queued");
+  assert.equal(screenplayTasks[0].agent_role, "scriptwriter");
+
+  const multilingualTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_screenplay_generate"
+  );
+
+  assert.equal(multilingualTasks.length, 0);
   assert.equal(runtime.aiCalls, 0);
 });
 
@@ -381,7 +431,7 @@ test("main Worker rejects Scriptwriter task creation without authorization", asy
   assert.equal(response.status, 401);
 });
 
-console.log("Main Worker Scriptwriter language fallback tests passed.");
-console.log("Character language propagation verified.");
+console.log("Main Worker Scriptwriter language routing tests passed.");
+console.log("English deterministic and multilingual approval routes verified.");
 console.log("Sensitive context fields are excluded.");
 console.log("No external AI calls or paid services were used.");
