@@ -118,7 +118,7 @@ function normalizePositiveId(value) {
 }
 
 function summarizePlan(task, plan) {
-  return {
+  const summary = {
     taskId: normalizePositiveId(task.id),
     projectId: normalizePositiveId(task.project_id),
     characterId: normalizePositiveId(task.character_id),
@@ -139,6 +139,31 @@ function summarizePlan(task, plan) {
     generationEnabled: false,
     paidGenerationEnabled: false
   };
+
+  const decision = task.latest_review_decision;
+
+  if (
+    decision === "approved" ||
+    decision === "rejected"
+  ) {
+    summary.latestReview = {
+      decision,
+      reviewedBy: normalizeText(
+        task.latest_reviewed_by,
+        100
+      ),
+      note: normalizeText(
+        task.latest_review_note,
+        2000
+      ),
+      createdAt: normalizeText(
+        task.latest_review_created_at,
+        50
+      )
+    };
+  }
+
+  return summary;
 }
 
 export async function handleVisualExecutionPlanListRoute(
@@ -180,22 +205,32 @@ export async function handleVisualExecutionPlanListRoute(
   try {
     const result = await env.DB.prepare(`
       SELECT
-        id,
-        project_id,
-        character_id,
-        content_id,
-        agent_role,
-        task_type,
-        status,
-        output_data,
-        created_at,
-        completed_at
-      FROM agent_tasks
+        task.id,
+        task.project_id,
+        task.character_id,
+        task.content_id,
+        task.agent_role,
+        task.task_type,
+        task.status,
+        task.output_data,
+        task.created_at,
+        task.completed_at,
+        latest_review.decision AS latest_review_decision,
+        latest_review.reviewed_by AS latest_reviewed_by,
+        latest_review.review_note AS latest_review_note,
+        latest_review.created_at AS latest_review_created_at
+      FROM agent_tasks AS task
+      LEFT JOIN visual_execution_plan_reviews AS latest_review
+        ON latest_review.id = (
+          SELECT MAX(review.id)
+          FROM visual_execution_plan_reviews AS review
+          WHERE review.execution_plan_task_id = task.id
+        )
       WHERE
-        task_type = 'episode_visual_execution_plan_create'
-        AND agent_role = 'visual_director'
-        AND status = 'completed'
-      ORDER BY id DESC
+        task.task_type = 'episode_visual_execution_plan_create'
+        AND task.agent_role = 'visual_director'
+        AND task.status = 'completed'
+      ORDER BY task.id DESC
       LIMIT ?
     `).bind(MAX_SCAN_LIMIT).all();
 
