@@ -2,6 +2,7 @@
 const QUEUED_STALE_AFTER_HOURS = 24;
 const PROCESSING_STALE_AFTER_MINUTES = 30;
 const STALE_TASK_DETAILS_LIMIT = 50;
+const TASK_HISTORY_MAX_LIMIT = 50;
 
 const TASK_SUMMARY_SQL = `
   SELECT
@@ -71,6 +72,25 @@ const STALE_TASK_DETAILS_SQL = `
   LIMIT ${STALE_TASK_DETAILS_LIMIT}
 `;
 
+const TASK_HISTORY_SQL = `
+  SELECT
+    id,
+    project_id,
+    character_id,
+    content_id,
+    agent_role AS agent_id,
+    task_type,
+    status,
+    priority,
+    attempts,
+    created_at,
+    started_at,
+    completed_at
+  FROM agent_tasks
+  ORDER BY id DESC
+  LIMIT ?
+`;
+
 function normalizeCount(value) {
   const number = Number(value ?? 0);
 
@@ -91,6 +111,18 @@ function normalizeSafeText(value, maxLength = 128) {
   return typeof value === "string"
     ? value.trim().slice(0, maxLength)
     : "";
+}
+
+function normalizeOptionalId(value) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  const number = Number(value);
+
+  return Number.isSafeInteger(number) && number > 0
+    ? number
+    : null;
 }
 
 export async function getAgentTaskSummary({ db } = {}) {
@@ -163,6 +195,59 @@ export async function getAgentTaskSummary({ db } = {}) {
   };
 }
 
+export async function getAgentTaskHistory({
+  db,
+  limit = 20
+} = {}) {
+  if (!db || typeof db.prepare !== "function") {
+    throw new Error("Agent task database is unavailable.");
+  }
+
+  const safeLimit = Number(limit);
+
+  if (
+    !Number.isSafeInteger(safeLimit) ||
+    safeLimit < 1 ||
+    safeLimit > TASK_HISTORY_MAX_LIMIT
+  ) {
+    throw new Error("Task history limit must be an integer from 1 to 50.");
+  }
+
+  let result;
+
+  try {
+    result = await db
+      .prepare(TASK_HISTORY_SQL)
+      .bind(safeLimit)
+      .all();
+  } catch {
+    throw new Error("Agent task history query failed.");
+  }
+
+  if (!result || !Array.isArray(result.results)) {
+    throw new Error("Invalid agent task history result.");
+  }
+
+  return result.results.map(row => ({
+    taskId: normalizeCount(row.id),
+    projectId: normalizeOptionalId(row.project_id),
+    characterId: normalizeOptionalId(row.character_id),
+    contentId: normalizeOptionalId(row.content_id),
+    agentId: normalizeSafeText(row.agent_id, 128),
+    taskType: normalizeSafeText(row.task_type, 128),
+    status: normalizeSafeText(row.status, 50),
+    priority: normalizeCount(row.priority),
+    attempts: normalizeCount(row.attempts),
+    createdAt: normalizeTimestamp(row.created_at),
+    startedAt: normalizeTimestamp(row.started_at),
+    completedAt: normalizeTimestamp(row.completed_at)
+  })).filter(task =>
+    task.taskId > 0 &&
+    task.agentId.length > 0 &&
+    task.taskType.length > 0
+  );
+}
+
 export async function getStaleAgentTaskDetails({ db } = {}) {
   if (!db || typeof db.prepare !== "function") {
     throw new Error("Agent task database is unavailable.");
@@ -179,7 +264,7 @@ export async function getStaleAgentTaskDetails({ db } = {}) {
   }
 
   if (!result || !Array.isArray(result.results)) {
-    throw new Error("Invalid stale agent task query result.");
+    throw new Error("Invalid agent task query result.");
   }
 
   return result.results.map(row => ({
