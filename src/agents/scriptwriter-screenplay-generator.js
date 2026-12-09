@@ -129,12 +129,18 @@ function buildPrompt({
   outline,
   characterRoster
 }) {
+  const productionLanguage =
+    typeof outline.language === "string" &&
+    outline.language.trim()
+      ? outline.language.trim()
+      : "English";
+
   const creativeInput = {
     title: outline.title,
     topic: outline.topic,
     genre: outline.genre,
     targetAudience: outline.targetAudience,
-    language: outline.language,
+    language: productionLanguage,
     durationMinutes: outline.durationMinutes,
     logline: outline.logline,
     creativeBrief: outline.creativeBrief,
@@ -200,6 +206,11 @@ function buildPrompt({
       content: [
         "You are the professional Scriptwriter agent of Virtual Characters Studio.",
         "Create an original, cinematic, production-ready episode screenplay.",
+        `Write the entire screenplay in ${productionLanguage}.`,
+        `All scene headings, locations, time descriptions, visual descriptions, actions, dialogue, delivery notes, camera shot descriptions, camera movements, visual prompts, creative direction and production text must be written in ${productionLanguage}.`,
+        "The language field must contain the exact production language supplied in the approved creative input.",
+        "Do not switch languages or mix languages unless a specific phrase or name genuinely belongs to another language within the story.",
+        "Keep proper names and character names consistent with the supplied character roster.",
         "Return exactly one valid JSON object and no Markdown.",
         "Follow the supplied schema exactly.",
         "Do not add fields that are not present in the schema.",
@@ -223,7 +234,8 @@ function buildPrompt({
     {
       role: "user",
       content: [
-        "Create the complete screenplay from this approved episode outline.",
+        `Create the complete screenplay from this approved episode outline in ${productionLanguage}.`,
+        `Every human-readable text value in the returned JSON must use ${productionLanguage}.`,
         "The exact required JSON structure is:",
         JSON.stringify(schema),
         "Approved creative input:",
