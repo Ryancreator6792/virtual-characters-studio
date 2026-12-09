@@ -81,6 +81,63 @@ test("Missing Spanish translations use English fallback", () => {
   );
 });
 
+test("Brazilian Portuguese messages are available", () => {
+  const messages = getMessages("pt-BR");
+
+  assert.equal(
+    messages.app.tagline,
+    "Crie, gerencie e desenvolva personagens virtuais."
+  );
+
+  assert.equal(messages.common.save, "Salvar");
+  assert.equal(messages.navigation.dashboard, "Painel principal");
+});
+
+test("Brazilian Portuguese translations are used instead of English", () => {
+  assert.equal(translate("pt-BR", "common.save"), "Salvar");
+  assert.equal(translate("pt-BR", "common.cancel"), "Cancelar");
+  assert.equal(translate("pt-BR", "characters.create"), "Criar personagem");
+  assert.equal(
+    translate("pt-BR", "navigation.characters"),
+    "Personagens"
+  );
+});
+
+test("Brazilian Portuguese translator instances keep their selected locale", () => {
+  const t = createTranslator("pt-BR");
+
+  assert.equal(t("common.save"), "Salvar");
+  assert.equal(t("navigation.dashboard"), "Painel principal");
+});
+
+test("Brazilian Portuguese language configuration is correct", () => {
+  const config = getI18nConfig("pt-BR");
+
+  assert.equal(config.locale, "pt-BR");
+  assert.equal(config.language, "Portuguese (Brazil)");
+  assert.equal(config.nativeName, "Português (Brasil)");
+  assert.equal(config.direction, "ltr");
+  assert.equal(config.messages.common.save, "Salvar");
+});
+
+test("Portuguese locale aliases resolve to Brazilian Portuguese", () => {
+  assert.equal(resolveLocale("pt"), "pt-BR");
+  assert.equal(resolveLocale("pt_BR"), "pt-BR");
+  assert.equal(resolveLocale("pt-br"), "pt-BR");
+});
+
+test("Missing Portuguese translations use English fallback", () => {
+  assert.equal(
+    translate("pt-BR", "unknown.key"),
+    "unknown.key"
+  );
+
+  assert.equal(
+    translate("pt-BR", "unknown.key", "Custom fallback"),
+    "Custom fallback"
+  );
+});
+
 test("Nested English translation keys work", () => {
   assert.equal(
     translate("en", "navigation.dashboard"),
