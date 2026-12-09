@@ -9,6 +9,7 @@ import { handleObserverRoute } from "./agents/observer-route.js";
 import { handleObserverDashboardPageRoute } from "./agents/observer-dashboard-page.js";
 import { handleAgentTaskQueueDashboardPageRoute } from "./agents/agent-task-queue-dashboard-page.js";
 import { handleAgentTaskAllocationDashboardPageRoute } from "./agents/agent-task-allocation-dashboard-page.js";
+import { handleVisualExecutionPlanReviewDashboardPageRoute } from "./agents/visual-execution-plan-review-dashboard-page.js";
 import { handleAgentTaskRoute } from "./agents/agent-task-route.js";
 import { handleAgentTaskQueueRoute } from "./agents/agent-task-queue-route.js";
 import { handleAgentTaskAllocationRoute } from "./agents/agent-task-allocation-route.js";
@@ -125,6 +126,14 @@ export default {
 
     if (agentTaskAllocationDashboardResponse) {
       return agentTaskAllocationDashboardResponse;
+    }
+
+    // Owner Visual Execution Plan Review Dashboard
+    const visualReviewDashboardResponse =
+      await handleVisualExecutionPlanReviewDashboardPageRoute(request);
+
+    if (visualReviewDashboardResponse) {
+      return visualReviewDashboardResponse;
     }
 
     // Secure, read-only System Observer endpoint
