@@ -30,11 +30,7 @@ test("English is the default language", () => {
 test("English messages are available", () => {
   const messages = getMessages("en");
 
-  assert.equal(
-    messages.app.name,
-    "Virtual Characters Studio"
-  );
-
+  assert.equal(messages.app.name, "Virtual Characters Studio");
   assert.equal(messages.common.save, "Save");
 });
 
@@ -65,16 +61,8 @@ test("Spanish translator instances keep their selected locale", () => {
 });
 
 test("Missing Spanish translations use English fallback", () => {
-  assert.equal(
-    translate("es", "common.save"),
-    "Guardar"
-  );
-
-  assert.equal(
-    translate("es", "unknown.key"),
-    "unknown.key"
-  );
-
+  assert.equal(translate("es", "common.save"), "Guardar");
+  assert.equal(translate("es", "unknown.key"), "unknown.key");
   assert.equal(
     translate("es", "unknown.key", "Custom fallback"),
     "Custom fallback"
@@ -127,11 +115,7 @@ test("Portuguese locale aliases resolve to Brazilian Portuguese", () => {
 });
 
 test("Missing Portuguese translations use English fallback", () => {
-  assert.equal(
-    translate("pt-BR", "unknown.key"),
-    "unknown.key"
-  );
-
+  assert.equal(translate("pt-BR", "unknown.key"), "unknown.key");
   assert.equal(
     translate("pt-BR", "unknown.key", "Custom fallback"),
     "Custom fallback"
@@ -175,11 +159,7 @@ test("German language configuration is correct", () => {
 });
 
 test("Missing German translations use English fallback", () => {
-  assert.equal(
-    translate("de", "unknown.key"),
-    "unknown.key"
-  );
-
+  assert.equal(translate("de", "unknown.key"), "unknown.key");
   assert.equal(
     translate("de", "unknown.key", "Custom fallback"),
     "Custom fallback"
@@ -223,13 +203,59 @@ test("French language configuration is correct", () => {
 });
 
 test("Missing French translations use English fallback", () => {
-  assert.equal(
-    translate("fr", "unknown.key"),
-    "unknown.key"
-  );
-
+  assert.equal(translate("fr", "unknown.key"), "unknown.key");
   assert.equal(
     translate("fr", "unknown.key", "Custom fallback"),
+    "Custom fallback"
+  );
+});
+
+test("Russian messages are available", () => {
+  const messages = getMessages("ru");
+
+  assert.equal(
+    messages.app.tagline,
+    "Создавайте, управляйте и развивайте виртуальных персонажей."
+  );
+
+  assert.equal(messages.common.save, "Сохранить");
+  assert.equal(messages.navigation.dashboard, "Панель управления");
+});
+
+test("Russian translations are used instead of English", () => {
+  assert.equal(translate("ru", "common.save"), "Сохранить");
+  assert.equal(translate("ru", "common.cancel"), "Отмена");
+  assert.equal(
+    translate("ru", "characters.create"),
+    "Создать персонажа"
+  );
+  assert.equal(
+    translate("ru", "navigation.characters"),
+    "Персонажи"
+  );
+});
+
+test("Russian translator instances keep their selected locale", () => {
+  const t = createTranslator("ru");
+
+  assert.equal(t("common.save"), "Сохранить");
+  assert.equal(t("navigation.dashboard"), "Панель управления");
+});
+
+test("Russian language configuration is correct", () => {
+  const config = getI18nConfig("ru");
+
+  assert.equal(config.locale, "ru");
+  assert.equal(config.language, "Russian");
+  assert.equal(config.nativeName, "Русский");
+  assert.equal(config.direction, "ltr");
+  assert.equal(config.messages.common.save, "Сохранить");
+});
+
+test("Missing Russian translations use English fallback", () => {
+  assert.equal(translate("ru", "unknown.key"), "unknown.key");
+  assert.equal(
+    translate("ru", "unknown.key", "Custom fallback"),
     "Custom fallback"
   );
 });
