@@ -147,6 +147,9 @@ jobs:
       - name: Run Internationalization Engine tests
         run: node --experimental-default-type=module tests/i18n-engine.test.mjs
 
+      - name: Run Internationalization Browser tests
+        run: node --experimental-default-type=module tests/i18n-browser.test.mjs
+
       - name: Run Agent Task Runner tests
         run: node --experimental-default-type=module tests/agent-task-runner.test.mjs
 
