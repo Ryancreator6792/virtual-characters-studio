@@ -14,8 +14,9 @@ h1{font-size:24px}
 h2{font-size:19px}
 p{color:#aab6d3;line-height:1.9}
 .panel,.task{background:#151e33;border:1px solid #293653;border-radius:14px;padding:17px;margin:15px 0}
-input,textarea,button{width:100%;padding:13px;border-radius:9px;font-size:15px;margin:8px 0}
-input,textarea{background:#0b1020;color:white;border:1px solid #344362}
+input,select,textarea,button{width:100%;padding:13px;border-radius:9px;font-size:15px;margin:8px 0}
+input,select,textarea{background:#0b1020;color:white;border:1px solid #344362}
+select option{background:#151e33;color:white}
 textarea{min-height:90px;resize:vertical}
 button{border:0;color:white;background:#4778ed;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5;cursor:wait}
@@ -54,6 +55,19 @@ button.secondary{background:#344362}
 <label for="token">توکن مدیر</label>
 <input id="token" type="password" autocomplete="off"
 placeholder="ADMIN_API_TOKEN">
+
+<button id="listButton" class="secondary" type="button">
+دریافت فهرست طرح‌های آماده
+</button>
+
+<label for="planSelect">انتخاب طرح تصویری آماده</label>
+<select id="planSelect" disabled>
+<option value="">ابتدا فهرست طرح‌ها را دریافت کن</option>
+</select>
+
+<p class="muted">
+با انتخاب یک طرح، شناسهٔ آن به‌طور خودکار در کادر پایین قرار می‌گیرد.
+</p>
 
 <label for="taskId">شناسهٔ وظیفهٔ برنامهٔ تصویری</label>
 <input id="taskId" type="number" min="1" step="1"
@@ -108,9 +122,11 @@ placeholder="برای نمونه: ظاهر شخصیت در نمای دوم با�
 </main>
 
 <script>
+const listButton = document.getElementById("listButton");
 const loadButton = document.getElementById("loadButton");
 const approveButton = document.getElementById("approveButton");
 const rejectButton = document.getElementById("rejectButton");
+const planSelect = document.getElementById("planSelect");
 const message = document.getElementById("message");
 
 let currentTaskId = null;
@@ -155,9 +171,90 @@ function showMessage(text, type = "muted") {
 }
 
 function setBusy(busy) {
+  listButton.disabled = busy;
   loadButton.disabled = busy;
   approveButton.disabled = busy;
   rejectButton.disabled = busy;
+}
+
+async function loadPlanList() {
+  const token = document.getElementById("token").value.trim();
+
+  if (!token) {
+    showMessage("ابتدا توکن مدیر را وارد کن.", "bad");
+    return;
+  }
+
+  setBusy(true);
+  planSelect.disabled = true;
+  planSelect.innerHTML =
+    '<option value="">در حال دریافت فهرست...</option>';
+
+  showMessage("در حال دریافت فهرست طرح‌های تصویری آماده...");
+
+  try {
+    const response = await fetch(
+      "/api/visual-execution-plans?limit=50",
+      {
+        method: "GET",
+        headers: {
+          "Authorization": "Bearer " + token
+        },
+        cache: "no-store"
+      }
+    );
+
+    const body = await response.json();
+
+    if (!response.ok || body.success !== true) {
+      throw new Error(
+        response.status === 401
+          ? "توکن مدیر معتبر نیست."
+          : "دریافت فهرست ناموفق بود. HTTP " + response.status
+      );
+    }
+
+    if (!Array.isArray(body.plans)) {
+      throw new Error("ساختار فهرست دریافتی معتبر نیست.");
+    }
+
+    if (body.plans.length === 0) {
+      planSelect.innerHTML =
+        '<option value="">هنوز طرح تصویری آماده‌ای وجود ندارد</option>';
+      planSelect.disabled = true;
+      showMessage("هیچ طرح تصویری آماده‌ای پیدا نشد.", "warn");
+      return;
+    }
+
+    planSelect.innerHTML =
+      '<option value="">یک طرح را انتخاب کن</option>' +
+      body.plans.map(plan => {
+        const title = plan.title || "بدون عنوان";
+        const scenes = number(plan.totalScenes);
+        const id = Number(plan.taskId);
+
+        return '<option value="' + safe(id) + '">' +
+          'شناسه ' + safe(number(id)) +
+          ' | ' + safe(title) +
+          ' | ' + scenes + ' صحنه' +
+        '</option>';
+      }).join("");
+
+    planSelect.disabled = false;
+
+    showMessage(
+      number(body.plans.length) + " طرح آماده دریافت شد. یکی را انتخاب کن.",
+      "good"
+    );
+
+  } catch (error) {
+    planSelect.innerHTML =
+      '<option value="">دریافت فهرست ناموفق بود</option>';
+    planSelect.disabled = true;
+    showMessage(error.message || "دریافت فهرست ناموفق بود.", "bad");
+  } finally {
+    setBusy(false);
+  }
 }
 
 function renderJobs(plan) {
@@ -441,7 +538,16 @@ async function loadHistoryOnly() {
   renderHistory(body.reviews);
 }
 
+listButton.addEventListener("click", loadPlanList);
 loadButton.addEventListener("click", loadPlan);
+
+planSelect.addEventListener("change", () => {
+  document.getElementById("taskId").value = planSelect.value;
+
+  if (planSelect.value) {
+    showMessage("طرح انتخاب شد. حالا دکمهٔ نمایش طرح تصویری را بزن.", "good");
+  }
+});
 
 approveButton.addEventListener("click", () => {
   submitReview("approved");
