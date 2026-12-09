@@ -9,6 +9,7 @@ import { handleObserverRoute } from "./agents/observer-route.js";
 import { handleObserverDashboardPageRoute } from "./agents/observer-dashboard-page.js";
 import { handleAgentTaskQueueDashboardPageRoute } from "./agents/agent-task-queue-dashboard-page.js";
 import { handleAgentTaskAllocationDashboardPageRoute } from "./agents/agent-task-allocation-dashboard-page.js";
+import { handleAgentTaskHistoryDashboardPageRoute } from "./agents/agent-task-history-dashboard-page.js";
 import { handleVisualExecutionPlanReviewDashboardPageRoute } from "./agents/visual-execution-plan-review-dashboard-page.js";
 import { handleAgentTaskRoute } from "./agents/agent-task-route.js";
 import { handleAgentTaskQueueRoute } from "./agents/agent-task-queue-route.js";
@@ -127,6 +128,14 @@ export default {
 
     if (agentTaskAllocationDashboardResponse) {
       return agentTaskAllocationDashboardResponse;
+    }
+
+    // Read-only Agent Task History Dashboard
+    const agentTaskHistoryDashboardResponse =
+      await handleAgentTaskHistoryDashboardPageRoute(request);
+
+    if (agentTaskHistoryDashboardResponse) {
+      return agentTaskHistoryDashboardResponse;
     }
 
     // Owner Visual Execution Plan Review Dashboard
