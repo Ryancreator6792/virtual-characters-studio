@@ -289,8 +289,8 @@ test("does not execute a content task more than once", async () => {
   assert.equal(second.reason, "task_not_queued");
 });
 
-test("routes screenplay generation through the runner and blocks it without cost approval", async () => {
-  const { db } = createDatabase();
+test("blocks screenplay generation before claiming it without owner approval", async () => {
+  const { db, rows } = createDatabase();
 
   let aiCalls = 0;
 
@@ -337,14 +337,20 @@ test("routes screenplay generation through the runner and blocks it without cost
   });
 
   assert.equal(result.executed, false);
-  assert.equal(result.failed, true);
-  assert.equal(result.reason, "task_execution_failed");
-  assert.equal(result.task.status, "failed");
-  assert.equal(result.task.attempts, 1);
+  assert.equal(result.failed, undefined);
+  assert.equal(result.reason, "owner_approval_required");
+  assert.equal(result.authorization.allowed, false);
+  assert.equal(
+    result.authorization.reason,
+    "owner_approval_required"
+  );
+  assert.equal(result.task.status, "queued");
+  assert.equal(result.task.attempts, 0);
+  assert.equal(rows.get(created.task.id).status, "queued");
   assert.equal(aiCalls, 0);
 });
 
 console.log("Agent Task Runner Content tests passed.");
 console.log("Scriptwriter authorization checks passed.");
-console.log("Screenplay runner integration and budget guard passed.");
+console.log("Owner approval is enforced before task claiming.");
 console.log("No external AI calls or paid services were used.");
