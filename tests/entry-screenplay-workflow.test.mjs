@@ -400,12 +400,10 @@ test("Worker blocks screenplay generation without explicit cost approval", async
   assert.equal(result.authorization.allowed, false);
   assert.equal(result.authorization.reason, "owner_approval_required");
 
-  // A denied task must remain queued and must not be claimed.
   assert.equal(result.task.status, "queued");
   assert.equal(rows.get(taskId).status, "queued");
   assert.equal(rows.get(taskId).attempts, 0);
 
-  // No AI call and no production task may be created.
   assert.equal(runtime.aiCalls, 0);
 
   assert.equal(
@@ -416,7 +414,7 @@ test("Worker blocks screenplay generation without explicit cost approval", async
   );
 });
 
-test("Worker completes Scriptwriter to Production Manager workflow end to end", async () => {
+test("Worker completes the full screenplay to visual execution workflow", async () => {
   const { DB, rows, reservations } = createDatabase({
     budgetEnabled: true
   });
@@ -517,11 +515,200 @@ test("Worker completes Scriptwriter to Production Manager workflow end to end", 
   assert.equal(shotPlan.productionSummary.totalScenes, 1);
   assert.equal(shotPlan.productionSummary.totalShots, 1);
   assert.equal(shotPlan.scenes[0].shots[0].shotNumber, 1);
-
   assert.equal(rows.get(productionTask.id).status, "completed");
 
+  // Production Manager must automatically create a Visual Director task.
+  const visualPackTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_visual_pack_create"
+  );
+
+  assert.equal(visualPackTasks.length, 1);
+
+  const visualPackTask = visualPackTasks[0];
+
+  assert.equal(visualPackTask.agent_role, "visual_director");
+  assert.equal(visualPackTask.status, "queued");
+  assert.equal(visualPackTask.project_id, 7);
+  assert.equal(visualPackTask.character_id, 12);
+
+  const visualPackInput = JSON.parse(visualPackTask.input_data);
+
+  assert.equal(
+    visualPackInput.sourceShotPlanTaskId,
+    productionTask.id
+  );
+
+  const visualPackRunResponse = await worker.fetch(
+    request(`/api/agent-tasks/${visualPackTask.id}/run`, "POST", {
+      agentId: "visual_director"
+    }),
+    runtime.env,
+    {}
+  );
+
+  assert.equal(visualPackRunResponse.status, 200);
+
+  const visualPackRun = await visualPackRunResponse.json();
+
+  assert.equal(visualPackRun.success, true);
+  assert.equal(visualPackRun.executed, true);
+  assert.equal(visualPackRun.task.status, "completed");
+
+  const visualPack = visualPackRun.task.outputData;
+
+  assert.equal(
+    visualPack.documentType,
+    "episode_visual_production_pack"
+  );
+
+  assert.equal(
+    visualPack.generationMode,
+    "deterministic_transform"
+  );
+
+  assert.equal(visualPack.sourceShotPlan.title, screenplay.title);
+  assert.equal(visualPack.sourceShotPlan.totalScenes, 1);
+  assert.equal(visualPack.sourceShotPlan.totalAssets, 1);
+  assert.equal(visualPack.assets.length, 1);
+  assert.equal(visualPack.assets[0].assetId, "scene-1-shot-1");
+  assert.equal(visualPack.assets[0].aspectRatio, "16:9");
+  assert.equal(visualPack.assets[0].status, "draft");
+  assert.equal(visualPack.assets[0].requiresHumanReview, true);
+
+  assert.equal(
+    visualPack.productionSafety.mediaGenerationEnabled,
+    false
+  );
+
+  assert.equal(
+    visualPack.productionSafety.externalAiCallsEnabled,
+    false
+  );
+
+  assert.equal(
+    visualPack.productionSafety.paidGenerationEnabled,
+    false
+  );
+
+  assert.equal(
+    visualPack.productionSafety.publishingEnabled,
+    false
+  );
+
+  assert.equal(rows.get(visualPackTask.id).status, "completed");
+
+  // A completed visual pack must create the next Visual Director task.
+  const executionTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_visual_execution_plan_create"
+  );
+
+  assert.equal(executionTasks.length, 1);
+
+  const executionTask = executionTasks[0];
+
+  assert.equal(executionTask.agent_role, "visual_director");
+  assert.equal(executionTask.status, "queued");
+  assert.equal(executionTask.project_id, 7);
+  assert.equal(executionTask.character_id, 12);
+
+  const executionInput = JSON.parse(executionTask.input_data);
+
+  assert.equal(
+    executionInput.sourceVisualPackTaskId,
+    visualPackTask.id
+  );
+
+  const executionRunResponse = await worker.fetch(
+    request(`/api/agent-tasks/${executionTask.id}/run`, "POST", {
+      agentId: "visual_director"
+    }),
+    runtime.env,
+    {}
+  );
+
+  assert.equal(executionRunResponse.status, 200);
+
+  const executionRun = await executionRunResponse.json();
+
+  assert.equal(executionRun.success, true);
+  assert.equal(executionRun.executed, true);
+  assert.equal(executionRun.task.status, "completed");
+
+  const executionPlan = executionRun.task.outputData;
+
+  assert.equal(
+    executionPlan.documentType,
+    "episode_visual_execution_plan"
+  );
+
+  assert.equal(
+    executionPlan.generationMode,
+    "deterministic_transform"
+  );
+
+  assert.equal(
+    executionPlan.sourceVisualPack.title,
+    screenplay.title
+  );
+
+  assert.equal(executionPlan.executionSummary.totalJobs, 1);
+  assert.equal(executionPlan.executionSummary.totalBatches, 1);
+  assert.equal(executionPlan.executionSummary.plannedJobs, 1);
+  assert.equal(executionPlan.executionSummary.approvedJobs, 0);
+  assert.equal(executionPlan.batches.length, 1);
+  assert.equal(executionPlan.batches[0].jobCount, 1);
+
+  const visualJob = executionPlan.batches[0].jobs[0];
+
+  assert.equal(visualJob.status, "planned");
+  assert.equal(visualJob.generationEnabled, false);
+  assert.equal(visualJob.provider, null);
+  assert.equal(visualJob.model, null);
+  assert.equal(visualJob.outputType, "image");
+  assert.equal(visualJob.aspectRatio, "16:9");
+  assert.equal(visualJob.requiresHumanReview, true);
+
+  assert.equal(
+    executionPlan.executionPolicy.mode,
+    "review_only"
+  );
+
+  assert.equal(
+    executionPlan.executionPolicy.status,
+    "awaiting_human_review"
+  );
+
+  assert.equal(
+    executionPlan.executionPolicy.executionEnabled,
+    false
+  );
+
+  assert.equal(
+    executionPlan.executionPolicy.generationEnabled,
+    false
+  );
+
+  assert.equal(
+    executionPlan.executionPolicy.externalAiCallsEnabled,
+    false
+  );
+
+  assert.equal(
+    executionPlan.executionPolicy.paidGenerationEnabled,
+    false
+  );
+
+  assert.equal(
+    executionPlan.executionPolicy.publishingEnabled,
+    false
+  );
+
+  assert.equal(rows.get(executionTask.id).status, "completed");
+
+  // The entire visual workflow must not make additional AI calls.
   assert.equal(runtime.aiCalls, 1);
 
+  // Only the approved screenplay generation uses the budget system.
   assert.equal(reservations.size, 1);
 
   const reservation = [...reservations.values()][0];
@@ -532,7 +719,14 @@ test("Worker completes Scriptwriter to Production Manager workflow end to end", 
 
   assert.equal(
     [...rows.values()].filter(
-      row => row.task_type === "episode_shot_plan_create"
+      row => row.task_type === "episode_visual_pack_create"
+    ).length,
+    1
+  );
+
+  assert.equal(
+    [...rows.values()].filter(
+      row => row.task_type === "episode_visual_execution_plan_create"
     ).length,
     1
   );
@@ -541,7 +735,8 @@ test("Worker completes Scriptwriter to Production Manager workflow end to end", 
 console.log("Worker Screenplay Workflow integration tests passed.");
 console.log("Budget approval enforcement verified.");
 console.log("Scriptwriter screenplay generation verified.");
-console.log("Automatic Production Manager task creation verified.");
-console.log("Production Shot Plan generation and persistence verified.");
-console.log("AI gateway budget reservation and settlement verified.");
-console.log("No real external AI service or paid operation was used.");
+console.log("Production Shot Plan generation verified.");
+console.log("Visual Director Production Pack generation verified.");
+console.log("Visual Execution Plan generation verified.");
+console.log("Automatic task handoffs verified.");
+console.log("No paid image generation or external AI call was used.");
