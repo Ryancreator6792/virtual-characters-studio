@@ -72,6 +72,46 @@ test("Character Studio defaults to English and supports RTL languages", async ()
   assert.match(html, /"ar"/);
 });
 
+test("Content generation language has ten independent suggestions", async () => {
+  const { html } = await getStudioPage();
+
+  assert.match(html, /createContentLanguageSuggestions/);
+  assert.match(html, /contentLanguageOptions/);
+  assert.match(html, /document\.getElementById\("language"\)/);
+  assert.match(html, /languageInput\.setAttribute\("list",\s*datalist\.id\)/);
+
+  const suggestions = [
+    '"English"',
+    '"Spanish"',
+    '"Portuguese (Brazil)"',
+    '"German"',
+    '"French"',
+    '"Russian"',
+    '"Persian"',
+    '"Arabic"',
+    '"Turkish"',
+    '"Chinese (Simplified)"'
+  ];
+
+  for (const language of suggestions) {
+    assert.ok(
+      html.includes(language),
+      `Missing content language suggestion: ${language}`
+    );
+  }
+
+  assert.match(
+    html,
+    /aria-label",\s*"Content generation language"/
+  );
+
+  assert.match(html, /const storageKey = "vcs_locale"/);
+  assert.doesNotMatch(
+    html,
+    /localStorage\.setItem\([^,]*languageInput/
+  );
+});
+
 test("Character Studio remembers only the selected language", async () => {
   const { html } = await getStudioPage();
 
@@ -137,5 +177,6 @@ test("Health endpoint remains unaffected by browser localization", async () => {
 
 console.log("Character Studio internationalization integration tests passed.");
 console.log("Language selector, ten locales and RTL behavior verified.");
+console.log("Content generation language suggestions verified.");
 console.log("Language preference persistence and token safety verified.");
 console.log("No database or AI calls were made.");
