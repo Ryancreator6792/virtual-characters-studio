@@ -6,6 +6,7 @@ import de from "./messages/de.js";
 import fr from "./messages/fr.js";
 import ru from "./messages/ru.js";
 import fa from "./messages/fa.js";
+import tr from "./messages/tr.js";
 
 import {
   DEFAULT_LOCALE,
@@ -22,7 +23,8 @@ const MESSAGE_CATALOGS = Object.freeze({
   de,
   fr,
   ru,
-  fa
+  fa,
+  tr
 });
 
 function readMessage(catalog, key) {
