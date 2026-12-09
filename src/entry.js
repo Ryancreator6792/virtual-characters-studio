@@ -120,11 +120,46 @@ function localizationScript() {
     }
   }
 
+  function createContentLanguageSuggestions(){
+    const languageInput = document.getElementById("language");
+
+    if(!languageInput || languageInput.tagName !== "INPUT"){
+      return;
+    }
+
+    const suggestions = [
+      "English",
+      "Spanish",
+      "Portuguese (Brazil)",
+      "German",
+      "French",
+      "Russian",
+      "Persian",
+      "Arabic",
+      "Turkish",
+      "Chinese (Simplified)"
+    ];
+
+    const datalist = document.createElement("datalist");
+    datalist.id = "contentLanguageOptions";
+
+    suggestions.forEach(language => {
+      const option = document.createElement("option");
+      option.value = language;
+      datalist.appendChild(option);
+    });
+
+    document.body.appendChild(datalist);
+    languageInput.setAttribute("list", datalist.id);
+    languageInput.setAttribute(
+      "aria-label",
+      "Content generation language"
+    );
+  }
+
   function applyLanguage(locale){
     const language = data.languages.find(item => item.code === locale)
       || data.languages[0];
-
-    const messages = data.messages[language.code];
 
     document.documentElement.lang = language.code;
     document.documentElement.dir = language.direction;
@@ -268,6 +303,7 @@ function localizationScript() {
   }
 
   function initialize(){
+    createContentLanguageSuggestions();
     createLanguageSelector();
     applyLanguage(getSavedLocale());
   }
