@@ -6,7 +6,7 @@ import {
   createDeterministicEpisodeScreenplay
 } from "../src/agents/deterministic-screenplay-generator.js";
 
-function createTask(durationMinutes = 15) {
+function createTask(durationMinutes = 15, language = "English") {
   return {
     id: 100,
     inputData: {
@@ -17,7 +17,7 @@ function createTask(durationMinutes = 15) {
         topic: "The Signal Beneath the Stars",
         genre: "Epic Fantasy / Science Fiction",
         targetAudience: "Global audience",
-        language: "English",
+        language,
         durationMinutes
       }
     }
@@ -36,13 +36,17 @@ function createCharacter() {
   };
 }
 
-test("creates a structured deterministic screenplay", () => {
-  const screenplay = createDeterministicEpisodeScreenplay({
-    task: createTask(),
+function createScreenplay(language = "English", durationMinutes = 15) {
+  return createDeterministicEpisodeScreenplay({
+    task: createTask(durationMinutes, language),
     context: {
       character: createCharacter()
     }
   });
+}
+
+test("creates a structured deterministic screenplay", () => {
+  const screenplay = createScreenplay();
 
   assert.equal(screenplay.documentType, "episode_screenplay");
   assert.equal(screenplay.schemaVersion, "1.0.0");
@@ -52,12 +56,7 @@ test("creates a structured deterministic screenplay", () => {
 });
 
 test("creates the Ragnar first episode with six ordered scenes", () => {
-  const screenplay = createDeterministicEpisodeScreenplay({
-    task: createTask(),
-    context: {
-      character: createCharacter()
-    }
-  });
+  const screenplay = createScreenplay();
 
   assert.equal(screenplay.scenes.length, 6);
   assert.deepEqual(
@@ -71,12 +70,7 @@ test("creates the Ragnar first episode with six ordered scenes", () => {
 
 test("scene durations exactly match the requested episode duration", () => {
   for (const durationMinutes of [1, 5, 15, 30, 60]) {
-    const screenplay = createDeterministicEpisodeScreenplay({
-      task: createTask(durationMinutes),
-      context: {
-        character: createCharacter()
-      }
-    });
+    const screenplay = createScreenplay("English", durationMinutes);
 
     const totalSeconds = screenplay.scenes.reduce(
       (total, scene) => total + scene.estimatedDurationSeconds,
@@ -88,12 +82,7 @@ test("scene durations exactly match the requested episode duration", () => {
 });
 
 test("every scene includes dialogue and camera shots", () => {
-  const screenplay = createDeterministicEpisodeScreenplay({
-    task: createTask(),
-    context: {
-      character: createCharacter()
-    }
-  });
+  const screenplay = createScreenplay();
 
   for (const scene of screenplay.scenes) {
     assert.ok(scene.dialogue.length > 0);
@@ -114,12 +103,7 @@ test("every scene includes dialogue and camera shots", () => {
 });
 
 test("includes the protagonist, guide and antagonist", () => {
-  const screenplay = createDeterministicEpisodeScreenplay({
-    task: createTask(),
-    context: {
-      character: createCharacter()
-    }
-  });
+  const screenplay = createScreenplay();
 
   assert.deepEqual(
     screenplay.characterRoster.map(character => character.name),
@@ -145,20 +129,34 @@ test("rejects an invalid outline", () => {
 
 test("rejects an invalid episode duration", () => {
   assert.throws(
-    () => createDeterministicEpisodeScreenplay({
-      task: createTask(0)
-    }),
+    () => createScreenplay("English", 0),
     /valid episode duration/
   );
 });
 
+test("preserves English as the deterministic template language", () => {
+  const screenplay = createScreenplay("English");
+
+  assert.equal(screenplay.language, "English");
+  assert.equal(screenplay.generationMode, "deterministic_template");
+});
+
+test("rejects Persian production instead of labeling English text as Persian", () => {
+  assert.throws(
+    () => createScreenplay("Persian"),
+    /support English only/
+  );
+});
+
+test("rejects Spanish production instead of labeling English text as Spanish", () => {
+  assert.throws(
+    () => createScreenplay("Spanish"),
+    /support English only/
+  );
+});
+
 test("does not require or call an AI provider", () => {
-  const screenplay = createDeterministicEpisodeScreenplay({
-    task: createTask(),
-    context: {
-      character: createCharacter()
-    }
-  });
+  const screenplay = createScreenplay();
 
   assert.equal(screenplay.generationMode, "deterministic_template");
   assert.equal(screenplay.scenes.length, 6);
@@ -166,4 +164,5 @@ test("does not require or call an AI provider", () => {
 
 console.log("Deterministic Screenplay Generator tests passed.");
 console.log("Ragnar episode structure and duration verified.");
+console.log("Production language validation verified.");
 console.log("No AI provider or paid service was used.");
