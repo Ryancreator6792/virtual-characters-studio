@@ -93,6 +93,29 @@ function readDuration(value) {
   return duration;
 }
 
+function resolveProductionLanguage(input, context) {
+  const project = context?.project || null;
+  const character = context?.character || null;
+
+  const projectLanguage = readText(
+    project?.language,
+    "English",
+    50
+  );
+
+  const characterLanguage = readText(
+    character?.language,
+    projectLanguage,
+    50
+  );
+
+  return readText(
+    input?.language,
+    characterLanguage,
+    50
+  );
+}
+
 function createEpisodeOutline({ task, context = null }) {
   const input = task?.inputData;
 
@@ -113,7 +136,7 @@ function createEpisodeOutline({ task, context = null }) {
   const title = readText(input.title, topic, 200);
   const genre = readText(input.genre, "unspecified", 100);
   const audience = readText(input.audience, "general audience", 200);
-  const language = readText(input.language, "English", 50);
+  const language = resolveProductionLanguage(input, context);
   const durationMinutes = readDuration(input.durationMinutes);
 
   const project = context?.project || null;
