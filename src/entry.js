@@ -18,6 +18,7 @@ import { handleAgentTaskRunRoute } from "./agents/agent-task-run-route.js";
 import { handleVisualExecutionPlanReviewRoute } from "./agents/visual-execution-plan-review-route.js";
 import { handleVisualExecutionPlanListRoute } from "./agents/visual-execution-plan-list-route.js";
 import { handleAgentTaskTestPageRoute } from "./agents/agent-task-test-page.js";
+import { serializeBrowserI18nData } from "./i18n/browser.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -39,13 +40,10 @@ button{background:#2563eb;color:white;border:0;font-size:16px}
 <main>
 <h2>آزمایش مسیر تولید تصویر</h2>
 <p>این تست نباید هیچ تصویر پولی تولید کند.</p>
-
 <label>شناسه کاراکتر</label>
 <input id="characterId" type="number" min="1" value="1">
-
 <label>ADMIN_API_TOKEN</label>
 <input id="token" type="password" autocomplete="off" placeholder="رمز امنیتی">
-
 <button id="testButton" onclick="runTest()">اجرای تست امن</button>
 <div id="result"></div>
 </main>
@@ -55,34 +53,26 @@ async function runTest(){
  const token=document.getElementById("token").value;
  const result=document.getElementById("result");
  const button=document.getElementById("testButton");
-
  if(!id || !/^[1-9][0-9]*$/.test(id)){
   result.textContent="شناسه کاراکتر معتبر وارد کن.";
   return;
  }
-
  if(!token){
   result.textContent="رمز امنیتی را وارد کن.";
   return;
  }
-
  button.disabled=true;
  result.textContent="در حال ارسال درخواست امن...";
-
  try{
   const response=await fetch("/api/characters/"+id+"/portrait",{
    method:"POST",
-   headers:{
-    "Authorization":"Bearer "+token
-   }
+   headers:{"Authorization":"Bearer "+token}
   });
-
   const body=await response.text();
-
   result.textContent=
    "HTTP Status: "+response.status+
-   "\n\nResponse:\n"+body+
-   "\n\nExpected: HTTP 503 - Image generation is disabled.";
+   "\\n\\nResponse:\\n"+body+
+   "\\n\\nExpected: HTTP 503 - Image generation is disabled.";
  }catch(error){
   result.textContent="Connection error: "+error.message;
  }finally{
@@ -94,11 +84,226 @@ async function runTest(){
 </html>`;
 }
 
+function localizationScript() {
+  return `
+<script>
+(function(){
+  const data = ${serializeBrowserI18nData()};
+  const storageKey = "vcs_locale";
+
+  function getSavedLocale(){
+    try{
+      const saved = localStorage.getItem(storageKey);
+      return data.languages.some(item => item.code === saved)
+        ? saved
+        : data.defaultLocale;
+    }catch(error){
+      return data.defaultLocale;
+    }
+  }
+
+  function getMessage(locale, path){
+    const parts = path.split(".");
+    let value = data.messages[locale];
+
+    for(const part of parts){
+      if(!value || typeof value !== "object") return path;
+      value = value[part];
+    }
+
+    return typeof value === "string" ? value : path;
+  }
+
+  function setText(element, locale, key){
+    if(element){
+      element.textContent = getMessage(locale, key);
+    }
+  }
+
+  function applyLanguage(locale){
+    const language = data.languages.find(item => item.code === locale)
+      || data.languages[0];
+
+    const messages = data.messages[language.code];
+
+    document.documentElement.lang = language.code;
+    document.documentElement.dir = language.direction;
+
+    setText(document.querySelector("main > h1"), language.code, "app.name");
+    setText(document.querySelector("main > .sub"), language.code, "app.tagline");
+
+    const headings = document.querySelectorAll(".panel h3");
+    const headingKeys = [
+      "account.securityToken",
+      "characters.create",
+      "characters.title"
+    ];
+
+    headings.forEach((element, index) => {
+      if(headingKeys[index]){
+        setText(element, language.code, headingKeys[index]);
+      }
+    });
+
+    const labels = document.querySelectorAll(".panel label");
+    const labelKeys = [
+      "account.securityToken",
+      "characters.name",
+      "characters.type",
+      "characters.description",
+      "characters.personality",
+      "characters.backstory",
+      "characters.appearance",
+      "characters.voice",
+      "characters.contentLanguage",
+      "characters.targetAudience",
+      "common.status"
+    ];
+
+    labels.forEach((element, index) => {
+      if(labelKeys[index]){
+        setText(element, language.code, labelKeys[index]);
+      }
+    });
+
+    const buttons = document.querySelectorAll(".panel button");
+    setText(buttons[0], language.code, "characters.create");
+    setText(buttons[1], language.code, "common.refresh");
+
+    const tokenInput = document.getElementById("token");
+    if(tokenInput){
+      tokenInput.placeholder = getMessage(
+        language.code,
+        "account.tokenRequired"
+      );
+    }
+
+    const statusOptions = document.querySelectorAll("#status option");
+    const statusLabels = {
+      draft: {
+        en: "Draft", es: "Borrador", "pt-BR": "Rascunho",
+        de: "Entwurf", fr: "Brouillon", ru: "Черновик",
+        fa: "پیش‌نویس", ar: "مسودة", tr: "Taslak", "zh-CN": "草稿"
+      },
+      active: {
+        en: "Active", es: "Activo", "pt-BR": "Ativo",
+        de: "Aktiv", fr: "Actif", ru: "Активен",
+        fa: "فعال", ar: "نشط", tr: "Aktif", "zh-CN": "启用"
+      },
+      paused: {
+        en: "Paused", es: "Pausado", "pt-BR": "Pausado",
+        de: "Pausiert", fr: "En pause", ru: "Приостановлен",
+        fa: "متوقف", ar: "متوقف", tr: "Duraklatıldı", "zh-CN": "已暂停"
+      }
+    };
+
+    statusOptions.forEach(option => {
+      const translations = statusLabels[option.value];
+      if(translations){
+        option.textContent = translations[language.code] || translations.en;
+      }
+    });
+
+    const selectorLabel = document.getElementById("languageLabel");
+    if(selectorLabel){
+      selectorLabel.textContent = getMessage(language.code, "common.language");
+    }
+
+    const selector = document.getElementById("languageSelector");
+    if(selector){
+      selector.value = language.code;
+    }
+
+    const result = document.getElementById("result");
+    if(result && result.dataset.messageKey){
+      result.textContent = getMessage(
+        language.code,
+        result.dataset.messageKey
+      );
+    }
+
+    const emptyState = document.getElementById("characters");
+    if(emptyState && emptyState.dataset.messageKey){
+      emptyState.textContent = getMessage(
+        language.code,
+        emptyState.dataset.messageKey
+      );
+    }
+
+    try{
+      localStorage.setItem(storageKey, language.code);
+    }catch(error){
+      // Language selection remains active for the current page.
+    }
+  }
+
+  function createLanguageSelector(){
+    const main = document.querySelector("main");
+    const heading = main && main.querySelector("h1");
+    if(!main || !heading) return;
+
+    const wrapper = document.createElement("section");
+    wrapper.className = "panel language-panel";
+
+    const label = document.createElement("label");
+    label.id = "languageLabel";
+
+    const selector = document.createElement("select");
+    selector.id = "languageSelector";
+    selector.setAttribute("aria-label", "Language");
+
+    data.languages.forEach(language => {
+      const option = document.createElement("option");
+      option.value = language.code;
+      option.textContent = language.nativeName;
+      selector.appendChild(option);
+    });
+
+    selector.addEventListener("change", function(){
+      applyLanguage(selector.value);
+    });
+
+    wrapper.append(label, selector);
+    heading.insertAdjacentElement("afterend", wrapper);
+  }
+
+  function initialize(){
+    createLanguageSelector();
+    applyLanguage(getSavedLocale());
+  }
+
+  if(document.readyState === "loading"){
+    document.addEventListener("DOMContentLoaded", initialize);
+  }else{
+    initialize();
+  }
+})();
+</script>`;
+}
+
+async function localizeStudioResponse(response) {
+  const html = await response.text();
+
+  const updatedHtml = html.replace(
+    "</body>",
+    localizationScript() + "</body>"
+  );
+
+  const headers = new Headers(response.headers);
+  headers.set("Content-Type", "text/html; charset=UTF-8");
+  headers.set("Cache-Control", "no-store");
+
+  return new Response(updatedHtml, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // Internal Agent Task Test Page
     const agentTaskTestPageResponse =
       await handleAgentTaskTestPageRoute(request);
 
@@ -106,7 +311,6 @@ export default {
       return agentTaskTestPageResponse;
     }
 
-    // Read-only System Observer Dashboard
     const observerDashboardResponse =
       await handleObserverDashboardPageRoute(request);
 
@@ -114,7 +318,6 @@ export default {
       return observerDashboardResponse;
     }
 
-    // Read-only Agent Task Queue Dashboard
     const agentTaskQueueDashboardResponse =
       await handleAgentTaskQueueDashboardPageRoute(request);
 
@@ -122,7 +325,6 @@ export default {
       return agentTaskQueueDashboardResponse;
     }
 
-    // Read-only Agent Task Allocation Dashboard
     const agentTaskAllocationDashboardResponse =
       await handleAgentTaskAllocationDashboardPageRoute(request);
 
@@ -130,7 +332,6 @@ export default {
       return agentTaskAllocationDashboardResponse;
     }
 
-    // Read-only Agent Task History Dashboard
     const agentTaskHistoryDashboardResponse =
       await handleAgentTaskHistoryDashboardPageRoute(request);
 
@@ -138,7 +339,6 @@ export default {
       return agentTaskHistoryDashboardResponse;
     }
 
-    // Owner Visual Execution Plan Review Dashboard
     const visualReviewDashboardResponse =
       await handleVisualExecutionPlanReviewDashboardPageRoute(request);
 
@@ -146,39 +346,26 @@ export default {
       return visualReviewDashboardResponse;
     }
 
-    // Secure, read-only System Observer endpoint
-    const observerResponse = await handleObserverRoute(
-      request,
-      env
-    );
+    const observerResponse = await handleObserverRoute(request, env);
 
     if (observerResponse) {
       return observerResponse;
     }
 
-    // Secure, read-only Visual Execution Plan List API
     const visualPlanListResponse =
-      await handleVisualExecutionPlanListRoute(
-        request,
-        env
-      );
+      await handleVisualExecutionPlanListRoute(request, env);
 
     if (visualPlanListResponse) {
       return visualPlanListResponse;
     }
 
-    // Secure Visual Execution Plan Owner Review API
     const visualReviewResponse =
-      await handleVisualExecutionPlanReviewRoute(
-        request,
-        env
-      );
+      await handleVisualExecutionPlanReviewRoute(request, env);
 
     if (visualReviewResponse) {
       return visualReviewResponse;
     }
 
-    // Secure, read-only Agent Task Allocation Plan API
     const agentTaskAllocationResponse =
       await handleAgentTaskAllocationRoute(request, env);
 
@@ -186,7 +373,6 @@ export default {
       return agentTaskAllocationResponse;
     }
 
-    // Secure, read-only prioritized Agent Task Queue API
     const agentTaskQueueResponse =
       await handleAgentTaskQueueRoute(request, env);
 
@@ -194,21 +380,15 @@ export default {
       return agentTaskQueueResponse;
     }
 
-    // Secure Agent Task API
-    const agentTaskResponse = await handleAgentTaskRoute(
-      request,
-      env
-    );
+    const agentTaskResponse =
+      await handleAgentTaskRoute(request, env);
 
     if (agentTaskResponse) {
       return agentTaskResponse;
     }
 
-    // Secure Agent Task Execution API
-    const agentTaskRunResponse = await handleAgentTaskRunRoute(
-      request,
-      env
-    );
+    const agentTaskRunResponse =
+      await handleAgentTaskRunRoute(request, env);
 
     if (agentTaskRunResponse) {
       return agentTaskRunResponse;
@@ -227,28 +407,22 @@ export default {
       return handleImageProviders(request);
     }
 
-    // Secure image job readiness inspection
-    const readinessResponse = await handleImageJobReadinessRoute(
-      request,
-      env
-    );
+    const readinessResponse =
+      await handleImageJobReadinessRoute(request, env);
 
     if (readinessResponse) {
       return readinessResponse;
     }
 
-    // Secure image output retrieval
-    const imageOutputResponse = await handleImageOutputRoute(
-      request,
-      env
-    );
+    const imageOutputResponse =
+      await handleImageOutputRoute(request, env);
 
     if (imageOutputResponse) {
       return imageOutputResponse;
     }
 
-    // Image job management routes
-    const imageJobResponse = await handleImageJobRoutes(request, env);
+    const imageJobResponse =
+      await handleImageJobRoutes(request, env);
 
     if (imageJobResponse) {
       return imageJobResponse;
@@ -266,6 +440,16 @@ export default {
       );
     }
 
-    return originalWorker.fetch(request, env, ctx);
+    const response = await originalWorker.fetch(request, env, ctx);
+
+    if (
+      url.pathname === "/character-studio" &&
+      request.method === "GET" &&
+      response.headers.get("Content-Type")?.includes("text/html")
+    ) {
+      return localizeStudioResponse(response);
+    }
+
+    return response;
   }
 };
