@@ -35,6 +35,18 @@ function readDuration(value) {
   return duration;
 }
 
+function resolveTemplateLanguage(value) {
+  const language = readText(value, "English", 50);
+
+  if (language.toLowerCase() !== "english") {
+    throw new Error(
+      "Deterministic screenplay templates currently support English only. Non-English production requires the approved multilingual screenplay generation route."
+    );
+  }
+
+  return "English";
+}
+
 function distributeDuration(totalSeconds, percentages) {
   const values = percentages.map((percentage, index) => ({
     index,
@@ -321,6 +333,10 @@ export function createDeterministicEpisodeScreenplay({
     throw new Error("A valid episode outline is required.");
   }
 
+  const productionLanguage = resolveTemplateLanguage(
+    outline.language
+  );
+
   const durationMinutes = readDuration(outline.durationMinutes);
   const character =
     context?.character ??
@@ -343,7 +359,7 @@ export function createDeterministicEpisodeScreenplay({
     topic: "A hero discovers that ancient cosmic gates were built to contain a forgotten force.",
     genre: "Epic Fantasy / Science Fiction",
     targetAudience: readText(outline.targetAudience, "Global audience", 200),
-    language: readText(outline.language, "English", 50),
+    language: productionLanguage,
     durationMinutes,
     logline: "When an ancient signal awakens beneath a forgotten desert, Ragnar discovers that the gates between worlds were built to imprison something beyond reality.",
     creativeDirection: {
