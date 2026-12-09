@@ -304,6 +304,50 @@ test("Missing Persian translations use English fallback", () => {
   );
 });
 
+test("Turkish messages are available", () => {
+  const messages = getMessages("tr");
+
+  assert.equal(
+    messages.app.tagline,
+    "Sanal karakterler oluşturun, yönetin ve geliştirin."
+  );
+
+  assert.equal(messages.common.save, "Kaydet");
+  assert.equal(messages.navigation.dashboard, "Kontrol Paneli");
+});
+
+test("Turkish translations are used instead of English", () => {
+  assert.equal(translate("tr", "common.save"), "Kaydet");
+  assert.equal(translate("tr", "common.cancel"), "İptal");
+  assert.equal(translate("tr", "characters.create"), "Karakter Oluştur");
+  assert.equal(translate("tr", "navigation.characters"), "Karakterler");
+});
+
+test("Turkish translator instances keep their selected locale", () => {
+  const t = createTranslator("tr");
+
+  assert.equal(t("common.save"), "Kaydet");
+  assert.equal(t("navigation.dashboard"), "Kontrol Paneli");
+});
+
+test("Turkish language configuration is correct", () => {
+  const config = getI18nConfig("tr");
+
+  assert.equal(config.locale, "tr");
+  assert.equal(config.language, "Turkish");
+  assert.equal(config.nativeName, "Türkçe");
+  assert.equal(config.direction, "ltr");
+  assert.equal(config.messages.common.save, "Kaydet");
+});
+
+test("Missing Turkish translations use English fallback", () => {
+  assert.equal(translate("tr", "unknown.key"), "unknown.key");
+  assert.equal(
+    translate("tr", "unknown.key", "Custom fallback"),
+    "Custom fallback"
+  );
+});
+
 test("Nested English translation keys work", () => {
   assert.equal(
     translate("en", "navigation.dashboard"),
@@ -317,7 +361,6 @@ test("Nested English translation keys work", () => {
 });
 
 test("Missing translations in languages without connected catalogs use English fallback", () => {
-  assert.equal(translate("tr", "common.save"), "Save");
   assert.equal(translate("ar", "common.save"), "Save");
   assert.equal(translate("zh-CN", "common.save"), "Save");
 });
