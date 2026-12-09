@@ -35,13 +35,53 @@ test("English messages are available", () => {
     "Virtual Characters Studio"
   );
 
+  assert.equal(messages.common.save, "Save");
+});
+
+test("Spanish messages are available", () => {
+  const messages = getMessages("es");
+
   assert.equal(
-    messages.common.save,
-    "Save"
+    messages.app.tagline,
+    "Crea, administra y desarrolla personajes virtuales."
+  );
+
+  assert.equal(messages.common.save, "Guardar");
+  assert.equal(messages.navigation.dashboard, "Panel principal");
+});
+
+test("Spanish translations are used instead of English", () => {
+  assert.equal(translate("es", "common.save"), "Guardar");
+  assert.equal(translate("es", "common.cancel"), "Cancelar");
+  assert.equal(translate("es", "characters.create"), "Crear personaje");
+  assert.equal(translate("es", "navigation.characters"), "Personajes");
+});
+
+test("Spanish translator instances keep their selected locale", () => {
+  const t = createTranslator("es");
+
+  assert.equal(t("common.save"), "Guardar");
+  assert.equal(t("navigation.dashboard"), "Panel principal");
+});
+
+test("Missing Spanish translations use English fallback", () => {
+  assert.equal(
+    translate("es", "common.save"),
+    "Guardar"
+  );
+
+  assert.equal(
+    translate("es", "unknown.key"),
+    "unknown.key"
+  );
+
+  assert.equal(
+    translate("es", "unknown.key", "Custom fallback"),
+    "Custom fallback"
   );
 });
 
-test("Nested translation keys work", () => {
+test("Nested English translation keys work", () => {
   assert.equal(
     translate("en", "navigation.dashboard"),
     "Dashboard"
@@ -53,11 +93,9 @@ test("Nested translation keys work", () => {
   );
 });
 
-test("Missing translations use English fallback", () => {
-  assert.equal(
-    translate("fa", "common.save"),
-    "Save"
-  );
+test("Missing translations in other languages use English fallback", () => {
+  assert.equal(translate("fa", "common.save"), "Save");
+  assert.equal(translate("tr", "common.save"), "Save");
 });
 
 test("Custom fallback is used for unknown keys", () => {
@@ -78,13 +116,6 @@ test("Invalid translation keys are handled safely", () => {
   assert.equal(translate("en", ""), "");
   assert.equal(translate("en", null), "");
   assert.equal(translate("en", 123), "");
-});
-
-test("Translator instances keep their selected locale", () => {
-  const t = createTranslator("en");
-
-  assert.equal(t("common.save"), "Save");
-  assert.equal(t("navigation.characters"), "Characters");
 });
 
 test("Persian uses right-to-left direction", () => {
@@ -114,6 +145,16 @@ test("Language configuration contains the expected information", () => {
   assert.equal(config.nativeName, "Türkçe");
   assert.equal(config.direction, "ltr");
   assert.ok(config.messages);
+});
+
+test("Spanish language configuration is correct", () => {
+  const config = getI18nConfig("es");
+
+  assert.equal(config.locale, "es");
+  assert.equal(config.language, "Spanish");
+  assert.equal(config.nativeName, "Español");
+  assert.equal(config.direction, "ltr");
+  assert.equal(config.messages.common.save, "Guardar");
 });
 
 test("Exactly ten languages are available", () => {
