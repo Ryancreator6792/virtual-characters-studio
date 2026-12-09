@@ -35,7 +35,7 @@ function createDatabase() {
     backstory: "Raised near the ocean, Aria searches for lost civilizations.",
     appearance: "Silver hair and blue eyes.",
     voice_description: "Calm, confident and expressive.",
-    language: "English",
+    language: "Persian",
     target_audience: "young adults",
     private_internal_data: "must-not-leak"
   };
@@ -219,7 +219,7 @@ function apiRequest(path, method, body, token = TOKEN) {
   });
 }
 
-test("complete Scriptwriter workflow with real project and character context", async () => {
+test("Scriptwriter uses character language when task language is not supplied", async () => {
   const { DB, rows } = createDatabase();
   const runtime = createEnv(DB);
   const env = runtime.env;
@@ -238,7 +238,6 @@ test("complete Scriptwriter workflow with real project and character context", a
           title: "The Lost Ocean Civilization",
           genre: "science fiction",
           audience: "young adults",
-          language: "English",
           durationMinutes: 15
         }
       }
@@ -286,7 +285,10 @@ test("complete Scriptwriter workflow with real project and character context", a
   assert.equal(output.title, "The Lost Ocean Civilization");
   assert.equal(output.topic, "A mysterious civilization beneath the ocean");
   assert.equal(output.durationMinutes, 15);
-  assert.equal(output.language, "English");
+
+  assert.equal(output.language, "Persian");
+  assert.equal(output.creativeBrief.productionLanguage, "Persian");
+
   assert.equal(output.createdBy, "scriptwriter");
 
   assert.equal(output.projectContext.id, 7);
@@ -379,7 +381,7 @@ test("main Worker rejects Scriptwriter task creation without authorization", asy
   assert.equal(response.status, 401);
 });
 
-console.log("Main Worker Scriptwriter context integration tests passed.");
-console.log("Project and character context propagation verified.");
+console.log("Main Worker Scriptwriter language fallback tests passed.");
+console.log("Character language propagation verified.");
 console.log("Sensitive context fields are excluded.");
 console.log("No external AI calls or paid services were used.");
