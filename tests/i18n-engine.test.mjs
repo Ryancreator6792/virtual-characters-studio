@@ -235,6 +235,41 @@ test("Missing Persian translations use English fallback", () => {
   assert.equal(translate("fa", "unknown.key", "Custom fallback"), "Custom fallback");
 });
 
+test("Arabic messages are available", () => {
+  const messages = getMessages("ar");
+  assert.equal(messages.app.name, "Virtual Characters Studio");
+  assert.equal(messages.common.save, "حفظ");
+  assert.equal(messages.common.cancel, "إلغاء");
+  assert.equal(messages.navigation.dashboard, "لوحة التحكم");
+});
+
+test("Arabic translations are used instead of English", () => {
+  assert.equal(translate("ar", "common.save"), "حفظ");
+  assert.equal(translate("ar", "common.cancel"), "إلغاء");
+  assert.equal(translate("ar", "characters.create"), "إنشاء شخصية");
+  assert.equal(translate("ar", "navigation.characters"), "الشخصيات");
+});
+
+test("Arabic translator instances keep their selected locale", () => {
+  const t = createTranslator("ar");
+  assert.equal(t("common.save"), "حفظ");
+  assert.equal(t("navigation.dashboard"), "لوحة التحكم");
+});
+
+test("Arabic language configuration is correct", () => {
+  const config = getI18nConfig("ar");
+  assert.equal(config.locale, "ar");
+  assert.equal(config.language, "Arabic");
+  assert.equal(config.nativeName, "العربية");
+  assert.equal(config.direction, "rtl");
+  assert.equal(config.messages.common.save, "حفظ");
+});
+
+test("Missing Arabic translations use English fallback", () => {
+  assert.equal(translate("ar", "unknown.key"), "unknown.key");
+  assert.equal(translate("ar", "unknown.key", "Custom fallback"), "Custom fallback");
+});
+
 test("Turkish messages are available", () => {
   const messages = getMessages("tr");
   assert.equal(messages.app.tagline, "Sanal karakterler oluşturun, yönetin ve geliştirin.");
@@ -308,10 +343,6 @@ test("Missing Simplified Chinese translations use English fallback", () => {
 test("Nested English translation keys work", () => {
   assert.equal(translate("en", "navigation.dashboard"), "Dashboard");
   assert.equal(translate("en", "characters.create"), "Create character");
-});
-
-test("Missing translations in languages without connected catalogs use English fallback", () => {
-  assert.equal(translate("ar", "common.save"), "Save");
 });
 
 test("Custom fallback is used for unknown keys", () => {
