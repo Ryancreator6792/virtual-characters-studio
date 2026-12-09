@@ -8,8 +8,10 @@ on:
     paths:
       - "src/agents/visual-execution-plan-list-route.js"
       - "src/agents/visual-execution-plan-review-route.js"
+      - "src/agents/visual-execution-plan-review-dashboard-page.js"
       - "tests/visual-execution-plan-list-route.test.mjs"
       - "tests/visual-execution-plan-review-route.test.mjs"
+      - "tests/visual-execution-plan-review-dashboard-page.test.mjs"
       - ".github/workflows/visual-execution-plan-review-tests.yml"
 
   pull_request:
@@ -18,8 +20,10 @@ on:
     paths:
       - "src/agents/visual-execution-plan-list-route.js"
       - "src/agents/visual-execution-plan-review-route.js"
+      - "src/agents/visual-execution-plan-review-dashboard-page.js"
       - "tests/visual-execution-plan-list-route.test.mjs"
       - "tests/visual-execution-plan-review-route.test.mjs"
+      - "tests/visual-execution-plan-review-dashboard-page.test.mjs"
       - ".github/workflows/visual-execution-plan-review-tests.yml"
 
   workflow_dispatch:
@@ -46,3 +50,6 @@ jobs:
 
       - name: Run Visual Execution Plan Review Route tests
         run: node --experimental-default-type=module tests/visual-execution-plan-review-route.test.mjs
+
+      - name: Run Visual Execution Plan Review Dashboard tests
+        run: node --experimental-default-type=module tests/visual-execution-plan-review-dashboard-page.test.mjs
