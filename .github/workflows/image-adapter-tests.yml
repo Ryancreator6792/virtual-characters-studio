@@ -1,3 +1,4 @@
+
 name: Image, Budget, Storage and Agent Tests
 
 on:
@@ -131,6 +132,9 @@ jobs:
 
       - name: Run Agent Task Route security tests
         run: node --experimental-default-type=module tests/agent-task-route.test.mjs
+
+      - name: Run Agent Task History Route tests
+        run: node --experimental-default-type=module tests/agent-task-history-route.test.mjs
 
       - name: Run Agent Task Runner tests
         run: node --experimental-default-type=module tests/agent-task-runner.test.mjs
