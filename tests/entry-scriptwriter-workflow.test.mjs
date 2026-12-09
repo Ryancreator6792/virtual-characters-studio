@@ -373,6 +373,34 @@ test("Persian character language selects the approval-required multilingual rout
   assert.equal(screenplayTasks[0].status, "queued");
   assert.equal(screenplayTasks[0].agent_role, "scriptwriter");
 
+  const screenplayTaskId = screenplayTasks[0].id;
+
+  const blockedResponse = await worker.fetch(
+    apiRequest(
+      `/api/agent-tasks/${screenplayTaskId}/run`,
+      "POST",
+      {
+        agentId: "scriptwriter"
+      }
+    ),
+    runtime.env,
+    {}
+  );
+
+  assert.equal(blockedResponse.status, 409);
+
+  const blockedResult = await blockedResponse.json();
+
+  assert.equal(blockedResult.success, false);
+  assert.equal(blockedResult.executed, false);
+  assert.equal(blockedResult.reason, "owner_approval_required");
+  assert.equal(
+    blockedResult.authorization.requiresOwnerApproval,
+    true
+  );
+
+  assert.equal(rows.get(screenplayTaskId).status, "queued");
+  assert.equal(rows.get(screenplayTaskId).attempts, 0);
   assert.equal(runtime.aiCalls, 0);
 });
 
@@ -432,6 +460,7 @@ test("main Worker rejects Scriptwriter task creation without authorization", asy
 });
 
 console.log("Main Worker Scriptwriter language routing tests passed.");
-console.log("English deterministic and multilingual approval routes verified.");
+console.log("Multilingual owner approval gate verified.");
+console.log("English deterministic route verified.");
 console.log("Sensitive context fields are excluded.");
 console.log("No external AI calls or paid services were used.");
