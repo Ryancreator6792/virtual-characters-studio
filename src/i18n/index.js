@@ -1,5 +1,7 @@
 
 import en from "./messages/en.js";
+import es from "./messages/es.js";
+
 import {
   DEFAULT_LOCALE,
   resolveLocale,
@@ -9,7 +11,8 @@ import {
 } from "./locales.js";
 
 const MESSAGE_CATALOGS = Object.freeze({
-  en
+  en,
+  es
 });
 
 function readMessage(catalog, key) {
