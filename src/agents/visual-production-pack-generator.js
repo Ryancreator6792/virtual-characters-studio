@@ -75,7 +75,8 @@ function buildAsset({
   shot,
   sceneIndex,
   shotIndex,
-  characterMap
+  characterMap,
+  productionLanguage
 }) {
   if (!isObject(scene) || !isObject(shot)) {
     throw new Error("Invalid scene or shot data.");
@@ -135,6 +136,7 @@ function buildAsset({
 
   const prompt = [
     "Create one cinematic 16:9 visual frame.",
+    `Production language: ${productionLanguage}.`,
     `Scene: ${heading}.`,
     `Location: ${location}.`,
     `Time of day: ${timeOfDay}.`,
@@ -142,6 +144,8 @@ function buildAsset({
     `Camera movement reference: ${movement}.`,
     `Visual direction: ${visualPrompt}`,
     `Character continuity: ${characterDirection}`,
+    `If visible text is essential inside the image, it must use ${productionLanguage}.`,
+    "Avoid unnecessary text, captions, subtitles, logos, and watermarks.",
     "Preserve consistent character identity, appearance, wardrobe, and scene continuity.",
     "Do not add unlisted main characters or change established character designs."
   ].join("\n");
@@ -150,6 +154,7 @@ function buildAsset({
     assetId: `scene-${sceneIndex + 1}-shot-${shotIndex + 1}`,
     sceneNumber,
     shotNumber,
+    productionLanguage,
     sceneHeading: heading,
     location,
     timeOfDay,
@@ -181,6 +186,12 @@ export function createVisualProductionPack({
     throw new Error("A valid episode shot plan is required.");
   }
 
+  const productionLanguage = readText(
+    shotPlan.language || shotPlan.sourceScreenplay?.language || "English",
+    "productionLanguage",
+    50
+  );
+
   const characterMap = buildCharacterMap(
     shotPlan.characterContinuity
   );
@@ -204,7 +215,8 @@ export function createVisualProductionPack({
           shot,
           sceneIndex,
           shotIndex,
-          characterMap
+          characterMap,
+          productionLanguage
         })
       );
     });
@@ -214,6 +226,7 @@ export function createVisualProductionPack({
     documentType: "episode_visual_production_pack",
     schemaVersion: "1.0.0",
     generationMode: "deterministic_transform",
+    language: productionLanguage,
 
     sourceShotPlan: {
       title: readText(
@@ -226,6 +239,7 @@ export function createVisualProductionPack({
         "sourceScreenplay.topic",
         500
       ),
+      language: productionLanguage,
       totalScenes: shotPlan.scenes.length,
       totalAssets: assets.length
     },
