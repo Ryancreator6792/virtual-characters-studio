@@ -8,6 +8,7 @@ on:
     paths:
       - "src/ai/**"
       - "src/agents/**"
+      - "src/i18n/**"
       - "src/entry.js"
       - "tests/**"
       - "migrations/**"
@@ -19,6 +20,7 @@ on:
     paths:
       - "src/ai/**"
       - "src/agents/**"
+      - "src/i18n/**"
       - "src/entry.js"
       - "tests/**"
       - "migrations/**"
@@ -138,6 +140,9 @@ jobs:
 
       - name: Run Agent Task History Dashboard Page tests
         run: node --experimental-default-type=module tests/agent-task-history-dashboard-page.test.mjs
+
+      - name: Run Internationalization Locale tests
+        run: node --experimental-default-type=module tests/i18n-locales.test.mjs
 
       - name: Run Agent Task Runner tests
         run: node --experimental-default-type=module tests/agent-task-runner.test.mjs
