@@ -8,7 +8,8 @@ import {
 } from "./agent-task-engine.js";
 
 import {
-  getAgentTaskSummary
+  getAgentTaskSummary,
+  getAgentTaskHistory
 } from "./agent-task-store.js";
 
 function jsonResponse(data, status = 200) {
@@ -82,12 +83,13 @@ export async function handleAgentTaskRoute(request, env) {
   const path = url.pathname;
 
   const collectionPath = path === "/api/agent-tasks";
+  const historyPath = path === "/api/agent-tasks/history";
 
   const taskMatch = path.match(
     /^\/api\/agent-tasks\/([1-9][0-9]*)(?:\/(claim|complete|fail))?$/
   );
 
-  if (!collectionPath && !taskMatch) {
+  if (!collectionPath && !historyPath && !taskMatch) {
     return null;
   }
 
@@ -101,6 +103,52 @@ export async function handleAgentTaskRoute(request, env) {
     return jsonResponse({
       error: "Agent task database is unavailable."
     }, 503);
+  }
+
+  if (historyPath) {
+    if (request.method !== "GET") {
+      return jsonResponse({
+        error: "Method not allowed."
+      }, 405);
+    }
+
+    const rawLimit = url.searchParams.get("limit");
+    const limit = rawLimit === null ? 20 : Number(rawLimit);
+
+    if (
+      (rawLimit !== null && !/^[1-9][0-9]*$/.test(rawLimit)) ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 50
+    ) {
+      return jsonResponse({
+        error: "Limit must be an integer from 1 to 50."
+      }, 400);
+    }
+
+    try {
+      const tasks = await getAgentTaskHistory({
+        db: env.DB,
+        limit
+      });
+
+      return jsonResponse({
+        success: true,
+        totalTasks: tasks.length,
+        limit,
+        tasks,
+        safety: {
+          readOnly: true,
+          taskExecutionEnabled: false,
+          aiCallsEnabled: false,
+          paidServicesEnabled: false
+        }
+      });
+    } catch {
+      return jsonResponse({
+        error: "Agent task history could not be loaded."
+      }, 500);
+    }
   }
 
   if (collectionPath) {
