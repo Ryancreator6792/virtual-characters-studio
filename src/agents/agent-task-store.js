@@ -264,7 +264,7 @@ export async function getStaleAgentTaskDetails({ db } = {}) {
   }
 
   if (!result || !Array.isArray(result.results)) {
-    throw new Error("Invalid agent task query result.");
+    throw new Error("Invalid stale agent task query result.");
   }
 
   return result.results.map(row => ({
