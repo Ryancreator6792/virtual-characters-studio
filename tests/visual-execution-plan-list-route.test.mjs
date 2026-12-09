@@ -52,12 +52,14 @@ function createDatabase(rows = [], options = {}) {
   const state = {
     queryCount: 0,
     writeCount: 0,
-    boundValues: []
+    boundValues: [],
+    lastSql: null
   };
 
   const db = {
     prepare(sql) {
       state.queryCount += 1;
+      state.lastSql = sql;
 
       if (options.failQuery) {
         throw new Error("Database unavailable.");
@@ -362,6 +364,132 @@ test("list route handles database failures safely", async () => {
   );
 });
 
+test("list route includes the latest approved owner review", async () => {
+  const { db, state } = createDatabase([
+    createTask({
+      latest_review_decision: "approved",
+      latest_reviewed_by: " owner ",
+      latest_review_note: "  Looks good.  ",
+      latest_review_created_at: "2026-12-08T10:00:00.000Z"
+    })
+  ]);
+
+  const response = await handleVisualExecutionPlanListRoute(
+    createRequest(),
+    createEnv(db)
+  );
+
+  assert.equal(response.status, 200);
+
+  const body = await response.json();
+
+  assert.deepEqual(body.plans[0].latestReview, {
+    decision: "approved",
+    reviewedBy: "owner",
+    note: "Looks good.",
+    createdAt: "2026-12-08T10:00:00.000Z"
+  });
+
+  assert.equal(state.writeCount, 0);
+});
+
+test("list route includes the latest rejected owner review", async () => {
+  const { db, state } = createDatabase([
+    createTask({
+      latest_review_decision: "rejected",
+      latest_reviewed_by: "owner",
+      latest_review_note: "Needs revisions.",
+      latest_review_created_at: "2026-12-08T11:00:00.000Z"
+    })
+  ]);
+
+  const response = await handleVisualExecutionPlanListRoute(
+    createRequest(),
+    createEnv(db)
+  );
+
+  assert.equal(response.status, 200);
+
+  const body = await response.json();
+
+  assert.deepEqual(body.plans[0].latestReview, {
+    decision: "rejected",
+    reviewedBy: "owner",
+    note: "Needs revisions.",
+    createdAt: "2026-12-08T11:00:00.000Z"
+  });
+
+  assert.equal(state.writeCount, 0);
+});
+
+test("list route omits latest review when no valid review exists", async () => {
+  const { db } = createDatabase([
+    createTask({
+      latest_review_decision: null,
+      latest_reviewed_by: null,
+      latest_review_note: null,
+      latest_review_created_at: null
+    }),
+    createTask({
+      id: 41,
+      latest_review_decision: "execute",
+      latest_reviewed_by: "owner",
+      latest_review_note: "Invalid decision.",
+      latest_review_created_at: "2026-12-08T12:00:00.000Z"
+    })
+  ]);
+
+  const response = await handleVisualExecutionPlanListRoute(
+    createRequest(),
+    createEnv(db)
+  );
+
+  assert.equal(response.status, 200);
+
+  const body = await response.json();
+
+  assert.equal(body.plans.length, 2);
+  assert.equal(
+    Object.hasOwn(body.plans[0], "latestReview"),
+    false
+  );
+  assert.equal(
+    Object.hasOwn(body.plans[1], "latestReview"),
+    false
+  );
+});
+
+test("list route reads latest review through a read-only lookup", async () => {
+  const { db, state } = createDatabase([
+    createTask({
+      latest_review_decision: "approved"
+    })
+  ]);
+
+  const response = await handleVisualExecutionPlanListRoute(
+    createRequest(),
+    createEnv(db)
+  );
+
+  assert.equal(response.status, 200);
+  assert.match(
+    state.lastSql,
+    /LEFT JOIN visual_execution_plan_reviews/i
+  );
+  assert.match(
+    state.lastSql,
+    /SELECT MAX\(review\.id\)/i
+  );
+  assert.match(
+    state.lastSql,
+    /review\.execution_plan_task_id = task\.id/i
+  );
+
+  assert.equal(state.queryCount, 1);
+  assert.equal(state.writeCount, 0);
+});
+
 console.log("Visual Execution Plan List Route tests passed.");
 console.log("Owner authorization and safe plan filtering verified.");
+console.log("Latest owner review mapping verified.");
 console.log("Read-only behavior and generation safety verified.");
