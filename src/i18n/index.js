@@ -6,6 +6,7 @@ import de from "./messages/de.js";
 import fr from "./messages/fr.js";
 import ru from "./messages/ru.js";
 import fa from "./messages/fa.js";
+import ar from "./messages/ar.js";
 import tr from "./messages/tr.js";
 import zhCN from "./messages/zh-CN.js";
 
@@ -25,6 +26,7 @@ const MESSAGE_CATALOGS = Object.freeze({
   fr,
   ru,
   fa,
+  ar,
   tr,
   "zh-CN": zhCN
 });
