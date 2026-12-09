@@ -29,19 +29,13 @@ test("English is the default language", () => {
 
 test("English messages are available", () => {
   const messages = getMessages("en");
-
   assert.equal(messages.app.name, "Virtual Characters Studio");
   assert.equal(messages.common.save, "Save");
 });
 
 test("Spanish messages are available", () => {
   const messages = getMessages("es");
-
-  assert.equal(
-    messages.app.tagline,
-    "Crea, administra y desarrolla personajes virtuales."
-  );
-
+  assert.equal(messages.app.tagline, "Crea, administra y desarrolla personajes virtuales.");
   assert.equal(messages.common.save, "Guardar");
   assert.equal(messages.navigation.dashboard, "Panel principal");
 });
@@ -55,7 +49,6 @@ test("Spanish translations are used instead of English", () => {
 
 test("Spanish translator instances keep their selected locale", () => {
   const t = createTranslator("es");
-
   assert.equal(t("common.save"), "Guardar");
   assert.equal(t("navigation.dashboard"), "Panel principal");
 });
@@ -63,20 +56,12 @@ test("Spanish translator instances keep their selected locale", () => {
 test("Missing Spanish translations use English fallback", () => {
   assert.equal(translate("es", "common.save"), "Guardar");
   assert.equal(translate("es", "unknown.key"), "unknown.key");
-  assert.equal(
-    translate("es", "unknown.key", "Custom fallback"),
-    "Custom fallback"
-  );
+  assert.equal(translate("es", "unknown.key", "Custom fallback"), "Custom fallback");
 });
 
 test("Brazilian Portuguese messages are available", () => {
   const messages = getMessages("pt-BR");
-
-  assert.equal(
-    messages.app.tagline,
-    "Crie, gerencie e desenvolva personagens virtuais."
-  );
-
+  assert.equal(messages.app.tagline, "Crie, gerencie e desenvolva personagens virtuais.");
   assert.equal(messages.common.save, "Salvar");
   assert.equal(messages.navigation.dashboard, "Painel principal");
 });
@@ -85,22 +70,17 @@ test("Brazilian Portuguese translations are used instead of English", () => {
   assert.equal(translate("pt-BR", "common.save"), "Salvar");
   assert.equal(translate("pt-BR", "common.cancel"), "Cancelar");
   assert.equal(translate("pt-BR", "characters.create"), "Criar personagem");
-  assert.equal(
-    translate("pt-BR", "navigation.characters"),
-    "Personagens"
-  );
+  assert.equal(translate("pt-BR", "navigation.characters"), "Personagens");
 });
 
 test("Brazilian Portuguese translator instances keep their selected locale", () => {
   const t = createTranslator("pt-BR");
-
   assert.equal(t("common.save"), "Salvar");
   assert.equal(t("navigation.dashboard"), "Painel principal");
 });
 
 test("Brazilian Portuguese language configuration is correct", () => {
   const config = getI18nConfig("pt-BR");
-
   assert.equal(config.locale, "pt-BR");
   assert.equal(config.language, "Portuguese (Brazil)");
   assert.equal(config.nativeName, "Português (Brasil)");
@@ -116,20 +96,12 @@ test("Portuguese locale aliases resolve to Brazilian Portuguese", () => {
 
 test("Missing Portuguese translations use English fallback", () => {
   assert.equal(translate("pt-BR", "unknown.key"), "unknown.key");
-  assert.equal(
-    translate("pt-BR", "unknown.key", "Custom fallback"),
-    "Custom fallback"
-  );
+  assert.equal(translate("pt-BR", "unknown.key", "Custom fallback"), "Custom fallback");
 });
 
 test("German messages are available", () => {
   const messages = getMessages("de");
-
-  assert.equal(
-    messages.app.tagline,
-    "Erstelle, verwalte und entwickle virtuelle Charaktere."
-  );
-
+  assert.equal(messages.app.tagline, "Erstelle, verwalte und entwickle virtuelle Charaktere.");
   assert.equal(messages.common.save, "Speichern");
   assert.equal(messages.navigation.dashboard, "Übersicht");
 });
@@ -143,14 +115,12 @@ test("German translations are used instead of English", () => {
 
 test("German translator instances keep their selected locale", () => {
   const t = createTranslator("de");
-
   assert.equal(t("common.save"), "Speichern");
   assert.equal(t("navigation.dashboard"), "Übersicht");
 });
 
 test("German language configuration is correct", () => {
   const config = getI18nConfig("de");
-
   assert.equal(config.locale, "de");
   assert.equal(config.language, "German");
   assert.equal(config.nativeName, "Deutsch");
@@ -160,20 +130,12 @@ test("German language configuration is correct", () => {
 
 test("Missing German translations use English fallback", () => {
   assert.equal(translate("de", "unknown.key"), "unknown.key");
-  assert.equal(
-    translate("de", "unknown.key", "Custom fallback"),
-    "Custom fallback"
-  );
+  assert.equal(translate("de", "unknown.key", "Custom fallback"), "Custom fallback");
 });
 
 test("French messages are available", () => {
   const messages = getMessages("fr");
-
-  assert.equal(
-    messages.app.tagline,
-    "Créez, gérez et développez des personnages virtuels."
-  );
-
+  assert.equal(messages.app.tagline, "Créez, gérez et développez des personnages virtuels.");
   assert.equal(messages.common.save, "Enregistrer");
   assert.equal(messages.navigation.dashboard, "Tableau de bord");
 });
@@ -187,14 +149,12 @@ test("French translations are used instead of English", () => {
 
 test("French translator instances keep their selected locale", () => {
   const t = createTranslator("fr");
-
   assert.equal(t("common.save"), "Enregistrer");
   assert.equal(t("navigation.dashboard"), "Tableau de bord");
 });
 
 test("French language configuration is correct", () => {
   const config = getI18nConfig("fr");
-
   assert.equal(config.locale, "fr");
   assert.equal(config.language, "French");
   assert.equal(config.nativeName, "Français");
@@ -204,20 +164,12 @@ test("French language configuration is correct", () => {
 
 test("Missing French translations use English fallback", () => {
   assert.equal(translate("fr", "unknown.key"), "unknown.key");
-  assert.equal(
-    translate("fr", "unknown.key", "Custom fallback"),
-    "Custom fallback"
-  );
+  assert.equal(translate("fr", "unknown.key", "Custom fallback"), "Custom fallback");
 });
 
 test("Russian messages are available", () => {
   const messages = getMessages("ru");
-
-  assert.equal(
-    messages.app.tagline,
-    "Создавайте, управляйте и развивайте виртуальных персонажей."
-  );
-
+  assert.equal(messages.app.tagline, "Создавайте, управляйте и развивайте виртуальных персонажей.");
   assert.equal(messages.common.save, "Сохранить");
   assert.equal(messages.navigation.dashboard, "Панель управления");
 });
@@ -225,26 +177,18 @@ test("Russian messages are available", () => {
 test("Russian translations are used instead of English", () => {
   assert.equal(translate("ru", "common.save"), "Сохранить");
   assert.equal(translate("ru", "common.cancel"), "Отмена");
-  assert.equal(
-    translate("ru", "characters.create"),
-    "Создать персонажа"
-  );
-  assert.equal(
-    translate("ru", "navigation.characters"),
-    "Персонажи"
-  );
+  assert.equal(translate("ru", "characters.create"), "Создать персонажа");
+  assert.equal(translate("ru", "navigation.characters"), "Персонажи");
 });
 
 test("Russian translator instances keep their selected locale", () => {
   const t = createTranslator("ru");
-
   assert.equal(t("common.save"), "Сохранить");
   assert.equal(t("navigation.dashboard"), "Панель управления");
 });
 
 test("Russian language configuration is correct", () => {
   const config = getI18nConfig("ru");
-
   assert.equal(config.locale, "ru");
   assert.equal(config.language, "Russian");
   assert.equal(config.nativeName, "Русский");
@@ -254,20 +198,12 @@ test("Russian language configuration is correct", () => {
 
 test("Missing Russian translations use English fallback", () => {
   assert.equal(translate("ru", "unknown.key"), "unknown.key");
-  assert.equal(
-    translate("ru", "unknown.key", "Custom fallback"),
-    "Custom fallback"
-  );
+  assert.equal(translate("ru", "unknown.key", "Custom fallback"), "Custom fallback");
 });
 
 test("Persian messages are available", () => {
   const messages = getMessages("fa");
-
-  assert.equal(
-    messages.app.tagline,
-    "شخصیت‌های مجازی را بسازید، مدیریت کنید و گسترش دهید."
-  );
-
+  assert.equal(messages.app.tagline, "شخصیت‌های مجازی را بسازید، مدیریت کنید و گسترش دهید.");
   assert.equal(messages.common.save, "نگه‌داری");
   assert.equal(messages.navigation.dashboard, "پیشخوان");
 });
@@ -281,14 +217,12 @@ test("Persian translations are used instead of English", () => {
 
 test("Persian translator instances keep their selected locale", () => {
   const t = createTranslator("fa");
-
   assert.equal(t("common.save"), "نگه‌داری");
   assert.equal(t("navigation.dashboard"), "پیشخوان");
 });
 
 test("Persian language configuration is correct", () => {
   const config = getI18nConfig("fa");
-
   assert.equal(config.locale, "fa");
   assert.equal(config.language, "Persian");
   assert.equal(config.nativeName, "فارسی");
@@ -298,20 +232,12 @@ test("Persian language configuration is correct", () => {
 
 test("Missing Persian translations use English fallback", () => {
   assert.equal(translate("fa", "unknown.key"), "unknown.key");
-  assert.equal(
-    translate("fa", "unknown.key", "Custom fallback"),
-    "Custom fallback"
-  );
+  assert.equal(translate("fa", "unknown.key", "Custom fallback"), "Custom fallback");
 });
 
 test("Turkish messages are available", () => {
   const messages = getMessages("tr");
-
-  assert.equal(
-    messages.app.tagline,
-    "Sanal karakterler oluşturun, yönetin ve geliştirin."
-  );
-
+  assert.equal(messages.app.tagline, "Sanal karakterler oluşturun, yönetin ve geliştirin.");
   assert.equal(messages.common.save, "Kaydet");
   assert.equal(messages.navigation.dashboard, "Kontrol Paneli");
 });
@@ -325,14 +251,12 @@ test("Turkish translations are used instead of English", () => {
 
 test("Turkish translator instances keep their selected locale", () => {
   const t = createTranslator("tr");
-
   assert.equal(t("common.save"), "Kaydet");
   assert.equal(t("navigation.dashboard"), "Kontrol Paneli");
 });
 
 test("Turkish language configuration is correct", () => {
   const config = getI18nConfig("tr");
-
   assert.equal(config.locale, "tr");
   assert.equal(config.language, "Turkish");
   assert.equal(config.nativeName, "Türkçe");
@@ -342,41 +266,60 @@ test("Turkish language configuration is correct", () => {
 
 test("Missing Turkish translations use English fallback", () => {
   assert.equal(translate("tr", "unknown.key"), "unknown.key");
-  assert.equal(
-    translate("tr", "unknown.key", "Custom fallback"),
-    "Custom fallback"
-  );
+  assert.equal(translate("tr", "unknown.key", "Custom fallback"), "Custom fallback");
+});
+
+test("Simplified Chinese messages are available", () => {
+  const messages = getMessages("zh-CN");
+  assert.equal(messages.app.name, "Virtual Characters Studio");
+  assert.equal(messages.common.save, "保存");
+  assert.equal(messages.common.cancel, "取消");
+  assert.equal(messages.navigation.dashboard, "控制面板");
+  assert.equal(messages.characters.create, "创建角色");
+});
+
+test("Simplified Chinese translations are used instead of English", () => {
+  assert.equal(translate("zh-CN", "common.save"), "保存");
+  assert.equal(translate("zh-CN", "common.cancel"), "取消");
+  assert.equal(translate("zh-CN", "characters.create"), "创建角色");
+  assert.equal(translate("zh-CN", "navigation.characters"), "角色");
+});
+
+test("Simplified Chinese translator instances keep their selected locale", () => {
+  const t = createTranslator("zh-CN");
+  assert.equal(t("common.save"), "保存");
+  assert.equal(t("navigation.dashboard"), "控制面板");
+});
+
+test("Simplified Chinese language configuration is correct", () => {
+  const config = getI18nConfig("zh-CN");
+  assert.equal(config.locale, "zh-CN");
+  assert.equal(config.language, "Chinese (Simplified)");
+  assert.equal(config.nativeName, "简体中文");
+  assert.equal(config.direction, "ltr");
+  assert.equal(config.messages.common.save, "保存");
+});
+
+test("Missing Simplified Chinese translations use English fallback", () => {
+  assert.equal(translate("zh-CN", "unknown.key"), "unknown.key");
+  assert.equal(translate("zh-CN", "unknown.key", "Custom fallback"), "Custom fallback");
 });
 
 test("Nested English translation keys work", () => {
-  assert.equal(
-    translate("en", "navigation.dashboard"),
-    "Dashboard"
-  );
-
-  assert.equal(
-    translate("en", "characters.create"),
-    "Create character"
-  );
+  assert.equal(translate("en", "navigation.dashboard"), "Dashboard");
+  assert.equal(translate("en", "characters.create"), "Create character");
 });
 
 test("Missing translations in languages without connected catalogs use English fallback", () => {
   assert.equal(translate("ar", "common.save"), "Save");
-  assert.equal(translate("zh-CN", "common.save"), "Save");
 });
 
 test("Custom fallback is used for unknown keys", () => {
-  assert.equal(
-    translate("en", "unknown.key", "Custom fallback"),
-    "Custom fallback"
-  );
+  assert.equal(translate("en", "unknown.key", "Custom fallback"), "Custom fallback");
 });
 
 test("Unknown keys return their key when no fallback exists", () => {
-  assert.equal(
-    translate("en", "unknown.key"),
-    "unknown.key"
-  );
+  assert.equal(translate("en", "unknown.key"), "unknown.key");
 });
 
 test("Invalid translation keys are handled safely", () => {
@@ -396,17 +339,13 @@ test("Arabic uses right-to-left direction", () => {
 });
 
 test("Other supported languages use left-to-right direction", () => {
-  for (const locale of [
-    "en", "es", "pt-BR", "de",
-    "fr", "ru", "tr", "zh-CN"
-  ]) {
+  for (const locale of ["en", "es", "pt-BR", "de", "fr", "ru", "tr", "zh-CN"]) {
     assert.equal(getTextDirection(locale), "ltr");
   }
 });
 
 test("Language configuration contains the expected information", () => {
   const config = getI18nConfig("tr");
-
   assert.equal(config.locale, "tr");
   assert.equal(config.language, "Turkish");
   assert.equal(config.nativeName, "Türkçe");
@@ -416,7 +355,6 @@ test("Language configuration contains the expected information", () => {
 
 test("Spanish language configuration is correct", () => {
   const config = getI18nConfig("es");
-
   assert.equal(config.locale, "es");
   assert.equal(config.language, "Spanish");
   assert.equal(config.nativeName, "Español");
@@ -426,23 +364,11 @@ test("Spanish language configuration is correct", () => {
 
 test("Exactly ten languages are available", () => {
   const languages = getAvailableLanguages();
-
   assert.equal(languages.length, 10);
 
   assert.deepEqual(
     languages.map(language => language.code),
-    [
-      "en",
-      "es",
-      "pt-BR",
-      "de",
-      "fr",
-      "ru",
-      "fa",
-      "ar",
-      "tr",
-      "zh-CN"
-    ]
+    ["en", "es", "pt-BR", "de", "fr", "ru", "fa", "ar", "tr", "zh-CN"]
   );
 });
 
@@ -465,10 +391,7 @@ test("Locale names with underscores are normalized", () => {
 });
 
 test("Translation lookup does not access inherited properties", () => {
-  assert.equal(
-    translate("en", "__proto__.toString"),
-    "__proto__.toString"
-  );
+  assert.equal(translate("en", "__proto__.toString"), "__proto__.toString");
 });
 
 console.log("\nAll internationalization engine tests passed.");
