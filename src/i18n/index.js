@@ -2,6 +2,7 @@
 import en from "./messages/en.js";
 import es from "./messages/es.js";
 import ptBR from "./messages/pt-BR.js";
+import de from "./messages/de.js";
 
 import {
   DEFAULT_LOCALE,
@@ -14,7 +15,8 @@ import {
 const MESSAGE_CATALOGS = Object.freeze({
   en,
   es,
-  "pt-BR": ptBR
+  "pt-BR": ptBR,
+  de
 });
 
 function readMessage(catalog, key) {
