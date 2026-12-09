@@ -29,4 +29,43 @@ test("Character language is rendered with textContent, not HTML", () => {
   );
 });
 
-console.log("Character language display tests passed.");
+test("Character language is saved in the database profile", () => {
+  assert.match(
+    source,
+    /character_profiles\s*\([\s\S]*?voice_description,\s*language,\s*target_audience/
+  );
+
+  assert.match(
+    source,
+    /body\.profile\.language\s*\?\?\s*null/
+  );
+});
+
+test("Character language is returned by character database queries", () => {
+  assert.match(
+    source,
+    /p\.voice_description,\s*p\.language,\s*p\.target_audience/
+  );
+
+  assert.match(source, /async function getCharacter/);
+  assert.match(source, /async function listCharacters/);
+});
+
+test("Character language can be updated through the profile update route", () => {
+  assert.match(
+    source,
+    /PROFILE_FIELDS\s*=\s*\[[\s\S]*?["']language["']/
+  );
+
+  assert.match(
+    source,
+    /const suppliedFields = PROFILE_FIELDS\.filter/
+  );
+
+  assert.match(
+    source,
+    /ON CONFLICT\(character_id\) DO UPDATE SET/
+  );
+});
+
+console.log("Character language display and persistence tests passed.");
