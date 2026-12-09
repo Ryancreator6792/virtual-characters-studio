@@ -10,6 +10,7 @@ on:
       - "src/agents/**"
       - "src/i18n/**"
       - "src/entry.js"
+      - "src/index.js"
       - "tests/**"
       - "migrations/**"
       - ".github/workflows/image-adapter-tests.yml"
@@ -22,6 +23,7 @@ on:
       - "src/agents/**"
       - "src/i18n/**"
       - "src/entry.js"
+      - "src/index.js"
       - "tests/**"
       - "migrations/**"
       - ".github/workflows/image-adapter-tests.yml"
@@ -155,6 +157,9 @@ jobs:
 
       - name: Run Character language display tests
         run: node --experimental-default-type=module tests/character-language-display.test.mjs
+
+      - name: Run Character language API tests
+        run: node --experimental-default-type=module tests/character-language-api.test.mjs
 
       - name: Run Agent Task Runner tests
         run: node --experimental-default-type=module tests/agent-task-runner.test.mjs
