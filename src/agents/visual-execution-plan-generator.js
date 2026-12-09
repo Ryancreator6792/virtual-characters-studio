@@ -65,7 +65,12 @@ function validateProductionSafety(safety) {
   }
 }
 
-function validateAsset(asset, index, seenIds) {
+function validateAsset(
+  asset,
+  index,
+  seenIds,
+  productionLanguage
+) {
   if (!isObject(asset)) {
     throw new Error(`Invalid visual asset at index ${index}.`);
   }
@@ -126,8 +131,21 @@ function validateAsset(asset, index, seenIds) {
     throw new Error("Duplicate character reference in visual asset.");
   }
 
+  const assetLanguage = readText(
+    asset.productionLanguage || productionLanguage,
+    `assets[${index}].productionLanguage`,
+    50
+  );
+
+  if (assetLanguage !== productionLanguage) {
+    throw new Error(
+      "Visual asset production language does not match the execution plan."
+    );
+  }
+
   return {
     assetId,
+    productionLanguage,
     sceneNumber,
     shotNumber,
     sceneHeading: readText(
@@ -175,6 +193,7 @@ function createJob(asset, index) {
   return {
     jobId: `visual-job-${String(index + 1).padStart(4, "0")}`,
     assetId: asset.assetId,
+    productionLanguage: asset.productionLanguage,
     sceneNumber: asset.sceneNumber,
     shotNumber: asset.shotNumber,
     sceneHeading: asset.sceneHeading,
@@ -253,6 +272,14 @@ export function createVisualExecutionPlan({
     throw new Error("Visual production asset count does not match.");
   }
 
+  const productionLanguage = readText(
+    visualPack.language ||
+      visualPack.sourceShotPlan.language ||
+      "English",
+    "productionLanguage",
+    50
+  );
+
   const title = readText(
     visualPack.sourceShotPlan.title,
     "sourceShotPlan.title",
@@ -268,7 +295,13 @@ export function createVisualExecutionPlan({
   const seenIds = new Set();
 
   const assets = visualPack.assets.map(
-    (asset, index) => validateAsset(asset, index, seenIds)
+    (asset, index) =>
+      validateAsset(
+        asset,
+        index,
+        seenIds,
+        productionLanguage
+      )
   );
 
   for (const asset of assets) {
@@ -284,9 +317,11 @@ export function createVisualExecutionPlan({
     documentType: "episode_visual_execution_plan",
     schemaVersion: "1.0.0",
     generationMode: "deterministic_transform",
+    language: productionLanguage,
 
     sourceVisualPack: {
       title,
+      language: productionLanguage,
       totalScenes,
       totalAssets: assets.length
     },
