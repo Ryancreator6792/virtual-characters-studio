@@ -7,6 +7,7 @@ import fr from "./messages/fr.js";
 import ru from "./messages/ru.js";
 import fa from "./messages/fa.js";
 import tr from "./messages/tr.js";
+import zhCN from "./messages/zh-CN.js";
 
 import {
   DEFAULT_LOCALE,
@@ -24,7 +25,8 @@ const MESSAGE_CATALOGS = Object.freeze({
   fr,
   ru,
   fa,
-  tr
+  tr,
+  "zh-CN": zhCN
 });
 
 function readMessage(catalog, key) {
