@@ -9,10 +9,13 @@ import {
 
 import {
   getAgent,
-  isAgentPermissionGranted,
   AGENT_REGISTRY_VERSION,
   listAgents
 } from "./agent-registry.js";
+
+import {
+  authorizeAgentTaskExecution
+} from "./agent-task-runtime-authorization.js";
 
 import {
   getAgentTaskSummary
@@ -492,7 +495,6 @@ async function loadCompletedVisualPack({ db, task }) {
 const TASK_HANDLERS = {
   system_health_check: {
     agentId: "system_observer",
-    permission: "read_health",
     execute: async ({ env }) => {
       return runObserverChecks({ env });
     }
@@ -500,7 +502,6 @@ const TASK_HANDLERS = {
 
   agent_registry_snapshot: {
     agentId: "system_observer",
-    permission: "read_agent_registry",
     execute: async () => {
       const agents = listAgents();
 
@@ -521,7 +522,6 @@ const TASK_HANDLERS = {
 
   task_queue_summary: {
     agentId: "system_observer",
-    permission: "read_task",
     execute: async ({ db }) => {
       return getAgentTaskSummary({ db });
     }
@@ -529,7 +529,6 @@ const TASK_HANDLERS = {
 
   episode_outline_draft: {
     agentId: "scriptwriter",
-    permission: "create_draft",
     execute: async ({ db, task }) => {
       const context = await getAgentContext({
         db,
@@ -546,7 +545,6 @@ const TASK_HANDLERS = {
 
   episode_screenplay_template_draft: {
     agentId: "scriptwriter",
-    permission: "create_draft",
     execute: async ({ db, task }) => {
       const context = await getAgentContext({
         db,
@@ -563,7 +561,6 @@ const TASK_HANDLERS = {
 
   episode_screenplay_generate: {
     agentId: "scriptwriter",
-    permission: "create_draft",
     execute: async ({ db, env, task }) => {
       const context = await getAgentContext({
         db,
@@ -581,7 +578,6 @@ const TASK_HANDLERS = {
 
   episode_shot_plan_create: {
     agentId: "production_manager",
-    permission: "create_task",
     execute: async ({ db, task }) => {
       const screenplay = await loadCompletedScreenplay({
         db,
@@ -596,7 +592,6 @@ const TASK_HANDLERS = {
 
   episode_visual_pack_create: {
     agentId: "visual_director",
-    permission: "create_draft",
     execute: async ({ db, task }) => {
       const shotPlan = await loadCompletedShotPlan({
         db,
@@ -611,7 +606,6 @@ const TASK_HANDLERS = {
 
   episode_visual_execution_plan_create: {
     agentId: "visual_director",
-    permission: "create_draft",
     execute: async ({ db, task }) => {
       const visualPack = await loadCompletedVisualPack({
         db,
@@ -705,15 +699,18 @@ export async function runAgentTask({
     };
   }
 
-  if (
-    !isAgentPermissionGranted(
-      agent.id,
-      handler.permission
-    )
-  ) {
+  // Runtime authorization is checked before the task is claimed.
+  // Approval is deliberately not read from task input or caller data.
+  const authorization = authorizeAgentTaskExecution({
+    taskType: existingTask.taskType,
+    agentId: agent.id
+  });
+
+  if (!authorization.allowed) {
     return {
       executed: false,
-      reason: "permission_not_granted",
+      reason: authorization.reason,
+      authorization,
       task: existingTask
     };
   }
