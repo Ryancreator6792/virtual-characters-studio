@@ -130,6 +130,70 @@ test("creates a safe visual execution plan", () => {
   );
 });
 
+test("preserves Persian production language in the complete execution plan", () => {
+  const visualPack = createValidVisualPack();
+
+  visualPack.language = "Persian";
+  visualPack.sourceShotPlan.language = "Persian";
+
+  for (const asset of visualPack.assets) {
+    asset.productionLanguage = "Persian";
+  }
+
+  const plan = createVisualExecutionPlan({
+    visualPack
+  });
+
+  assert.equal(plan.language, "Persian");
+  assert.equal(plan.sourceVisualPack.language, "Persian");
+
+  for (const batch of plan.batches) {
+    for (const job of batch.jobs) {
+      assert.equal(job.productionLanguage, "Persian");
+    }
+  }
+});
+
+test("preserves Spanish production language in every execution job", () => {
+  const visualPack = createValidVisualPack();
+
+  visualPack.language = "Spanish";
+  visualPack.sourceShotPlan.language = "Spanish";
+
+  for (const asset of visualPack.assets) {
+    asset.productionLanguage = "Spanish";
+  }
+
+  const plan = createVisualExecutionPlan({
+    visualPack
+  });
+
+  assert.equal(plan.language, "Spanish");
+
+  const jobs = plan.batches.flatMap(batch => batch.jobs);
+
+  assert.equal(jobs.length, 2);
+
+  for (const job of jobs) {
+    assert.equal(job.productionLanguage, "Spanish");
+  }
+});
+
+test("rejects visual assets with a different production language", () => {
+  const visualPack = createValidVisualPack();
+
+  visualPack.language = "Persian";
+  visualPack.sourceShotPlan.language = "Persian";
+
+  visualPack.assets[0].productionLanguage = "English";
+  visualPack.assets[1].productionLanguage = "Persian";
+
+  assert.throws(
+    () => createVisualExecutionPlan({ visualPack }),
+    /production language does not match/i
+  );
+});
+
 test("splits more than ten jobs into separate batches", () => {
   const visualPack = createValidVisualPack();
 
@@ -291,6 +355,8 @@ test("rejects duplicate character references", () => {
 });
 
 console.log("Visual Execution Plan Generator tests passed.");
+console.log("Production language propagation verified.");
+console.log("Language mismatch protection verified.");
 console.log("Batch creation and ordering verified.");
 console.log("Human review safeguards verified.");
 console.log("Paid generation and external AI remain disabled.");
