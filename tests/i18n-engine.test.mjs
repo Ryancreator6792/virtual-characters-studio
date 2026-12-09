@@ -186,6 +186,54 @@ test("Missing German translations use English fallback", () => {
   );
 });
 
+test("French messages are available", () => {
+  const messages = getMessages("fr");
+
+  assert.equal(
+    messages.app.tagline,
+    "Créez, gérez et développez des personnages virtuels."
+  );
+
+  assert.equal(messages.common.save, "Enregistrer");
+  assert.equal(messages.navigation.dashboard, "Tableau de bord");
+});
+
+test("French translations are used instead of English", () => {
+  assert.equal(translate("fr", "common.save"), "Enregistrer");
+  assert.equal(translate("fr", "common.cancel"), "Annuler");
+  assert.equal(translate("fr", "characters.create"), "Créer un personnage");
+  assert.equal(translate("fr", "navigation.characters"), "Personnages");
+});
+
+test("French translator instances keep their selected locale", () => {
+  const t = createTranslator("fr");
+
+  assert.equal(t("common.save"), "Enregistrer");
+  assert.equal(t("navigation.dashboard"), "Tableau de bord");
+});
+
+test("French language configuration is correct", () => {
+  const config = getI18nConfig("fr");
+
+  assert.equal(config.locale, "fr");
+  assert.equal(config.language, "French");
+  assert.equal(config.nativeName, "Français");
+  assert.equal(config.direction, "ltr");
+  assert.equal(config.messages.common.save, "Enregistrer");
+});
+
+test("Missing French translations use English fallback", () => {
+  assert.equal(
+    translate("fr", "unknown.key"),
+    "unknown.key"
+  );
+
+  assert.equal(
+    translate("fr", "unknown.key", "Custom fallback"),
+    "Custom fallback"
+  );
+});
+
 test("Nested English translation keys work", () => {
   assert.equal(
     translate("en", "navigation.dashboard"),
