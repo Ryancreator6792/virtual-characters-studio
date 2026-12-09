@@ -260,6 +260,50 @@ test("Missing Russian translations use English fallback", () => {
   );
 });
 
+test("Persian messages are available", () => {
+  const messages = getMessages("fa");
+
+  assert.equal(
+    messages.app.tagline,
+    "شخصیت‌های مجازی را بسازید، مدیریت کنید و گسترش دهید."
+  );
+
+  assert.equal(messages.common.save, "نگه‌داری");
+  assert.equal(messages.navigation.dashboard, "پیشخوان");
+});
+
+test("Persian translations are used instead of English", () => {
+  assert.equal(translate("fa", "common.save"), "نگه‌داری");
+  assert.equal(translate("fa", "common.cancel"), "بازگشت");
+  assert.equal(translate("fa", "characters.create"), "ساخت شخصیت");
+  assert.equal(translate("fa", "navigation.characters"), "شخصیت‌ها");
+});
+
+test("Persian translator instances keep their selected locale", () => {
+  const t = createTranslator("fa");
+
+  assert.equal(t("common.save"), "نگه‌داری");
+  assert.equal(t("navigation.dashboard"), "پیشخوان");
+});
+
+test("Persian language configuration is correct", () => {
+  const config = getI18nConfig("fa");
+
+  assert.equal(config.locale, "fa");
+  assert.equal(config.language, "Persian");
+  assert.equal(config.nativeName, "فارسی");
+  assert.equal(config.direction, "rtl");
+  assert.equal(config.messages.common.save, "نگه‌داری");
+});
+
+test("Missing Persian translations use English fallback", () => {
+  assert.equal(translate("fa", "unknown.key"), "unknown.key");
+  assert.equal(
+    translate("fa", "unknown.key", "Custom fallback"),
+    "Custom fallback"
+  );
+});
+
 test("Nested English translation keys work", () => {
   assert.equal(
     translate("en", "navigation.dashboard"),
@@ -272,9 +316,10 @@ test("Nested English translation keys work", () => {
   );
 });
 
-test("Missing translations in other languages use English fallback", () => {
-  assert.equal(translate("fa", "common.save"), "Save");
+test("Missing translations in languages without connected catalogs use English fallback", () => {
   assert.equal(translate("tr", "common.save"), "Save");
+  assert.equal(translate("ar", "common.save"), "Save");
+  assert.equal(translate("zh-CN", "common.save"), "Save");
 });
 
 test("Custom fallback is used for unknown keys", () => {
