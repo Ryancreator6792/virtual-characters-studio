@@ -152,6 +152,9 @@ jobs:
       - name: Run Internationalization Browser tests
         run: node --experimental-default-type=module tests/i18n-browser.test.mjs
 
+      - name: Run Internationalization Catalog Completeness tests
+        run: node --experimental-default-type=module tests/i18n-catalog-completeness.test.mjs
+
       - name: Run Character Studio internationalization integration tests
         run: node --experimental-default-type=module tests/entry-i18n.test.mjs
 
