@@ -28,7 +28,7 @@ test("Worker serves the Agent Task Allocation dashboard", async () => {
 
   assert.equal(response.status, 200);
   assert.match(response.headers.get("Content-Type"), /text\/html/);
-  assert.match(html, /برنامه تخصیص وظایف ایجنت‌ها/);
+  assert.match(html, /Agent Task Allocation/);
   assert.match(html, /\/api\/agent-tasks\/allocation-plan\?limit=20/);
   assert.match(html, /ADMIN_API_TOKEN/);
 });
@@ -91,8 +91,8 @@ test("dashboard renders allocation readiness decisions and statuses", async () =
   assert.match(html, /readyForAssignment/);
   assert.match(html, /requiresOwnerApproval/);
 
-  assert.match(html, /آماده برای بازبینی واگذاری دستی/);
-  assert.match(html, /نیازمند تأیید مالک/);
+  assert.match(html, /Ready for manual assignment review/);
+  assert.match(html, /Owner approval required/);
 });
 
 test("dashboard checks readiness safety restrictions", async () => {
