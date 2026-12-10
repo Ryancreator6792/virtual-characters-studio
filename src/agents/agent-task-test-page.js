@@ -1,4 +1,6 @@
 
+import { localizeAgentTaskTestPageHtml } from "../i18n/agent-task-test-page.js";
+
 export async function handleAgentTaskTestPageRoute(request) {
   const url = new URL(request.url);
 
@@ -14,12 +16,12 @@ export async function handleAgentTaskTestPageRoute(request) {
   }
 
   const html = `<!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Agent Task Test</title>
+<title>Safe AI Agent Task Test</title>
 <style>
 *{box-sizing:border-box}
 body{font-family:Arial,sans-serif;background:#111827;color:#f9fafb;padding:18px;line-height:1.8}
@@ -27,26 +29,40 @@ main{max-width:620px;margin:20px auto;background:#1f2937;padding:22px;border-rad
 h2{margin-top:0}
 p{color:#d1d5db}
 label{display:block;margin-top:18px}
-input,button{width:100%;padding:14px;margin-top:8px;border-radius:8px;font-size:15px}
-input{background:#111827;color:white;border:1px solid #4b5563}
-button{background:#2563eb;color:white;border:0;font-weight:bold}
-button:disabled{opacity:.5}
+input,button,select{width:100%;padding:14px;margin-top:8px;border-radius:8px;font-size:15px}
+input,select{background:#111827;color:white;border:1px solid #4b5563}
+button{background:#2563eb;color:white;border:0;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
 #result{white-space:pre-wrap;direction:ltr;text-align:left;overflow-wrap:anywhere;background:#111827;padding:14px;border-radius:8px;margin-top:20px;font-size:13px}
 .note{font-size:13px;color:#9ca3af}
+.language-control{margin-bottom:22px}
+.language-control label{margin-top:0}
+html[dir="rtl"] body{text-align:right}
+html[dir="rtl"] #result{direction:ltr;text-align:left}
 </style>
 </head>
 <body>
 <main>
-<h2>آزمایش امن مأموریت‌های هوش مصنوعی</h2>
-<p>این تست یک وظیفهٔ آزمایشی برای Ragnar ایجاد و اجرا می‌کند.</p>
-<p class="note">این آزمایش از تولیدکنندهٔ متن داخلی و قطعی استفاده می‌کند؛ هیچ سرویس پولی، تولید تصویر یا انتشار محتوا فعال نمی‌شود.</p>
+<h2 data-i18n="title">Safe AI Agent Task Test</h2>
 
-<label for="token">توکن امنیتی جدید ADMIN_API_TOKEN</label>
-<input id="token" type="password" autocomplete="off" placeholder="توکن را فقط همین‌جا وارد کن">
+<p data-i18n="description">This test creates and runs a sample task for Ragnar.</p>
 
-<button id="testButton" type="button" onclick="runTest()">ایجاد و اجرای تست Ragnar</button>
+<p class="note" data-i18n="safety">This test uses the internal deterministic text generator. No paid services, image generation, or content publishing are activated.</p>
 
-<div id="result">آمادهٔ اجرای تست.</div>
+<label for="token" data-i18n="tokenLabel">New ADMIN_API_TOKEN security token</label>
+<input
+  id="token"
+  type="password"
+  autocomplete="off"
+  data-i18n-placeholder="tokenPlaceholder"
+  placeholder="Enter the token here only"
+>
+
+<button id="testButton" type="button" onclick="runTest()" data-i18n="run">
+Create and run Ragnar test
+</button>
+
+<div id="result" data-i18n="ready">Ready to run the test.</div>
 </main>
 
 <script>
@@ -56,8 +72,20 @@ async function runTest(){
   const result = document.getElementById("result");
   const token = tokenInput.value.trim();
 
+  const translate = (key, values = {}) => {
+    if (typeof window.agentTestT === "function") {
+      return window.agentTestT(key, values);
+    }
+
+    let value = key;
+    for (const [name, replacement] of Object.entries(values)) {
+      value = value.replaceAll("{" + name + "}", String(replacement));
+    }
+    return value;
+  };
+
   if(!token){
-    result.textContent = "ابتدا توکن امنیتی را وارد کن.";
+    result.textContent = translate("missingToken");
     return;
   }
 
@@ -85,8 +113,10 @@ async function runTest(){
 
     if(!response.ok){
       throw new Error(
-        "HTTP " + response.status + "\\n" +
-        JSON.stringify(data, null, 2)
+        translate("httpError", {
+          status: response.status,
+          body: JSON.stringify(data, null, 2)
+        })
       );
     }
 
@@ -94,7 +124,7 @@ async function runTest(){
   }
 
   try {
-    result.textContent = "مرحله ۱ از ۲: ایجاد وظیفه برای Ragnar...";
+    result.textContent = translate("stageOne");
 
     const created = await requestJson("/api/agent-tasks", {
       method: "POST",
@@ -120,14 +150,15 @@ async function runTest(){
 
     if(!taskId){
       throw new Error(
-        "وظیفه ایجاد شد اما شناسه آن در پاسخ پیدا نشد:\\n" +
-        JSON.stringify(created, null, 2)
+        translate("created", {
+          id: JSON.stringify(created, null, 2)
+        })
       );
     }
 
-    result.textContent =
-      "وظیفه ایجاد شد. شناسه: " + taskId +
-      "\\n\\nمرحله ۲ از ۲: اجرای وظیفه با Scriptwriter...";
+    result.textContent = translate("stageTwo", {
+      id: taskId
+    });
 
     const executed = await requestJson(
       "/api/agent-tasks/" + encodeURIComponent(taskId) + "/run",
@@ -139,17 +170,16 @@ async function runTest(){
       }
     );
 
-    result.textContent =
-      "تست با موفقیت پاسخ داد.\\n\\n" +
-      "شناسه وظیفه: " + taskId +
-      "\\n\\nپاسخ ایجاد وظیفه:\\n" +
-      JSON.stringify(created, null, 2) +
-      "\\n\\nپاسخ اجرای وظیفه:\\n" +
-      JSON.stringify(executed, null, 2);
+    result.textContent = translate("success", {
+      id: taskId,
+      created: JSON.stringify(created, null, 2),
+      executed: JSON.stringify(executed, null, 2)
+    });
 
   } catch(error) {
-    result.textContent =
-      "تست کامل نشد.\\n\\n" + error.message;
+    result.textContent = translate("failure", {
+      error: error.message
+    });
   } finally {
     tokenInput.value = "";
     button.disabled = false;
@@ -159,7 +189,9 @@ async function runTest(){
 </body>
 </html>`;
 
-  return new Response(html, {
+  const localizedHtml = localizeAgentTaskTestPageHtml(html);
+
+  return new Response(localizedHtml, {
     headers: {
       "Content-Type": "text/html; charset=UTF-8",
       "Cache-Control": "no-store",
