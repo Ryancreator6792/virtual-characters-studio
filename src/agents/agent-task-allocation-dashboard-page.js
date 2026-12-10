@@ -1,7 +1,11 @@
 
+import {
+  localizeAgentTaskAllocationDashboardHtml
+} from "../i18n/agent-task-allocation-dashboard-page.js";
+
 function renderDashboard() {
   return `<!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -43,68 +47,67 @@ button:disabled{opacity:.5;cursor:wait}
 </head>
 <body>
 <main>
-<h1>برنامه تخصیص وظایف ایجنت‌ها</h1>
+<h1>Agent Task Allocation</h1>
 <p>
-نمایش تصمیم پیشنهادی سیستم برای سپردن هر وظیفه به ایجنت مناسب،
-بر اساس نقش، وضعیت فعال بودن و مجوزهای ثبت‌شده.
+Review the system's suggested task assignments based on agent roles,
+availability and registered permissions.
 </p>
 
 <section class="panel">
-<h2>دسترسی امن مدیر</h2>
-<label for="token">توکن مدیر (ADMIN_API_TOKEN)</label>
+<h2>Secure administrator access</h2>
+<label for="token">Administrator token (ADMIN_API_TOKEN)</label>
 <input id="token" type="password" autocomplete="off"
-placeholder="توکن امنیتی را وارد کن">
-<button id="refresh" type="button">دریافت برنامه تخصیص</button>
+placeholder="Enter administrator token">
+<button id="refresh" type="button">Load allocation plan</button>
 <p class="muted">
-توکن در مرورگر ذخیره نمی‌شود و فقط برای درخواست فعلی استفاده می‌شود.
+The token is not stored in the browser and is used only for this request.
 </p>
 <div id="message" aria-live="polite"></div>
 </section>
 
 <section id="dashboard" class="hidden">
 <div class="grid">
-<div class="metric">کل وظایف بررسی‌شده<strong id="total">—</strong></div>
-<div class="metric">آماده تخصیص<strong id="ready">—</strong></div>
-<div class="metric">مسدود یا غیرمجاز<strong id="blocked">—</strong></div>
-<div class="metric">نیازمند تأیید مدیر<strong id="approval">—</strong></div>
-<div class="metric">قواعد پشتیبانی‌شده<strong id="rulesCount">—</strong></div>
-<div class="metric">زمان تولید گزارش<strong id="generated">—</strong></div>
+<div class="metric">Total tasks reviewed<strong id="total">—</strong></div>
+<div class="metric">Ready for review<strong id="ready">—</strong></div>
+<div class="metric">Blocked or unauthorized<strong id="blocked">—</strong></div>
+<div class="metric">Requires owner approval<strong id="approval">—</strong></div>
+<div class="metric">Supported rules<strong id="rulesCount">—</strong></div>
+<div class="metric">Report generated<strong id="generated">—</strong></div>
 </div>
 
 <section class="panel">
-<h2>گزارش آمادگی تخصیص</h2>
+<h2>Allocation readiness report</h2>
 <p class="muted">
-این گزارش دوباره فعال بودن ایجنت، مجوزهای لازم و نیاز به تأیید مدیر
-را بررسی می‌کند. آماده بودن به معنی تخصیص خودکار نیست.
+Agent availability, required permissions and owner approval requirements
+are checked again. Readiness does not mean automatic assignment.
 </p>
 <div class="grid">
-<div class="metric">کل وظایف ارزیابی‌شده<strong id="readinessTotal">—</strong></div>
-<div class="metric">آماده بازبینی دستی<strong id="readinessReady">—</strong></div>
-<div class="metric">نیازمند تأیید مالک<strong id="readinessApproval">—</strong></div>
-<div class="metric">مسدود<strong id="readinessBlocked">—</strong></div>
+<div class="metric">Tasks evaluated<strong id="readinessTotal">—</strong></div>
+<div class="metric">Ready for manual review<strong id="readinessReady">—</strong></div>
+<div class="metric">Requires owner approval<strong id="readinessApproval">—</strong></div>
+<div class="metric">Blocked<strong id="readinessBlocked">—</strong></div>
 </div>
 <div id="readinessDecisions"></div>
 </section>
 
 <section class="panel">
-<h2>وضعیت ایمنی و محدودیت‌ها</h2>
+<h2>Safety status and restrictions</h2>
 <div id="safety" class="notice"></div>
 </section>
 
 <section class="panel">
-<h2>تصمیم‌های تخصیص وظایف</h2>
+<h2>Task allocation decisions</h2>
 <p class="muted">
-این تصمیم‌ها پیشنهادهای سیاست تخصیص هستند؛
-هیچ تغییری در مسئولیت وظایف یا صف ایجاد نمی‌کنند.
+These are allocation policy recommendations. They do not change
+task ownership or the queue.
 </p>
 <div id="decisions"></div>
 </section>
 
 <section class="panel">
-<h2>قواعد تخصیص پشتیبانی‌شده</h2>
+<h2>Supported allocation rules</h2>
 <p class="muted">
-این فهرست فقط نوع وظایفی را نشان می‌دهد که در حال حاضر
-برای آن‌ها قانون مشخصی در سیستم تعریف شده است.
+This list shows only task types that currently have a defined system rule.
 </p>
 <div id="rules"></div>
 </section>
@@ -129,12 +132,12 @@ function safe(value) {
 function number(value) {
   const result = Number(value);
   return Number.isFinite(result)
-    ? result.toLocaleString("fa-IR")
+    ? result.toLocaleString("en-US")
     : "—";
 }
 
 function timestamp(value) {
-  if (!value) return "ثبت نشده";
+  if (!value) return "Not recorded";
 
   const date = new Date(value);
 
@@ -142,7 +145,7 @@ function timestamp(value) {
     return safe(value);
   }
 
-  return safe(date.toLocaleString("fa-IR", {
+  return safe(date.toLocaleString("en-US", {
     dateStyle: "medium",
     timeStyle: "short"
   }));
@@ -150,15 +153,15 @@ function timestamp(value) {
 
 function decisionLabel(value) {
   const labels = {
-    ready: "آماده؛ ایجنت تأیید شده",
-    assignment_recommended: "پیشنهاد تخصیص",
-    approval_required: "نیازمند تأیید مدیر",
-    blocked: "مسدود",
-    reassignment_required: "نیازمند بازبینی مسئول",
-    unsupported: "نوع وظیفه پشتیبانی نمی‌شود"
+    ready: "Ready; agent verified",
+    assignment_recommended: "Assignment recommended",
+    approval_required: "Owner approval required",
+    blocked: "Blocked",
+    reassignment_required: "Reassignment review required",
+    unsupported: "Unsupported task type"
   };
 
-  return labels[value] || value || "نامشخص";
+  return labels[value] || value || "Unknown";
 }
 
 function decisionClass(value) {
@@ -176,14 +179,14 @@ function decisionClass(value) {
 function readinessLabel(value) {
   const labels = {
     eligible_for_manual_assignment_review:
-      "آماده برای بازبینی واگذاری دستی",
+      "Ready for manual assignment review",
     owner_approval_required:
-      "نیازمند تأیید مالک",
+      "Owner approval required",
     blocked:
-      "مسدود"
+      "Blocked"
   };
 
-  return labels[value] || "وضعیت نامشخص";
+  return labels[value] || "Unknown status";
 }
 
 function readinessClass(value) {
@@ -201,39 +204,45 @@ function readinessClass(value) {
 function readinessReasonLabel(value) {
   const labels = {
     agent_and_permission_revalidated:
-      "فعال بودن ایجنت و مجوز آن دوباره بررسی شده است.",
+      "Agent availability and permissions have been rechecked.",
     owner_approval_required:
-      "پیش از هر واگذاری، تأیید مالک لازم است.",
+      "Owner approval is required before any assignment.",
     unsupported_task_type:
-      "برای این نوع وظیفه قانون تخصیص تعریف نشده است.",
+      "No allocation rule is defined for this task type.",
     allocation_policy_mismatch:
-      "اطلاعات وظیفه با قانون تخصیص همخوانی ندارد.",
+      "Task information does not match the allocation policy.",
     agent_unavailable:
-      "ایجنت موردنظر فعال یا در دسترس نیست.",
+      "The selected agent is inactive or unavailable.",
     permission_not_granted:
-      "مجوز لازم برای ایجنت ثبت نشده است.",
+      "The required agent permission has not been granted.",
     assigned_agent_mismatch:
-      "مسئول فعلی با ایجنت پیشنهادی تفاوت دارد.",
+      "The current assignee differs from the recommended agent.",
     allocation_not_eligible:
-      "وظیفه شرایط لازم برای بازبینی واگذاری را ندارد."
+      "The task does not meet the requirements for assignment review."
   };
 
-  return labels[value] || value || "دلیل مشخص نشده است.";
+  return labels[value] || value || "No reason recorded.";
 }
 
 function reasonLabel(value) {
   const labels = {
-    agent_and_permission_verified: "ایجنت و مجوز لازم تأیید شده‌اند.",
-    eligible_agent_identified: "ایجنت واجد شرایط شناسایی شده است.",
+    agent_and_permission_verified:
+      "The agent and required permission have been verified.",
+    eligible_agent_identified:
+      "An eligible agent has been identified.",
     owner_approval_and_budget_gate_required:
-      "تأیید مدیر و بررسی محدودیت بودجه لازم است.",
-    agent_unavailable: "ایجنت موردنظر فعال یا در دسترس نیست.",
-    permission_not_granted: "مجوز لازم برای ایجنت ثبت نشده است.",
-    assigned_agent_mismatch: "مسئول فعلی با ایجنت پیشنهادی تفاوت دارد.",
-    unsupported_task_type: "برای این نوع وظیفه قانون تخصیص تعریف نشده است."
+      "Owner approval and budget checks are required.",
+    agent_unavailable:
+      "The selected agent is inactive or unavailable.",
+    permission_not_granted:
+      "The required agent permission has not been granted.",
+    assigned_agent_mismatch:
+      "The current assignee differs from the recommended agent.",
+    unsupported_task_type:
+      "No allocation rule is defined for this task type."
   };
 
-  return labels[value] || value || "دلیل مشخص نشده است.";
+  return labels[value] || value || "No reason recorded.";
 }
 
 function renderReadiness(readiness) {
@@ -258,22 +267,22 @@ function renderReadiness(readiness) {
 
   if (decisions.length === 0) {
     element.innerHTML =
-      '<div class="empty">وظیفه‌ای برای ارزیابی آمادگی وجود ندارد.</div>';
+      '<div class="empty">There are no tasks to evaluate for readiness.</div>';
     return;
   }
 
   element.innerHTML = decisions.map(item => {
     const approvalNotice = item.requiresOwnerApproval
-      ? '<span class="pill warn">تأیید مالک الزامی است</span>'
+      ? '<span class="pill warn">Owner approval required</span>'
       : "";
 
     const manualNotice = item.readyForAssignment === true
-      ? '<span class="pill good">فقط آماده بازبینی دستی</span>'
+      ? '<span class="pill good">Ready for manual review only</span>'
       : "";
 
     return '<article class="task">' +
       '<div class="task-head">' +
-        '<div class="task-title">وظیفه شماره ' +
+        '<div class="task-title">Task #' +
           safe(number(item.taskId)) + '</div>' +
         '<span class="pill ' + readinessClass(item.readiness) + '">' +
           safe(readinessLabel(item.readiness)) +
@@ -283,16 +292,16 @@ function renderReadiness(readiness) {
         approvalNotice + " " + manualNotice +
       '</div>' +
       '<div class="task-grid">' +
-        '<div class="field"><span>نوع وظیفه</span><strong>' +
+        '<div class="field"><span>Task type</span><strong>' +
           safe(item.taskType) + '</strong></div>' +
-        '<div class="field"><span>ایجنت پیشنهادی</span><strong>' +
-          safe(item.recommendedAgentId || "بدون ایجنت") + '</strong></div>' +
-        '<div class="field"><span>مجوز موردنیاز</span><strong>' +
+        '<div class="field"><span>Recommended agent</span><strong>' +
+          safe(item.recommendedAgentId || "No agent") + '</strong></div>' +
+        '<div class="field"><span>Required permission</span><strong>' +
           safe(item.requiredPermission || "—") + '</strong></div>' +
-        '<div class="field"><span>آمادگی واگذاری</span><strong>' +
-          (item.readyForAssignment === true ? "بله؛ بازبینی دستی" : "خیر") +
+        '<div class="field"><span>Assignment readiness</span><strong>' +
+          (item.readyForAssignment === true ? "Yes; manual review" : "No") +
         '</strong></div>' +
-        '<div class="field"><span>دلیل ارزیابی</span><strong>' +
+        '<div class="field"><span>Evaluation reason</span><strong>' +
           safe(readinessReasonLabel(item.reason)) + '</strong></div>' +
       '</div>' +
     '</article>';
@@ -304,23 +313,23 @@ function renderDecisions(decisions) {
 
   if (!Array.isArray(decisions) || decisions.length === 0) {
     element.innerHTML =
-      '<div class="empty">در حال حاضر وظیفه‌ای برای بررسی در صف وجود ندارد.</div>';
+      '<div class="empty">There are currently no queued tasks to review.</div>';
     return;
   }
 
   element.innerHTML = decisions.map((item, index) => {
     const approval = item.requiresOwnerApproval
-      ? '<span class="pill warn">تأیید مدیر لازم است</span>'
+      ? '<span class="pill warn">Owner approval required</span>'
       : "";
 
     const risk = item.risk
-      ? '<div class="field"><span>سطح ریسک</span><strong>' +
+      ? '<div class="field"><span>Risk level</span><strong>' +
         safe(item.risk) + '</strong></div>'
       : "";
 
     return '<article class="task">' +
       '<div class="task-head">' +
-        '<div class="task-title">وظیفه شماره ' +
+        '<div class="task-title">Task #' +
           safe(number(item.taskId)) + '</div>' +
         '<span class="pill ' + decisionClass(item.decision) + '">' +
           safe(decisionLabel(item.decision)) +
@@ -328,23 +337,23 @@ function renderDecisions(decisions) {
       '</div>' +
       '<div style="margin-top:10px">' + approval + '</div>' +
       '<div class="task-grid">' +
-        '<div class="field"><span>جایگاه</span><strong>' +
+        '<div class="field"><span>Position</span><strong>' +
           safe(number(index + 1)) + '</strong></div>' +
-        '<div class="field"><span>نوع وظیفه</span><strong>' +
+        '<div class="field"><span>Task type</span><strong>' +
           safe(item.taskType) + '</strong></div>' +
-        '<div class="field"><span>ایجنت پیشنهادی</span><strong>' +
-          safe(item.recommendedAgentId || "بدون ایجنت") + '</strong></div>' +
-        '<div class="field"><span>ایجنت فعلی</span><strong>' +
-          safe(item.assignedAgentId || "تعیین نشده") + '</strong></div>' +
-        '<div class="field"><span>مجوز موردنیاز</span><strong>' +
+        '<div class="field"><span>Recommended agent</span><strong>' +
+          safe(item.recommendedAgentId || "No agent") + '</strong></div>' +
+        '<div class="field"><span>Current agent</span><strong>' +
+          safe(item.assignedAgentId || "Not assigned") + '</strong></div>' +
+        '<div class="field"><span>Required permission</span><strong>' +
           safe(item.requiredPermission || "—") + '</strong></div>' +
-        '<div class="field"><span>اولویت</span><strong>' +
+        '<div class="field"><span>Priority</span><strong>' +
           safe(number(item.priority)) + '</strong></div>' +
-        '<div class="field"><span>وضعیت بررسی</span><strong>' +
+        '<div class="field"><span>Decision status</span><strong>' +
           safe(item.decision) + '</strong></div>' +
-        '<div class="field"><span>دلیل تصمیم</span><strong>' +
+        '<div class="field"><span>Decision reason</span><strong>' +
           safe(reasonLabel(item.reason)) + '</strong></div>' +
-        '<div class="field"><span>تعداد تلاش‌ها</span><strong>' +
+        '<div class="field"><span>Attempts</span><strong>' +
           safe(number(item.attempts)) + '</strong></div>' +
         risk +
       '</div>' +
@@ -357,21 +366,21 @@ function renderRules(rules) {
 
   if (!Array.isArray(rules) || rules.length === 0) {
     element.innerHTML =
-      '<div class="empty">قانون تخصیصی ثبت نشده است.</div>';
+      '<div class="empty">No allocation rules have been recorded.</div>';
     return;
   }
 
   element.innerHTML = rules.map(rule =>
     '<div class="rule">' +
       '<strong>' + safe(rule.taskType) + '</strong>' +
-      '<div class="muted">ایجنت: ' +
+      '<div class="muted">Agent: ' +
         safe(rule.agentId) + '</div>' +
-      '<div class="muted">مجوز: ' +
+      '<div class="muted">Permission: ' +
         safe(rule.permission) + '</div>' +
-      '<div class="muted">نیاز به تأیید مدیر: ' +
-        (rule.requiresOwnerApproval ? "بله" : "خیر") +
+      '<div class="muted">Owner approval required: ' +
+        (rule.requiresOwnerApproval ? "Yes" : "No") +
       '</div>' +
-      '<div class="muted">ریسک: ' +
+      '<div class="muted">Risk: ' +
         safe(rule.risk || "standard") + '</div>' +
     '</div>'
   ).join("");
@@ -381,19 +390,19 @@ function renderSafety(safety, policy, readinessSafety) {
   const element = document.getElementById("safety");
 
   const checks = [
-    ["فقط‌خواندنی", safety.readOnly === true],
-    ["تخصیص خودکار غیرفعال", safety.automaticAssignment === false],
-    ["اجرای خودکار غیرفعال", safety.automaticExecution === false],
-    ["تغییر خودکار اولویت غیرفعال", safety.automaticPriorityChanges === false],
-    ["هوش مصنوعی پولی غیرفعال", safety.paidAiEnabled === false],
-    ["فراخوانی هوش مصنوعی خارجی غیرفعال", safety.externalAiCallsEnabled === false],
-    ["تأیید مدیر برای وظایف محدودشده", safety.ownerApprovalRequiredForRestrictedTasks === true],
-    ["سیاست بدون اجرای خودکار", policy?.automaticExecution === false],
-    ["ارزیابی آمادگی فقط‌خواندنی", readinessSafety?.readOnly === true],
-    ["تخصیص خودکار در ارزیابی غیرفعال", readinessSafety?.automaticAssignment === false],
-    ["اجرای خودکار در ارزیابی غیرفعال", readinessSafety?.automaticExecution === false],
-    ["هوش مصنوعی پولی در ارزیابی غیرفعال", readinessSafety?.paidAiEnabled === false],
-    ["فراخوانی هوش مصنوعی خارجی در ارزیابی غیرفعال", readinessSafety?.externalAiCallsEnabled === false]
+    ["Read-only", safety.readOnly === true],
+    ["Automatic assignment disabled", safety.automaticAssignment === false],
+    ["Automatic execution disabled", safety.automaticExecution === false],
+    ["Automatic priority changes disabled", safety.automaticPriorityChanges === false],
+    ["Paid AI disabled", safety.paidAiEnabled === false],
+    ["External AI calls disabled", safety.externalAiCallsEnabled === false],
+    ["Owner approval required for restricted tasks", safety.ownerApprovalRequiredForRestrictedTasks === true],
+    ["Automatic execution disabled by policy", policy?.automaticExecution === false],
+    ["Readiness evaluation is read-only", readinessSafety?.readOnly === true],
+    ["Automatic assignment disabled in readiness checks", readinessSafety?.automaticAssignment === false],
+    ["Automatic execution disabled in readiness checks", readinessSafety?.automaticExecution === false],
+    ["Paid AI disabled in readiness checks", readinessSafety?.paidAiEnabled === false],
+    ["External AI calls disabled in readiness checks", readinessSafety?.externalAiCallsEnabled === false]
   ];
 
   element.innerHTML = checks.map(item =>
@@ -407,13 +416,13 @@ async function loadPlan() {
   const token = tokenInput.value.trim();
 
   if (!token) {
-    message.textContent = "ابتدا توکن مدیر را وارد کن.";
+    message.textContent = "Enter the administrator token first.";
     message.className = "bad";
     return;
   }
 
   button.disabled = true;
-  message.textContent = "در حال دریافت برنامه تخصیص امن...";
+  message.textContent = "Loading the secure allocation plan...";
   message.className = "muted";
   document.getElementById("dashboard").classList.add("hidden");
 
@@ -434,8 +443,8 @@ async function loadPlan() {
     if (!response.ok || body.success !== true) {
       throw new Error(
         response.status === 401
-          ? "توکن مدیر معتبر نیست."
-          : "دریافت برنامه تخصیص ناموفق بود. HTTP " +
+          ? "The administrator token is invalid."
+          : "Failed to load the allocation plan. HTTP " +
             response.status
       );
     }
@@ -452,7 +461,7 @@ async function loadPlan() {
 
     if (!readiness || !readiness.summary ||
         !Array.isArray(readiness.decisions)) {
-      throw new Error("گزارش آمادگی تخصیص در پاسخ سرور وجود ندارد.");
+      throw new Error("The allocation readiness report is missing from the server response.");
     }
 
     document.getElementById("total").textContent =
@@ -485,12 +494,12 @@ async function loadPlan() {
     document.getElementById("dashboard").classList.remove("hidden");
 
     message.textContent =
-      "برنامه و گزارش آمادگی با موفقیت دریافت شدند. هیچ وظیفه‌ای تخصیص یا اجرا نشد.";
+      "The plan and readiness report were loaded. No task was assigned or executed.";
 
     message.className = "good";
 
   } catch (error) {
-    message.textContent = error.message || "خطای ناشناخته";
+    message.textContent = error.message || "Unknown error";
     message.className = "bad";
   } finally {
     button.disabled = false;
@@ -521,13 +530,16 @@ export async function handleAgentTaskAllocationDashboardPageRoute(request) {
     });
   }
 
-  return new Response(renderDashboard(), {
-    status: 200,
-    headers: {
-      "Content-Type": "text/html; charset=UTF-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer"
+  return new Response(
+    localizeAgentTaskAllocationDashboardHtml(renderDashboard()),
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=UTF-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer"
+      }
     }
-  });
+  );
 }
