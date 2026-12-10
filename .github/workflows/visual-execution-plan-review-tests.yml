@@ -9,9 +9,11 @@ on:
       - "src/agents/visual-execution-plan-list-route.js"
       - "src/agents/visual-execution-plan-review-route.js"
       - "src/agents/visual-execution-plan-review-dashboard-page.js"
+      - "src/i18n/visual-execution-plan-review-dashboard-page.js"
       - "tests/visual-execution-plan-list-route.test.mjs"
       - "tests/visual-execution-plan-review-route.test.mjs"
       - "tests/visual-execution-plan-review-dashboard-page.test.mjs"
+      - "tests/visual-execution-plan-review-dashboard-i18n.test.mjs"
       - "tests/visual-execution-plan-review-rejection-note.test.mjs"
       - ".github/workflows/visual-execution-plan-review-tests.yml"
 
@@ -22,9 +24,11 @@ on:
       - "src/agents/visual-execution-plan-list-route.js"
       - "src/agents/visual-execution-plan-review-route.js"
       - "src/agents/visual-execution-plan-review-dashboard-page.js"
+      - "src/i18n/visual-execution-plan-review-dashboard-page.js"
       - "tests/visual-execution-plan-list-route.test.mjs"
       - "tests/visual-execution-plan-review-route.test.mjs"
       - "tests/visual-execution-plan-review-dashboard-page.test.mjs"
+      - "tests/visual-execution-plan-review-dashboard-i18n.test.mjs"
       - "tests/visual-execution-plan-review-rejection-note.test.mjs"
       - ".github/workflows/visual-execution-plan-review-tests.yml"
 
@@ -55,6 +59,9 @@ jobs:
 
       - name: Run Visual Execution Plan Review Dashboard tests
         run: node --experimental-default-type=module tests/visual-execution-plan-review-dashboard-page.test.mjs
+
+      - name: Run Visual Execution Plan Review Dashboard localization tests
+        run: node --experimental-default-type=module tests/visual-execution-plan-review-dashboard-i18n.test.mjs
 
       - name: Run Visual Execution Plan Rejection Note tests
         run: node --experimental-default-type=module tests/visual-execution-plan-review-rejection-note.test.mjs
