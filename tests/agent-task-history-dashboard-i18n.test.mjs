@@ -53,7 +53,10 @@ test("uses English as the default dashboard language", () => {
   const script = createAgentTaskHistoryLocalizationScript();
 
   assert.match(script, /const defaultLocale = "en"/);
-  assert.match(script, /return catalogs\[requested\] \? requested : defaultLocale/);
+  assert.match(
+    script,
+    /return catalogs\[requested\] \? requested : defaultLocale/
+  );
 });
 
 test("supports language selection through the URL", () => {
@@ -70,25 +73,16 @@ test("supports language selection through the URL", () => {
 test("sets right-to-left direction only for Persian and Arabic", () => {
   const script = createAgentTaskHistoryLocalizationScript();
 
-  assert.match(
-    script,
-    /new Set\(\["fa", "ar"\]\)/
-  );
-
+  assert.match(script, /new Set\(\["fa", "ar"\]\)/);
   assert.match(
     script,
     /rtlLocales\.has\(currentLocale\) \? "rtl" : "ltr"/
   );
-
   assert.match(
     script,
     /document\.documentElement\.lang = currentLocale/
   );
-
-  assert.match(
-    script,
-    /document\.documentElement\.dir/
-  );
+  assert.match(script, /document\.documentElement\.dir/);
 });
 
 test("preserves original text and attributes when switching languages", () => {
@@ -129,15 +123,9 @@ test("injects localization script before the closing body tag", () => {
     localized.indexOf("</body>")
   );
 
-  assert.match(
-    localized,
-    /agentTaskHistoryLanguage/
-  );
-
-  assert.match(
-    localized,
-    /OBSERVER_DASHBOARD_MESSAGES/
-  );
+  assert.match(localized, /agentTaskHistoryLanguage/);
+  assert.match(localized, /const catalogs =/);
+  assert.match(localized, /const defaultLocale = "en"/);
 });
 
 test("adds localization script when body closing tag is absent", () => {
@@ -210,16 +198,11 @@ test("preserves dashboard security headers", async () => {
     makeRequest()
   );
 
-  assert.equal(
-    response.headers.get("Cache-Control"),
-    "no-store"
-  );
-
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal(
     response.headers.get("X-Content-Type-Options"),
     "nosniff"
   );
-
   assert.equal(
     response.headers.get("Referrer-Policy"),
     "no-referrer"
