@@ -10,12 +10,42 @@ import {
   runAgentTask
 } from "../src/agents/agent-task-runner.js";
 
-function createDatabase() {
+function createDatabase({
+  projectLanguage = "English",
+  characterLanguage = "English"
+} = {}) {
   const rows = new Map();
   let nextId = 1;
 
+  const project = {
+    id: 7,
+    name: "Global Stories",
+    title: "Global Stories",
+    description: "A multilingual story universe.",
+    genre: "science fiction",
+    target_audience: "Global audience",
+    language: projectLanguage,
+    status: "active"
+  };
+
+  const character = {
+    id: 12,
+    project_id: 7,
+    name: "Astra",
+    character_type: "protagonist",
+    description: "An experienced space explorer.",
+    status: "active",
+    personality: "Curious and determined.",
+    backstory: "A traveler searching for a new civilization.",
+    appearance: "A cinematic science-fiction explorer.",
+    voice_description: "Calm and confident.",
+    language: characterLanguage,
+    target_audience: "Global audience"
+  };
+
   const db = {
     prepare(sql) {
+      const normalized = sql.replace(/\s+/g, " ").trim();
       let values = [];
 
       return {
@@ -25,8 +55,6 @@ function createDatabase() {
         },
 
         async run() {
-          const normalized = sql.replace(/\s+/g, " ").trim();
-
           if (normalized.includes("INSERT INTO agent_tasks")) {
             const [
               projectId,
@@ -53,7 +81,7 @@ function createDatabase() {
               priority,
               attempts: 0,
               error_message: null,
-              created_at: "2026-12-04 00:00:00",
+              created_at: "2026-12-10 00:00:00",
               started_at: null,
               completed_at: null
             });
@@ -121,12 +149,22 @@ function createDatabase() {
             return { meta: { changes: 1 } };
           }
 
-          throw new Error("Unexpected database write.");
+          throw new Error(
+            `Unexpected database write: ${normalized}`
+          );
         },
 
         async first() {
-          if (sql.includes("SELECT 1 AS ok")) {
+          if (normalized.includes("SELECT 1 AS ok")) {
             return { ok: 1 };
+          }
+
+          if (normalized.includes("FROM characters c")) {
+            return character;
+          }
+
+          if (normalized.includes("FROM projects")) {
+            return project;
           }
 
           return rows.get(values[0]) ?? null;
@@ -145,15 +183,50 @@ function createDatabase() {
 async function createScriptwriterTask(
   db,
   inputData,
-  taskType = "episode_outline_draft"
+  {
+    taskType = "episode_outline_draft",
+    projectId = 7,
+    characterId = 12
+  } = {}
 ) {
   return createAgentTask({
     db,
     creatorAgentId: "production_manager",
     agentId: "scriptwriter",
     taskType,
+    projectId,
+    characterId,
     inputData
   });
+}
+
+async function runOutline(db, inputData, options = {}) {
+  const created = await createScriptwriterTask(
+    db,
+    inputData,
+    options
+  );
+
+  const result = await runAgentTask({
+    db,
+    taskId: created.task.id,
+    agentId: "scriptwriter",
+    env: {
+      AI: {
+        run() {
+          throw new Error("AI calls are not allowed in this test.");
+        }
+      }
+    }
+  });
+
+  assert.equal(result.executed, true);
+  assert.equal(result.task.status, "completed");
+
+  return {
+    outline: result.task.outputData,
+    rows: options.rows
+  };
 }
 
 test("creates a structured episode outline without AI calls", async () => {
@@ -168,17 +241,15 @@ test("creates a structured episode outline without AI calls", async () => {
     durationMinutes: 15
   });
 
-  const env = {
-    AI: {
-      run() {
-        throw new Error("AI calls are not allowed.");
-      }
-    }
-  };
-
   const result = await runAgentTask({
     db,
-    env,
+    env: {
+      AI: {
+        run() {
+          throw new Error("AI calls are not allowed.");
+        }
+      }
+    },
     taskId: created.task.id,
     agentId: "scriptwriter"
   });
@@ -207,6 +278,126 @@ test("creates a structured episode outline without AI calls", async () => {
   );
 
   assert.equal(totalPercentage, 100);
+});
+
+test("character language takes priority over project language when no language is requested", async () => {
+  const { db, rows } = createDatabase({
+    projectLanguage: "English",
+    characterLanguage: "Spanish"
+  });
+
+  const created = await createScriptwriterTask(db, {
+    topic: "A journey beyond the stars"
+  });
+
+  const result = await runAgentTask({
+    db,
+    taskId: created.task.id,
+    agentId: "scriptwriter"
+  });
+
+  assert.equal(result.executed, true);
+
+  const outline = result.task.outputData;
+
+  assert.equal(outline.language, "Spanish");
+  assert.equal(
+    outline.creativeBrief.productionLanguage,
+    "Spanish"
+  );
+
+  const screenplayTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_screenplay_generate"
+  );
+
+  assert.equal(screenplayTasks.length, 1);
+  assert.equal(screenplayTasks[0].status, "queued");
+
+  const screenplayInput = JSON.parse(
+    screenplayTasks[0].input_data
+  );
+
+  assert.equal(screenplayInput.outline.language, "Spanish");
+});
+
+test("explicit requested language takes priority over character and project languages", async () => {
+  const { db, rows } = createDatabase({
+    projectLanguage: "English",
+    characterLanguage: "Spanish"
+  });
+
+  const created = await createScriptwriterTask(db, {
+    topic: "The hidden world",
+    language: "Turkish"
+  });
+
+  const result = await runAgentTask({
+    db,
+    taskId: created.task.id,
+    agentId: "scriptwriter"
+  });
+
+  assert.equal(result.executed, true);
+
+  const outline = result.task.outputData;
+
+  assert.equal(outline.language, "Turkish");
+  assert.equal(
+    outline.creativeBrief.productionLanguage,
+    "Turkish"
+  );
+
+  const screenplayTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_screenplay_generate"
+  );
+
+  assert.equal(screenplayTasks.length, 1);
+
+  const screenplayInput = JSON.parse(
+    screenplayTasks[0].input_data
+  );
+
+  assert.equal(screenplayInput.outline.language, "Turkish");
+});
+
+test("project language is used when no character is attached", async () => {
+  const { db, rows } = createDatabase({
+    projectLanguage: "German",
+    characterLanguage: "Spanish"
+  });
+
+  const created = await createScriptwriterTask(
+    db,
+    {
+      topic: "A new civilization"
+    },
+    {
+      projectId: 7,
+      characterId: null
+    }
+  );
+
+  const result = await runAgentTask({
+    db,
+    taskId: created.task.id,
+    agentId: "scriptwriter"
+  });
+
+  assert.equal(result.executed, true);
+
+  const outline = result.task.outputData;
+
+  assert.equal(outline.language, "German");
+  assert.equal(
+    outline.creativeBrief.productionLanguage,
+    "German"
+  );
+
+  const screenplayTasks = [...rows.values()].filter(
+    row => row.task_type === "episode_screenplay_generate"
+  );
+
+  assert.equal(screenplayTasks.length, 1);
 });
 
 test("rejects episode outlines without a topic", async () => {
@@ -244,7 +435,7 @@ test("rejects episode durations above 60 minutes", async () => {
 
   assert.equal(result.executed, false);
   assert.equal(result.failed, true);
-  assert.equal(result.task.status, "failed");
+  assert.equal(result.reason, "task_execution_failed");
 });
 
 test("rejects execution by an unauthorized agent", async () => {
@@ -316,7 +507,9 @@ test("blocks screenplay generation before claiming it without owner approval", a
   const created = await createScriptwriterTask(
     db,
     { outline },
-    "episode_screenplay_generate"
+    {
+      taskType: "episode_screenplay_generate"
+    }
   );
 
   const env = {
@@ -351,6 +544,7 @@ test("blocks screenplay generation before claiming it without owner approval", a
 });
 
 console.log("Agent Task Runner Content tests passed.");
-console.log("Scriptwriter authorization checks passed.");
+console.log("Production language precedence verified.");
+console.log("Character, project and explicit language selection verified.");
 console.log("Owner approval is enforced before task claiming.");
 console.log("No external AI calls or paid services were used.");
