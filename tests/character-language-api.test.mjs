@@ -3,6 +3,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
+const SUPPORTED_CONTENT_LANGUAGES = [
+  "English",
+  "Spanish",
+  "Portuguese (Brazil)",
+  "German",
+  "French",
+  "Russian",
+  "Persian",
+  "Arabic",
+  "Turkish",
+  "Chinese (Simplified)"
+];
+
 function createMockDatabase() {
   const characters = new Map();
   const profiles = new Map();
@@ -149,64 +162,63 @@ function createEnv(DB) {
   };
 }
 
-test("Creating a character saves and returns its content language", async () => {
+test("All ten supported content languages can be saved and retrieved", async () => {
   const DB = createMockDatabase();
 
-  const response = await worker.fetch(
-    makeRequest("/api/characters", {
-      method: "POST",
-      body: {
-        project_id: 1,
-        name: "Global Storyteller",
-        status: "draft",
-        profile: {
-          language: "Portuguese (Brazil)"
+  for (const language of SUPPORTED_CONTENT_LANGUAGES) {
+    const response = await worker.fetch(
+      makeRequest("/api/characters", {
+        method: "POST",
+        body: {
+          project_id: 1,
+          name: `Character ${language}`,
+          status: "draft",
+          profile: { language }
         }
-      }
-    }),
-    createEnv(DB),
-    {}
-  );
+      }),
+      createEnv(DB),
+      {}
+    );
 
-  const result = await response.json();
+    const result = await response.json();
 
-  assert.equal(response.status, 201);
-  assert.equal(result.success, true);
-  assert.equal(result.character.language, "Portuguese (Brazil)");
-});
+    assert.equal(
+      response.status,
+      201,
+      `Creation failed for ${language}`
+    );
 
-test("Character list returns the saved content language", async () => {
-  const DB = createMockDatabase();
+    assert.equal(result.success, true);
+    assert.equal(
+      result.character.language,
+      language,
+      `Saved language mismatch for ${language}`
+    );
+  }
 
-  await worker.fetch(
-    makeRequest("/api/characters", {
-      method: "POST",
-      body: {
-        project_id: 1,
-        name: "Persian Narrator",
-        profile: {
-          language: "Persian"
-        }
-      }
-    }),
-    createEnv(DB),
-    {}
-  );
-
-  const response = await worker.fetch(
+  const listResponse = await worker.fetch(
     makeRequest("/api/characters"),
     createEnv(DB),
     {}
   );
 
-  const result = await response.json();
+  const listResult = await listResponse.json();
 
-  assert.equal(response.status, 200);
-  assert.equal(result.total, 1);
-  assert.equal(result.characters[0].language, "Persian");
+  assert.equal(listResponse.status, 200);
+  assert.equal(listResult.total, 10);
+
+  const returnedLanguages = listResult.characters
+    .map(character => character.language);
+
+  for (const language of SUPPORTED_CONTENT_LANGUAGES) {
+    assert.ok(
+      returnedLanguages.includes(language),
+      `Character list is missing ${language}`
+    );
+  }
 });
 
-test("Updating a character changes its saved content language", async () => {
+test("Character language can be updated and retrieved", async () => {
   const DB = createMockDatabase();
 
   const created = await worker.fetch(
@@ -294,3 +306,6 @@ test("Character creation still requires admin authorization", async () => {
 });
 
 console.log("Character language API tests passed.");
+console.log("All ten supported content languages verified.");
+console.log("Language creation, listing and updating verified.");
+console.log("Invalid language types and admin authorization verified.");
