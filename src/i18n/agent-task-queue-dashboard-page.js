@@ -182,21 +182,29 @@ export function createAgentTaskQueueLocalizationScript() {
   }
 
   function buildTranslationMap(locale) {
-    const source = catalogs.fa;
     const target = getMessages(locale);
     const extra = getExtraMessages(locale);
     const map = new Map();
 
-    for (const key of Object.keys(source)) {
-      const original = source[key];
-      const translated = target[key];
+    // The page is authored in English, so English is the primary source.
+    // Persian aliases are also retained for any older page text.
+    const sourceCatalogs = [
+      catalogs.en,
+      catalogs.fa
+    ];
 
-      if (
-        typeof original === "string" &&
-        typeof translated === "string" &&
-        original.trim()
-      ) {
-        map.set(original.trim(), translated);
+    for (const source of sourceCatalogs) {
+      for (const key of Object.keys(source)) {
+        const original = source[key];
+        const translated = target[key];
+
+        if (
+          typeof original === "string" &&
+          typeof translated === "string" &&
+          original.trim()
+        ) {
+          map.set(original.trim(), translated);
+        }
       }
     }
 
@@ -227,7 +235,7 @@ export function createAgentTaskQueueLocalizationScript() {
       return start + translated + end;
     }
 
-    for (const [original, key] of aliases) {
+    for (const [original] of aliases) {
       if (
         original.endsWith(" ") &&
         trimmed.startsWith(original)
