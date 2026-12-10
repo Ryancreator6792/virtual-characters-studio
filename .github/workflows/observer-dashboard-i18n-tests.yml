@@ -7,7 +7,10 @@ on:
       - main
     paths:
       - "src/i18n/observer-dashboard.js"
+      - "src/i18n/observer-dashboard-page.js"
+      - "src/agents/observer-dashboard-page.js"
       - "tests/observer-dashboard-i18n.test.mjs"
+      - "tests/entry-observer-dashboard.test.mjs"
       - ".github/workflows/observer-dashboard-i18n-tests.yml"
 
   pull_request:
@@ -15,7 +18,10 @@ on:
       - main
     paths:
       - "src/i18n/observer-dashboard.js"
+      - "src/i18n/observer-dashboard-page.js"
+      - "src/agents/observer-dashboard-page.js"
       - "tests/observer-dashboard-i18n.test.mjs"
+      - "tests/entry-observer-dashboard.test.mjs"
       - ".github/workflows/observer-dashboard-i18n-tests.yml"
 
   workflow_dispatch:
@@ -39,3 +45,6 @@ jobs:
 
       - name: Run Observer Dashboard Internationalization Tests
         run: node --experimental-default-type=module tests/observer-dashboard-i18n.test.mjs
+
+      - name: Run System Observer Dashboard Integration Tests
+        run: node --experimental-default-type=module tests/entry-observer-dashboard.test.mjs
