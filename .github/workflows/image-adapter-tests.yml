@@ -229,3 +229,6 @@ jobs:
 
       - name: Run Complete Episode Production Pipeline tests
         run: node --experimental-default-type=module tests/episode-production-pipeline.test.mjs
+
+      - name: Run Multilingual Production Artifact tests
+        run: node --experimental-default-type=module tests/multilingual-production-artifact.test.mjs
