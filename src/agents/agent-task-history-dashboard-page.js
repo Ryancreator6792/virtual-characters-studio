@@ -1,7 +1,10 @@
 
+import { localizeAgentTaskHistoryDashboardHtml } from "../i18n/agent-task-history-dashboard-page.js";
+
+
 function renderDashboard() {
   return `<!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -365,7 +368,7 @@ export async function handleAgentTaskHistoryDashboardPageRoute(request) {
     });
   }
 
-  return new Response(renderDashboard(), {
+  return new Response(localizeAgentTaskHistoryDashboardHtml(renderDashboard()), {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=UTF-8",
