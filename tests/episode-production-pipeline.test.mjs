@@ -212,7 +212,44 @@ async function runTask(db, task, agentId, env) {
   return result.task;
 }
 
-test("runs the complete Ragnar production pipeline without paid services or external AI", async () => {
+function assertLanguage(value, stage) {
+  assert.equal(
+    value,
+    "English",
+    `${stage} must preserve the production language`
+  );
+}
+
+function assertExecutionPlanLanguage(plan) {
+  assertLanguage(plan.language, "Execution plan");
+  assertLanguage(
+    plan.sourceVisualPack.language,
+    "Execution plan source"
+  );
+
+  const jobs = plan.batches.flatMap(batch => batch.jobs);
+
+  assert.equal(
+    jobs.length,
+    plan.executionSummary.totalJobs
+  );
+
+  assert.ok(jobs.length > 0);
+
+  for (const job of jobs) {
+    assertLanguage(
+      job.productionLanguage,
+      `Execution job ${job.jobId}`
+    );
+
+    assert.equal(job.generationEnabled, false);
+    assert.equal(job.provider, null);
+    assert.equal(job.model, null);
+    assert.equal(job.requiresHumanReview, true);
+  }
+}
+
+test("runs the complete production pipeline and preserves language across every stage", async () => {
   const { db, rows } = createDatabase();
 
   let aiCalls = 0;
@@ -264,6 +301,16 @@ test("runs the complete Ragnar production pipeline without paid services or exte
     "Ragnar"
   );
 
+  assertLanguage(
+    outlineTask.outputData.language,
+    "Episode outline"
+  );
+
+  assertLanguage(
+    outlineTask.outputData.creativeBrief.productionLanguage,
+    "Outline creative brief"
+  );
+
   const screenplayQueued = findTask(
     rows,
     "episode_screenplay_template_draft"
@@ -291,6 +338,11 @@ test("runs the complete Ragnar production pipeline without paid services or exte
 
   assert.ok(screenplayTask.outputData.scenes.length >= 1);
 
+  assertLanguage(
+    screenplayTask.outputData.language,
+    "Screenplay"
+  );
+
   const shotPlanQueued = findTask(
     rows,
     "episode_shot_plan_create"
@@ -306,13 +358,21 @@ test("runs the complete Ragnar production pipeline without paid services or exte
     env
   );
 
+  const shotPlan = shotPlanTask.outputData;
+
   assert.equal(
-    shotPlanTask.outputData.documentType,
+    shotPlan.documentType,
     "episode_shot_plan"
   );
 
   assert.ok(
-    shotPlanTask.outputData.productionSummary.totalShots >= 1
+    shotPlan.productionSummary.totalShots >= 1
+  );
+
+  assertLanguage(shotPlan.language, "Shot plan");
+  assertLanguage(
+    shotPlan.sourceScreenplay.language,
+    "Shot plan source screenplay"
   );
 
   const visualPackQueued = findTask(
@@ -330,20 +390,48 @@ test("runs the complete Ragnar production pipeline without paid services or exte
     env
   );
 
+  const visualPack = visualPackTask.outputData;
+
   assert.equal(
-    visualPackTask.outputData.documentType,
+    visualPack.documentType,
     "episode_visual_production_pack"
   );
 
-  assert.ok(visualPackTask.outputData.assets.length >= 1);
+  assert.ok(visualPack.assets.length >= 1);
+
+  assertLanguage(visualPack.language, "Visual production pack");
+  assertLanguage(
+    visualPack.sourceShotPlan.language,
+    "Visual pack source shot plan"
+  );
+
+  for (const asset of visualPack.assets) {
+    assertLanguage(
+      asset.productionLanguage,
+      `Visual asset ${asset.assetId}`
+    );
+
+    assert.equal(asset.requiresHumanReview, true);
+    assert.equal(asset.status, "draft");
+  }
 
   assert.equal(
-    visualPackTask.outputData.productionSafety.mediaGenerationEnabled,
+    visualPack.productionSafety.mediaGenerationEnabled,
     false
   );
 
   assert.equal(
-    visualPackTask.outputData.productionSafety.paidGenerationEnabled,
+    visualPack.productionSafety.externalAiCallsEnabled,
+    false
+  );
+
+  assert.equal(
+    visualPack.productionSafety.paidGenerationEnabled,
+    false
+  );
+
+  assert.equal(
+    visualPack.productionSafety.publishingEnabled,
     false
   );
 
@@ -368,6 +456,8 @@ test("runs the complete Ragnar production pipeline without paid services or exte
     plan.documentType,
     "episode_visual_execution_plan"
   );
+
+  assertExecutionPlanLanguage(plan);
 
   assert.equal(plan.executionPolicy.mode, "review_only");
   assert.equal(plan.executionPolicy.executionEnabled, false);
@@ -419,3 +509,8 @@ test("runs the complete Ragnar production pipeline without paid services or exte
 
   assert.equal(aiCalls, 0);
 });
+
+console.log("Complete Episode Production Pipeline tests passed.");
+console.log("Production language preservation verified across all five stages.");
+console.log("Execution jobs retain the correct production language.");
+console.log("Paid generation, external AI and publishing remain disabled.");
