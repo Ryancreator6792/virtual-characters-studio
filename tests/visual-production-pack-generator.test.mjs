@@ -6,14 +6,18 @@ import {
   createVisualProductionPack
 } from "../src/agents/visual-production-pack-generator.js";
 
-function createValidShotPlan() {
+function createValidShotPlan(language = "English") {
   return {
     documentType: "episode_shot_plan",
     schemaVersion: "1.0.0",
+    language,
+
     sourceScreenplay: {
       title: "The Last Signal",
-      topic: "A mysterious signal reaches a research station."
+      topic: "A mysterious signal reaches a research station.",
+      language
     },
+
     characterContinuity: [
       {
         id: "character-1",
@@ -22,12 +26,14 @@ function createValidShotPlan() {
         description: "A determined scientist wearing a dark blue jacket."
       }
     ],
+
     scenes: [
       {
         sceneNumber: 1,
         heading: "INT. RESEARCH STATION - NIGHT",
         location: "Research station",
         timeOfDay: "Night",
+
         shots: [
           {
             shotNumber: 1,
@@ -87,6 +93,59 @@ test("creates a visual production pack from a valid shot plan", () => {
     ["character-1"]
   );
 });
+
+test("preserves English as the default production language", () => {
+  const shotPlan = createValidShotPlan();
+  delete shotPlan.language;
+  delete shotPlan.sourceScreenplay.language;
+
+  const pack = createVisualProductionPack({ shotPlan });
+
+  assert.equal(pack.language, "English");
+  assert.equal(pack.sourceShotPlan.language, "English");
+
+  for (const asset of pack.assets) {
+    assert.equal(asset.productionLanguage, "English");
+    assert.match(asset.prompt, /Production language: English/);
+    assert.match(
+      asset.prompt,
+      /visible text is essential inside the image, it must use English/
+    );
+  }
+});
+
+for (const language of ["Spanish", "Turkish"]) {
+  test(
+    `preserves ${language} across every visual production asset`,
+    () => {
+      const pack = createVisualProductionPack({
+        shotPlan: createValidShotPlan(language)
+      });
+
+      assert.equal(pack.language, language);
+      assert.equal(pack.sourceShotPlan.language, language);
+
+      assert.equal(pack.assets.length, 2);
+
+      for (const asset of pack.assets) {
+        assert.equal(asset.productionLanguage, language);
+
+        assert.match(
+          asset.prompt,
+          new RegExp(`Production language: ${language}\\\\.`)
+        );
+
+        assert.ok(
+          asset.prompt.includes(
+            `it must use ${language}.`
+          )
+        );
+
+        assert.equal(asset.requiresHumanReview, true);
+      }
+    }
+  );
+}
 
 test("keeps paid generation, external AI and publishing disabled", () => {
   const pack = createVisualProductionPack({
@@ -209,5 +268,6 @@ test("rejects a shot plan exceeding the scene limit", () => {
 
 console.log("Visual Production Pack Generator tests passed.");
 console.log("Character continuity verified.");
-console.log("Shot prompt generation verified.");
+console.log("English, Spanish and Turkish production languages verified.");
+console.log("Visual prompts preserve the selected production language.");
 console.log("Paid generation and external AI safety verified.");
