@@ -64,7 +64,10 @@ test("English is the default dashboard language", () => {
     createVisualExecutionPlanReviewLocalizationScript();
 
   assert.match(script, /const defaultLocale = "en"/);
-  assert.match(script, /lang="en"/);
+  assert.match(
+    script,
+    /document\.documentElement\.lang = currentLocale/
+  );
 });
 
 test("language can be selected through the URL query parameter", () => {
