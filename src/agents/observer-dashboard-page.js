@@ -1,4 +1,8 @@
 
+import {
+  localizeObserverDashboardHtml
+} from "../i18n/observer-dashboard-page.js";
+
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;",
@@ -679,13 +683,16 @@ export async function handleObserverDashboardPageRoute(request) {
     });
   }
 
-  return new Response(renderDashboard(), {
-    status: 200,
-    headers: {
-      "Content-Type": "text/html; charset=UTF-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer"
+  return new Response(
+    localizeObserverDashboardHtml(renderDashboard()),
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=UTF-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer"
+      }
     }
-  });
+  );
 }
