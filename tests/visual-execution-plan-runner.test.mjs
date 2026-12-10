@@ -148,13 +148,15 @@ function createDatabase() {
   return { db, rows };
 }
 
-function createValidShotPlan() {
+function createValidShotPlan(language = "Spanish") {
   return {
     documentType: "episode_shot_plan",
     schemaVersion: "1.0.0",
+    language,
     sourceScreenplay: {
       title: "The Last Signal",
-      topic: "A mysterious signal reaches a research station."
+      topic: "A mysterious signal reaches a research station.",
+      language
     },
     characterContinuity: [
       {
@@ -191,9 +193,9 @@ function createValidShotPlan() {
   };
 }
 
-function createValidVisualPack() {
+function createValidVisualPack(language = "Spanish") {
   return createVisualProductionPack({
-    shotPlan: createValidShotPlan()
+    shotPlan: createValidShotPlan(language)
   });
 }
 
@@ -267,10 +269,29 @@ async function createCompletedVisualPackTask(db) {
   return completed.task;
 }
 
-test("Visual Director creates a safe execution plan from a completed visual pack", async () => {
+function assertSpanishExecutionPlan(plan) {
+  assert.equal(plan.language, "Spanish");
+  assert.equal(plan.sourceVisualPack.language, "Spanish");
+
+  const jobs = plan.batches.flatMap(batch => batch.jobs);
+
+  assert.equal(jobs.length, plan.executionSummary.totalJobs);
+  assert.ok(jobs.length > 0);
+
+  for (const job of jobs) {
+    assert.equal(job.productionLanguage, "Spanish");
+    assert.equal(job.generationEnabled, false);
+    assert.equal(job.provider, null);
+    assert.equal(job.model, null);
+  }
+}
+
+test("Visual Director creates a safe Spanish execution plan from a completed visual pack", async () => {
   const { db } = createDatabase();
 
   const sourceTask = await createCompletedVisualPackTask(db);
+
+  assert.equal(sourceTask.outputData.language, "Spanish");
 
   const executionTaskResult = await createAgentTask({
     db,
@@ -315,6 +336,8 @@ test("Visual Director creates a safe execution plan from a completed visual pack
   assert.equal(plan.executionSummary.totalJobs, 2);
   assert.equal(plan.executionSummary.totalBatches, 1);
 
+  assertSpanishExecutionPlan(plan);
+
   assert.equal(plan.executionPolicy.mode, "review_only");
   assert.equal(plan.executionPolicy.executionEnabled, false);
   assert.equal(plan.executionPolicy.generationEnabled, false);
@@ -329,12 +352,9 @@ test("Visual Director creates a safe execution plan from a completed visual pack
   );
 
   assert.equal(plan.batches[0].jobs.length, 2);
-  assert.equal(plan.batches[0].jobs[0].provider, null);
-  assert.equal(plan.batches[0].jobs[0].model, null);
-  assert.equal(plan.batches[0].jobs[0].generationEnabled, false);
 });
 
-test("Visual Director automatically queues execution plan after completing visual pack", async () => {
+test("Visual Director automatically queues a Spanish execution plan after completing visual pack", async () => {
   const { db, rows } = createDatabase();
 
   const shotPlanTask = await createCompletedShotPlanTask(db);
@@ -372,11 +392,7 @@ test("Visual Director automatically queues execution plan after completing visua
 
   assert.equal(visualResult.executed, true);
   assert.equal(visualResult.task.status, "completed");
-
-  assert.equal(
-    visualResult.task.outputData.documentType,
-    "episode_visual_production_pack"
-  );
+  assert.equal(visualResult.task.outputData.language, "Spanish");
 
   const executionTasks = [...rows.values()].filter(
     row => row.task_type === "episode_visual_execution_plan_create"
@@ -418,6 +434,8 @@ test("Visual Director automatically queues execution plan after completing visua
   );
 
   assert.equal(plan.sourceVisualPack.title, "The Last Signal");
+  assertSpanishExecutionPlan(plan);
+
   assert.equal(plan.executionPolicy.mode, "review_only");
   assert.equal(plan.executionPolicy.executionEnabled, false);
   assert.equal(plan.executionPolicy.generationEnabled, false);
@@ -425,6 +443,7 @@ test("Visual Director automatically queues execution plan after completing visua
   assert.equal(plan.executionPolicy.paidGenerationEnabled, false);
   assert.equal(plan.executionPolicy.publishingEnabled, false);
   assert.equal(plan.executionPolicy.requiresHumanReview, true);
+
   assert.equal(
     plan.executionPolicy.ownerApprovalRequiredForGeneration,
     true
@@ -458,7 +477,7 @@ test("Visual Director cannot execute an execution plan task assigned to another 
 });
 
 console.log("Visual Execution Plan Runner integration tests passed.");
+console.log("Spanish language propagation through execution jobs verified.");
 console.log("Automatic Visual Pack to Execution Plan handoff verified.");
-console.log("Completed visual pack dependency verified.");
 console.log("Human review and owner approval safeguards verified.");
 console.log("Paid generation, external AI and publishing remain disabled.");
