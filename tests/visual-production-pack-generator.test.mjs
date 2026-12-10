@@ -60,11 +60,7 @@ test("creates a visual production pack from a valid shot plan", () => {
     shotPlan: createValidShotPlan()
   });
 
-  assert.equal(
-    pack.documentType,
-    "episode_visual_production_pack"
-  );
-
+  assert.equal(pack.documentType, "episode_visual_production_pack");
   assert.equal(pack.schemaVersion, "1.0.0");
   assert.equal(pack.generationMode, "deterministic_transform");
   assert.equal(pack.sourceShotPlan.title, "The Last Signal");
@@ -78,15 +74,8 @@ test("creates a visual production pack from a valid shot plan", () => {
   assert.equal(pack.assets[0].aspectRatio, "16:9");
   assert.equal(pack.assets[0].status, "draft");
 
-  assert.match(
-    pack.assets[0].prompt,
-    /Alex \(Researcher\)/
-  );
-
-  assert.match(
-    pack.assets[0].prompt,
-    /consistent character identity/
-  );
+  assert.match(pack.assets[0].prompt, /Alex \(Researcher\)/);
+  assert.match(pack.assets[0].prompt, /consistent character identity/);
 
   assert.deepEqual(
     pack.assets[1].characterReferences,
@@ -106,10 +95,11 @@ test("preserves English as the default production language", () => {
 
   for (const asset of pack.assets) {
     assert.equal(asset.productionLanguage, "English");
-    assert.match(asset.prompt, /Production language: English/);
-    assert.match(
-      asset.prompt,
-      /visible text is essential inside the image, it must use English/
+    assert.ok(asset.prompt.includes("Production language: English."));
+    assert.ok(
+      asset.prompt.includes(
+        "it must use English."
+      )
     );
   }
 });
@@ -124,15 +114,15 @@ for (const language of ["Spanish", "Turkish"]) {
 
       assert.equal(pack.language, language);
       assert.equal(pack.sourceShotPlan.language, language);
-
       assert.equal(pack.assets.length, 2);
 
       for (const asset of pack.assets) {
         assert.equal(asset.productionLanguage, language);
 
-        assert.match(
-          asset.prompt,
-          new RegExp(`Production language: ${language}\\\\.`)
+        assert.ok(
+          asset.prompt.includes(
+            `Production language: ${language}.`
+          )
         );
 
         assert.ok(
@@ -152,31 +142,11 @@ test("keeps paid generation, external AI and publishing disabled", () => {
     shotPlan: createValidShotPlan()
   });
 
-  assert.equal(
-    pack.productionSafety.mediaGenerationEnabled,
-    false
-  );
-
-  assert.equal(
-    pack.productionSafety.externalAiCallsEnabled,
-    false
-  );
-
-  assert.equal(
-    pack.productionSafety.paidGenerationEnabled,
-    false
-  );
-
-  assert.equal(
-    pack.productionSafety.ownerApprovalRequiredForPaidGeneration,
-    true
-  );
-
-  assert.equal(
-    pack.productionSafety.publishingEnabled,
-    false
-  );
-
+  assert.equal(pack.productionSafety.mediaGenerationEnabled, false);
+  assert.equal(pack.productionSafety.externalAiCallsEnabled, false);
+  assert.equal(pack.productionSafety.paidGenerationEnabled, false);
+  assert.equal(pack.productionSafety.ownerApprovalRequiredForPaidGeneration, true);
+  assert.equal(pack.productionSafety.publishingEnabled, false);
   assert.equal(pack.productionSafety.requiresHumanReview, true);
 });
 
@@ -229,7 +199,6 @@ test("rejects duplicate character continuity IDs", () => {
 
 test("rejects invalid shot data", () => {
   const shotPlan = createValidShotPlan();
-
   shotPlan.scenes[0].shots[0].visualPrompt = "";
 
   assert.throws(
@@ -240,7 +209,6 @@ test("rejects invalid shot data", () => {
 
 test("rejects scenes without shots", () => {
   const shotPlan = createValidShotPlan();
-
   shotPlan.scenes[0].shots = [];
 
   assert.throws(
