@@ -155,7 +155,7 @@ function createValidScreenplay() {
     topic: "A mysterious signal reaches a research station.",
     genre: "Science Fiction",
     targetAudience: "General audience",
-    language: "English",
+    language: "Spanish",
     durationMinutes: 1,
     logline: "A researcher discovers an unexpected signal.",
 
@@ -257,10 +257,12 @@ async function createShotPlanTask(db, sourceScreenplayTaskId) {
   });
 }
 
-test("Production Manager automatically queues Visual Director and Visual Director completes the visual pack", async () => {
+test("Production Manager and Visual Director preserve Spanish production language", async () => {
   const { db, rows } = createDatabase();
 
   const screenplayTask = await createCompletedScreenplayTask(db);
+
+  assert.equal(screenplayTask.outputData.language, "Spanish");
 
   const productionTaskResult = await createShotPlanTask(
     db,
@@ -290,6 +292,8 @@ test("Production Manager automatically queues Visual Director and Visual Directo
   const shotPlan = productionResult.task.outputData;
 
   assert.equal(shotPlan.documentType, "episode_shot_plan");
+  assert.equal(shotPlan.language, "Spanish");
+  assert.equal(shotPlan.sourceScreenplay.language, "Spanish");
   assert.equal(shotPlan.sourceScreenplay.title, "The Last Signal");
   assert.equal(shotPlan.scenes.length, 1);
   assert.ok(shotPlan.productionSummary.totalShots >= 1);
@@ -334,12 +338,23 @@ test("Production Manager automatically queues Visual Director and Visual Directo
   );
 
   assert.equal(pack.generationMode, "deterministic_transform");
+  assert.equal(pack.language, "Spanish");
+  assert.equal(pack.sourceShotPlan.language, "Spanish");
   assert.equal(pack.sourceShotPlan.title, "The Last Signal");
   assert.ok(pack.assets.length >= 1);
 
-  assert.equal(pack.assets[0].aspectRatio, "16:9");
-  assert.equal(pack.assets[0].status, "draft");
-  assert.equal(pack.assets[0].requiresHumanReview, true);
+  for (const asset of pack.assets) {
+    assert.equal(asset.productionLanguage, "Spanish");
+    assert.ok(asset.prompt.includes("Production language: Spanish."));
+    assert.ok(
+      asset.prompt.includes(
+        "it must use Spanish."
+      )
+    );
+    assert.equal(asset.aspectRatio, "16:9");
+    assert.equal(asset.status, "draft");
+    assert.equal(asset.requiresHumanReview, true);
+  }
 
   assert.equal(
     pack.productionSafety.mediaGenerationEnabled,
@@ -437,7 +452,7 @@ test("Visual Director cannot execute the same task twice", async () => {
 });
 
 console.log("Visual Production Pack Runner integration tests passed.");
-console.log("Production Manager to Visual Director handoff verified.");
+console.log("Spanish language propagation across agent handoff verified.");
 console.log("Visual production pack creation and persistence verified.");
 console.log("Agent authorization and duplicate execution protection verified.");
 console.log("Paid generation, external AI and publishing remain disabled.");
