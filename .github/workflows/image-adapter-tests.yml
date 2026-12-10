@@ -158,6 +158,9 @@ jobs:
       - name: Run Character Studio internationalization integration tests
         run: node --experimental-default-type=module tests/entry-i18n.test.mjs
 
+      - name: Run Portrait Test Page internationalization tests
+        run: node --experimental-default-type=module tests/portrait-test-page-i18n.test.mjs
+
       - name: Run Character language display tests
         run: node --experimental-default-type=module tests/character-language-display.test.mjs
 
