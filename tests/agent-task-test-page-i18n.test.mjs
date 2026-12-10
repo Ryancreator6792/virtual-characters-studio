@@ -25,22 +25,17 @@ const EXPECTED_LOCALES = [
 ];
 
 function makeRequest(path, method = "GET") {
-  return new Request(`https://example.com${path}`, {
-    method
-  });
+  return new Request(`https://example.com${path}`, { method });
 }
 
-test("Agent Task Test supports exactly ten platform languages", () => {
+test("Agent Task Test supports all ten platform languages", () => {
   const script = createAgentTaskTestLocalizationScript();
 
   for (const locale of EXPECTED_LOCALES) {
-    assert.ok(
-      script.includes(`"${locale}"`),
-      `Missing locale: ${locale}`
-    );
+    assert.ok(script.includes(`"${locale}"`), `Missing locale: ${locale}`);
   }
 
-  for (const languageName of [
+  for (const name of [
     "English",
     "Español",
     "Português (Brasil)",
@@ -52,10 +47,7 @@ test("Agent Task Test supports exactly ten platform languages", () => {
     "Türkçe",
     "简体中文"
   ]) {
-    assert.ok(
-      script.includes(languageName),
-      `Missing language name: ${languageName}`
-    );
+    assert.ok(script.includes(name), `Missing language name: ${name}`);
   }
 });
 
@@ -75,18 +67,17 @@ test("Language selector supports URL language selection", () => {
   assert.match(script, /searchParams\.set\("lang", locale\)/);
   assert.match(script, /history\.replaceState/);
   assert.match(script, /agentTestLanguage/);
-  assert.match(script, /agentTestLanguage/);
 });
 
 test("Persian and Arabic use RTL direction", () => {
   const script = createAgentTaskTestLocalizationScript();
 
-  assert.match(script, /\["fa", "فارسی", "rtl"\]/);
-  assert.match(script, /\["ar", "العربية", "rtl"\]/);
+  assert.ok(script.includes('["fa","فارسی","rtl"]'));
+  assert.ok(script.includes('["ar","العربية","rtl"]'));
   assert.match(script, /document\.documentElement\.dir = option\[2\]/);
 });
 
-test("Localization provides all task test messages", () => {
+test("Localization provides all required task test messages", () => {
   const script = createAgentTaskTestLocalizationScript();
 
   for (const key of [
@@ -106,7 +97,7 @@ test("Localization provides all task test messages", () => {
     "httpError"
   ]) {
     assert.ok(
-      script.includes(`${key}:`),
+      script.includes(`"${key}":`),
       `Missing translation message: ${key}`
     );
   }
@@ -126,8 +117,7 @@ test("Localization script is injected before closing body", () => {
   const localized = localizeAgentTaskTestPageHtml(html);
 
   assert.ok(
-    localized.indexOf("<script>") <
-    localized.indexOf("</body>")
+    localized.indexOf("<script>") < localized.indexOf("</body>")
   );
 
   assert.match(localized, /agentTestLanguage/);
@@ -165,14 +155,8 @@ test("Agent Test route returns the localized English-first page", async () => {
   const html = await response.text();
 
   assert.equal(response.status, 200);
-  assert.match(
-    response.headers.get("Content-Type"),
-    /text\/html/
-  );
-  assert.equal(
-    response.headers.get("Cache-Control"),
-    "no-store"
-  );
+  assert.match(response.headers.get("Content-Type"), /text\/html/);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal(
     response.headers.get("X-Content-Type-Options"),
     "nosniff"
@@ -252,7 +236,3 @@ test("Agent Test route ignores unrelated paths", async () => {
 
   assert.equal(response, null);
 });
-
-console.log("Agent Task Test page language tests passed.");
-console.log("All ten languages, English default and RTL support verified.");
-console.log("Token handling and safe task test behavior verified.");
