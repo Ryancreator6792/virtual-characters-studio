@@ -6,7 +6,7 @@ import {
   createEpisodeShotPlan
 } from "../src/agents/production-shot-plan-generator.js";
 
-function createValidScreenplay() {
+function createValidScreenplay(language = "English") {
   return {
     documentType: "episode_screenplay",
     schemaVersion: "1.0.0",
@@ -15,7 +15,7 @@ function createValidScreenplay() {
     topic: "A mysterious signal changes a remote research station.",
     genre: "Science Fiction",
     targetAudience: "General audience",
-    language: "English",
+    language,
     durationMinutes: 1,
     logline: "A researcher discovers an unexpected signal.",
     creativeDirection: {
@@ -170,6 +170,46 @@ test("preserves camera instructions and scene descriptions", () => {
   );
 });
 
+test("preserves English production language", () => {
+  const plan = createEpisodeShotPlan({
+    screenplay: createValidScreenplay("English")
+  });
+
+  assert.equal(plan.language, "English");
+  assert.equal(plan.sourceScreenplay.language, "English");
+});
+
+test("preserves Spanish production language", () => {
+  const plan = createEpisodeShotPlan({
+    screenplay: createValidScreenplay("Spanish")
+  });
+
+  assert.equal(plan.language, "Spanish");
+  assert.equal(plan.sourceScreenplay.language, "Spanish");
+});
+
+test("preserves Turkish production language", () => {
+  const plan = createEpisodeShotPlan({
+    screenplay: createValidScreenplay("Turkish")
+  });
+
+  assert.equal(plan.language, "Turkish");
+  assert.equal(plan.sourceScreenplay.language, "Turkish");
+});
+
+test("preserves production language without changing the source screenplay", () => {
+  for (const language of ["English", "Spanish", "Turkish"]) {
+    const screenplay = createValidScreenplay(language);
+    const original = JSON.stringify(screenplay);
+
+    const plan = createEpisodeShotPlan({ screenplay });
+
+    assert.equal(plan.language, language);
+    assert.equal(plan.sourceScreenplay.language, language);
+    assert.equal(JSON.stringify(screenplay), original);
+  }
+});
+
 test("keeps media generation, external AI and publishing disabled", () => {
   const plan = createEpisodeShotPlan({
     screenplay: createValidScreenplay()
@@ -227,5 +267,5 @@ test("does not modify the original screenplay", () => {
 });
 
 console.log("All Production Shot Plan Generator tests passed.");
-console.log("Shot totals, scene order and character continuity verified.");
+console.log("Language propagation, scene order and character continuity verified.");
 console.log("Media generation, external AI and publishing remain disabled.");
