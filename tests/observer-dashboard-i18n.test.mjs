@@ -7,6 +7,11 @@ import {
   getObserverDashboardMessages
 } from "../src/i18n/observer-dashboard.js";
 
+import {
+  createObserverDashboardLocalizationScript,
+  localizeObserverDashboardHtml
+} from "../src/i18n/observer-dashboard-page.js";
+
 const EXPECTED_LOCALES = [
   "en",
   "es",
@@ -122,7 +127,101 @@ test("Supported locales return their own translation catalogs", () => {
   }
 });
 
+test("Dashboard localization script includes all ten language options", () => {
+  const script = createObserverDashboardLocalizationScript();
+
+  for (const locale of EXPECTED_LOCALES) {
+    assert.ok(
+      script.includes(`"${locale}"`),
+      `Missing language option: ${locale}`
+    );
+  }
+
+  assert.match(script, /observerLanguage/);
+  assert.match(script, /createLanguageSelector/);
+  assert.match(script, /applyLocale/);
+});
+
+test("Dashboard localization script applies correct text direction", () => {
+  const script = createObserverDashboardLocalizationScript();
+
+  assert.match(
+    script,
+    /new Set\(\["fa",\s*"ar"\]\)/
+  );
+
+  assert.match(
+    script,
+    /document\.documentElement\.dir/
+  );
+
+  assert.match(
+    script,
+    /document\.documentElement\.lang/
+  );
+});
+
+test("Dashboard language selection uses URL without browser storage", () => {
+  const script = createObserverDashboardLocalizationScript();
+
+  assert.match(script, /URLSearchParams/);
+  assert.match(script, /searchParams\.set\("lang",\s*locale\)/);
+  assert.match(script, /history\.replaceState/);
+
+  assert.doesNotMatch(
+    script,
+    /localStorage|sessionStorage|document\.cookie/
+  );
+});
+
+test("Dashboard localization supports dynamic page content", () => {
+  const script = createObserverDashboardLocalizationScript();
+
+  assert.match(script, /MutationObserver/);
+  assert.match(script, /translateTree/);
+  assert.match(script, /translateTextNode/);
+  assert.match(script, /originalText/);
+  assert.match(script, /originalAttributes/);
+});
+
+test("Dashboard localization script is injected before closing body tag", () => {
+  const html = [
+    "<!DOCTYPE html>",
+    "<html><body><main>Dashboard</main></body></html>"
+  ].join("");
+
+  const localized = localizeObserverDashboardHtml(html);
+
+  assert.ok(
+    localized.indexOf("<script>") <
+    localized.indexOf("</body>")
+  );
+
+  assert.match(localized, /observerLanguage/);
+  assert.match(localized, /MutationObserver/);
+});
+
+test("Dashboard localization supports HTML without a closing body tag", () => {
+  const localized = localizeObserverDashboardHtml(
+    "<html><main>Dashboard</main></html>"
+  );
+
+  assert.match(localized, /<script>/);
+  assert.match(localized, /observerLanguage/);
+});
+
+test("Dashboard localization rejects non-string HTML input", () => {
+  assert.throws(
+    () => localizeObserverDashboardHtml(null),
+    {
+      name: "TypeError",
+      message: "Dashboard HTML must be a string."
+    }
+  );
+});
+
 console.log("Observer dashboard internationalization tests passed.");
 console.log("All ten language catalogs are complete.");
-console.log("Security and read-only messages are available.");
-console.log("English fallback works correctly.");
+console.log("Language selector and direction checks passed.");
+console.log("Dynamic translation and security checks passed.");
+console.log("Dashboard localization integration checks passed.");
