@@ -269,8 +269,10 @@ test("creates a structured episode outline without AI calls", async () => {
   assert.equal(output.durationMinutes, 15);
   assert.equal(output.storyStructure.length, 6);
 
-  assert.equal(output.projectContext, null);
-  assert.equal(output.characterContext, null);
+  assert.equal(output.projectContext.id, 7);
+  assert.equal(output.projectContext.name, "Global Stories");
+  assert.equal(output.characterContext.id, 12);
+  assert.equal(output.characterContext.name, "Astra");
 
   const totalPercentage = output.storyStructure.reduce(
     (sum, section) => sum + section.percentage,
