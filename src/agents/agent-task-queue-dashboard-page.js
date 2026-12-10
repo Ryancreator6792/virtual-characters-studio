@@ -1,7 +1,11 @@
 
+import {
+  localizeAgentTaskQueueDashboardHtml
+} from "../i18n/agent-task-queue-dashboard-page.js";
+
 function renderDashboard() {
-  return `<!DOCTYPE html>
-<html lang="fa" dir="rtl">
+  return localizeAgentTaskQueueDashboardHtml(`<!DOCTYPE html>
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -118,26 +122,26 @@ button:disabled{opacity:.5;cursor:wait}
 </head>
 <body>
 <main>
-<h1>مدیریت صف وظایف ایجنت‌ها</h1>
+<h1>Agent Task Queue Management</h1>
 <p>
-نمایش وظایف منتظر اجرا بر اساس اولویت تعیین‌شده در سیستم.
-این صفحه فقط‌خواندنی است و هیچ وظیفه‌ای را اجرا یا تغییر نمی‌دهد.
+View tasks waiting for execution according to system priority.
+This page is read-only and does not execute or modify any task.
 </p>
 
 <section class="panel">
-<h2>دسترسی امن مدیر</h2>
-<label for="token">توکن مدیر (ADMIN_API_TOKEN)</label>
+<h2>Secure Administrator Access</h2>
+<label for="token">Administrator token (ADMIN_API_TOKEN)</label>
 <input
   id="token"
   type="password"
   autocomplete="off"
-  placeholder="توکن امنیتی را وارد کن"
+  placeholder="Enter your security token"
 >
 <button id="refresh" type="button">
-دریافت صف وظایف
+Load Task Queue
 </button>
 <p class="muted">
-توکن فقط برای درخواست فعلی استفاده می‌شود و در مرورگر ذخیره نمی‌شود.
+The token is not stored in the browser and is used only for the current request.
 </p>
 <div id="message" aria-live="polite"></div>
 </section>
@@ -145,28 +149,27 @@ button:disabled{opacity:.5;cursor:wait}
 <section id="dashboard" class="hidden">
 <div class="grid">
   <div class="metric">
-    تعداد وظایف نمایش‌داده‌شده
+    Displayed tasks
     <strong id="total">—</strong>
   </div>
   <div class="metric">
-    سقف دریافت
+    Fetch limit
     <strong id="limit">—</strong>
   </div>
   <div class="metric">
-    بالاترین اولویت
+    Highest priority
     <strong id="highest">—</strong>
   </div>
   <div class="metric">
-    زمان دریافت گزارش
+    Report generated
     <strong id="generated">—</strong>
   </div>
 </div>
 
 <section class="panel">
-<h2>فهرست اولویت‌بندی‌شده</h2>
+<h2>Prioritized Task List</h2>
 <p class="muted">
-ترتیب نمایش: اولویت بالاتر، سپس زمان ثبت قدیمی‌تر،
-سپس شناسه کوچک‌تر.
+Order: highest priority, oldest creation time, then smallest identifier.
 </p>
 <div id="tasks"></div>
 </section>
@@ -195,11 +198,11 @@ function number(value) {
     return "—";
   }
 
-  return result.toLocaleString("fa-IR");
+  return result.toLocaleString();
 }
 
 function timestamp(value) {
-  if (!value) return "ثبت نشده";
+  if (!value) return "Not recorded";
 
   const raw = String(value);
   const normalized = raw.includes("T")
@@ -212,7 +215,7 @@ function timestamp(value) {
     return safe(value);
   }
 
-  return safe(date.toLocaleString("fa-IR", {
+  return safe(date.toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short"
   }));
@@ -223,7 +226,7 @@ function renderTasks(tasks) {
 
   if (!Array.isArray(tasks) || tasks.length === 0) {
     element.innerHTML =
-      '<div class="empty">در حال حاضر وظیفه منتظر اجرایی وجود ندارد.</div>';
+      '<div class="empty">There are currently no tasks waiting for execution.</div>';
     return;
   }
 
@@ -232,42 +235,42 @@ function renderTasks(tasks) {
 
       '<div class="task-head">' +
         '<div class="task-title">' +
-          'وظیفه شماره ' + safe(number(task.taskId)) +
+          'Task ' + safe(number(task.taskId)) +
         '</div>' +
         '<span class="priority">' +
-          'اولویت ' + safe(number(task.priority)) +
+          'Priority ' + safe(number(task.priority)) +
         '</span>' +
       '</div>' +
 
       '<div class="task-grid">' +
 
         '<div class="field">' +
-          '<span>جایگاه در صف</span>' +
+          '<span>Queue position</span>' +
           '<strong>' + safe(number(index + 1)) + '</strong>' +
         '</div>' +
 
         '<div class="field">' +
-          '<span>ایجنت مسئول</span>' +
+          '<span>Assigned agent</span>' +
           '<strong>' + safe(task.agentId) + '</strong>' +
         '</div>' +
 
         '<div class="field">' +
-          '<span>نوع وظیفه</span>' +
+          '<span>Task type</span>' +
           '<strong>' + safe(task.taskType) + '</strong>' +
         '</div>' +
 
         '<div class="field">' +
-          '<span>وضعیت</span>' +
+          '<span>Status</span>' +
           '<strong class="warn">' + safe(task.status) + '</strong>' +
         '</div>' +
 
         '<div class="field">' +
-          '<span>تعداد تلاش‌ها</span>' +
+          '<span>Attempts</span>' +
           '<strong>' + safe(number(task.attempts)) + '</strong>' +
         '</div>' +
 
         '<div class="field">' +
-          '<span>زمان ثبت وظیفه</span>' +
+          '<span>Created at</span>' +
           '<strong>' + timestamp(task.createdAt) + '</strong>' +
         '</div>' +
 
@@ -280,13 +283,13 @@ async function loadQueue() {
   const token = tokenInput.value.trim();
 
   if (!token) {
-    message.textContent = "ابتدا توکن مدیر را وارد کن.";
+    message.textContent = "Enter the administrator token first.";
     message.className = "bad";
     return;
   }
 
   button.disabled = true;
-  message.textContent = "در حال دریافت صف امن وظایف...";
+  message.textContent = "Loading secure task queue...";
   message.className = "muted";
 
   document.getElementById("dashboard").classList.add("hidden");
@@ -308,8 +311,8 @@ async function loadQueue() {
     if (!response.ok || body.success !== true) {
       throw new Error(
         response.status === 401
-          ? "توکن مدیر معتبر نیست."
-          : "دریافت صف وظایف ناموفق بود. HTTP " +
+          ? "The administrator token is invalid."
+          : "Could not load the task queue. HTTP " +
             response.status
       );
     }
@@ -338,13 +341,13 @@ async function loadQueue() {
     document.getElementById("dashboard").classList.remove("hidden");
 
     message.textContent =
-      "صف وظایف با موفقیت دریافت شد. هیچ وظیفه‌ای اجرا یا تغییر نکرد.";
+      "Task queue loaded successfully. No task was executed or modified.";
 
     message.className = "good";
 
   } catch (error) {
     message.textContent =
-      error.message || "خطای ناشناخته";
+      error.message || "Unknown error";
 
     message.className = "bad";
 
@@ -356,7 +359,7 @@ async function loadQueue() {
 button.addEventListener("click", loadQueue);
 </script>
 </body>
-</html>`;
+</html>`);
 }
 
 export async function handleAgentTaskQueueDashboardPageRoute(request) {
