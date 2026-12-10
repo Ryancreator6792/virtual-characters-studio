@@ -1,0 +1,52 @@
+
+name: Agent Task History Dashboard Languages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/agents/agent-task-history-dashboard-page.js"
+      - "src/i18n/agent-task-history-dashboard-page.js"
+      - "src/i18n/observer-dashboard.js"
+      - "src/entry.js"
+      - "tests/agent-task-history-dashboard-i18n.test.mjs"
+      - "tests/agent-task-history-dashboard-page.test.mjs"
+      - ".github/workflows/agent-task-history-dashboard-i18n-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/agents/agent-task-history-dashboard-page.js"
+      - "src/i18n/agent-task-history-dashboard-page.js"
+      - "src/i18n/observer-dashboard.js"
+      - "src/entry.js"
+      - "tests/agent-task-history-dashboard-i18n.test.mjs"
+      - "tests/agent-task-history-dashboard-page.test.mjs"
+      - ".github/workflows/agent-task-history-dashboard-i18n-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-agent-task-history-dashboard-languages:
+    name: Check History Dashboard Languages
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Agent Task History dashboard internationalization tests
+        run: node --experimental-default-type=module tests/agent-task-history-dashboard-i18n.test.mjs
+
+      - name: Run Agent Task History dashboard integration tests
+        run: node --experimental-default-type=module tests/agent-task-history-dashboard-page.test.mjs
