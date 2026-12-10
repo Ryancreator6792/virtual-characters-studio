@@ -1,7 +1,11 @@
 
+import {
+  localizeVisualExecutionPlanReviewDashboardHtml
+} from "../i18n/visual-execution-plan-review-dashboard-page.js";
+
 function renderDashboard() {
   return `<!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -43,79 +47,79 @@ button.secondary{background:#344362}
 </head>
 <body>
 <main>
-<h1>بازبینی و تأیید طرح تصویری</h1>
+<h1>Review and approve visual plan</h1>
 <p>
-در این صفحه می‌توانی برنامهٔ تصویری هر قسمت را بررسی کنی.
-تأیید این طرح به‌تنهایی اجازهٔ ساخت تصویر، تماس با هوش مصنوعی بیرونی
-یا پرداخت هزینه نمی‌دهد.
+Review the visual production plan for each episode.
+Approval alone does not authorize image generation,
+external AI calls or payments.
 </p>
 
 <section class="panel">
-<h2>دسترسی امن مدیر</h2>
-<label for="token">توکن مدیر</label>
+<h2>Administrator access</h2>
+<label for="token">Administrator token</label>
 <input id="token" type="password" autocomplete="off"
 placeholder="ADMIN_API_TOKEN">
 
 <button id="listButton" class="secondary" type="button">
-دریافت فهرست طرح‌های آماده
+Load available plans
 </button>
 
-<label for="planSelect">انتخاب طرح تصویری آماده</label>
+<label for="planSelect">Select an available visual plan</label>
 <select id="planSelect" disabled>
-<option value="">ابتدا فهرست طرح‌ها را دریافت کن</option>
+<option value="">Load the plan list first</option>
 </select>
 
 <p class="muted">
-با انتخاب یک طرح، شناسهٔ آن به‌طور خودکار در کادر پایین قرار می‌گیرد.
+Selecting a plan automatically fills its ID below.
 </p>
 
-<label for="taskId">شناسهٔ وظیفهٔ برنامهٔ تصویری</label>
+<label for="taskId">Visual plan task ID</label>
 <input id="taskId" type="number" min="1" step="1"
-placeholder="برای نمونه: 42">
+placeholder="For example: 42">
 
-<button id="loadButton" type="button">نمایش طرح تصویری</button>
+<button id="loadButton" type="button">Show visual plan</button>
 <p class="muted">
-توکن در مرورگر ذخیره نمی‌شود و فقط برای درخواست‌های همین صفحه به کار می‌رود.
+The token is not stored in the browser and is used only for requests on this page.
 </p>
 <div id="message" aria-live="polite"></div>
 </section>
 
 <section id="dashboard" class="hidden">
 <section class="panel">
-<h2>خلاصهٔ طرح</h2>
+<h2>Plan summary</h2>
 <div class="grid">
-<div class="metric">عنوان<strong id="title">—</strong></div>
-<div class="metric">صحنه‌ها<strong id="scenes">—</strong></div>
-<div class="metric">نماها<strong id="assets">—</strong></div>
-<div class="metric">بسته‌ها<strong id="batches">—</strong></div>
+<div class="metric">Title<strong id="title">—</strong></div>
+<div class="metric">Scenes<strong id="scenes">—</strong></div>
+<div class="metric">Shots<strong id="assets">—</strong></div>
+<div class="metric">Batches<strong id="batches">—</strong></div>
 </div>
 <div id="policy" class="notice" style="margin-top:14px"></div>
 </section>
 
 <section class="panel">
-<h2>نماهای تصویری</h2>
+<h2>Visual shots</h2>
 <p class="muted">
-متن هر نما را بررسی کن. در صورت نیاز، یادداشت اصلاحی را هنگام رد طرح بنویس.
+Review each shot. If changes are needed, write a correction note when rejecting the plan.
 </p>
 <div id="jobs"></div>
 </section>
 
 <section class="panel">
-<h2>ثبت تصمیم مالک</h2>
-<label for="note">یادداشت یا دلیل تصمیم</label>
+<h2>Owner decision</h2>
+<label for="note">Decision note or reason</label>
 <textarea id="note" maxlength="2000"
-placeholder="برای نمونه: ظاهر شخصیت در نمای دوم باید با نمای اول هماهنگ شود."></textarea>
+placeholder="For example: The character appearance in shot two should match shot one."></textarea>
 <div class="actions">
-<button id="approveButton" type="button">تأیید طرح</button>
-<button id="rejectButton" class="reject" type="button">رد و درخواست اصلاح</button>
+<button id="approveButton" type="button">Approve plan</button>
+<button id="rejectButton" class="reject" type="button">Reject and request changes</button>
 </div>
 <p class="muted">
-این تصمیم فقط در سابقهٔ بازبینی ثبت می‌شود و هیچ کار تصویری را اجرا نمی‌کند.
+This decision is recorded only in the review history. It does not execute any visual task.
 </p>
 </section>
 
 <section class="panel">
-<h2>سابقهٔ بازبینی</h2>
+<h2>Review history</h2>
 <div id="history"></div>
 </section>
 </section>
@@ -146,12 +150,12 @@ function safe(value) {
 function number(value) {
   const result = Number(value);
   return Number.isFinite(result)
-    ? result.toLocaleString("fa-IR")
+    ? result.toLocaleString("en-US")
     : "—";
 }
 
 function timestamp(value) {
-  if (!value) return "ثبت نشده";
+  if (!value) return "Not recorded";
 
   const date = new Date(value);
 
@@ -159,7 +163,7 @@ function timestamp(value) {
     return safe(value);
   }
 
-  return safe(date.toLocaleString("fa-IR", {
+  return safe(date.toLocaleString("en-US", {
     dateStyle: "medium",
     timeStyle: "short"
   }));
@@ -181,16 +185,16 @@ async function loadPlanList() {
   const token = document.getElementById("token").value.trim();
 
   if (!token) {
-    showMessage("ابتدا توکن مدیر را وارد کن.", "bad");
+    showMessage("Enter the administrator token first.", "bad");
     return;
   }
 
   setBusy(true);
   planSelect.disabled = true;
   planSelect.innerHTML =
-    '<option value="">در حال دریافت فهرست...</option>';
+    '<option value="">Loading available plans...</option>';
 
-  showMessage("در حال دریافت فهرست طرح‌های تصویری آماده...");
+  showMessage("Loading available visual plans...");
 
   try {
     const response = await fetch(
@@ -209,49 +213,49 @@ async function loadPlanList() {
     if (!response.ok || body.success !== true) {
       throw new Error(
         response.status === 401
-          ? "توکن مدیر معتبر نیست."
-          : "دریافت فهرست ناموفق بود. HTTP " + response.status
+          ? "The administrator token is invalid."
+          : "Could not load the plan list. HTTP " + response.status
       );
     }
 
     if (!Array.isArray(body.plans)) {
-      throw new Error("ساختار فهرست دریافتی معتبر نیست.");
+      throw new Error("The received plan list has an invalid structure.");
     }
 
     if (body.plans.length === 0) {
       planSelect.innerHTML =
-        '<option value="">هنوز طرح تصویری آماده‌ای وجود ندارد</option>';
+        '<option value="">There are no visual plans ready yet.</option>';
       planSelect.disabled = true;
-      showMessage("هیچ طرح تصویری آماده‌ای پیدا نشد.", "warn");
+      showMessage("No available visual plans were found.", "warn");
       return;
     }
 
     planSelect.innerHTML =
-      '<option value="">یک طرح را انتخاب کن</option>' +
+      '<option value="">Select a plan</option>' +
       body.plans.map(plan => {
-        const title = plan.title || "بدون عنوان";
+        const title = plan.title || "Untitled";
         const scenes = number(plan.totalScenes);
         const id = Number(plan.taskId);
 
         return '<option value="' + safe(id) + '">' +
-          'شناسه ' + safe(number(id)) +
+          'ID ' + safe(number(id)) +
           ' | ' + safe(title) +
-          ' | ' + scenes + ' صحنه' +
+          ' | ' + scenes + ' scenes' +
         '</option>';
       }).join("");
 
     planSelect.disabled = false;
 
     showMessage(
-      number(body.plans.length) + " طرح آماده دریافت شد. یکی را انتخاب کن.",
+      number(body.plans.length) + " available plans received. Select one.",
       "good"
     );
 
   } catch (error) {
     planSelect.innerHTML =
-      '<option value="">دریافت فهرست ناموفق بود</option>';
+      '<option value="">Could not load the plan list.</option>';
     planSelect.disabled = true;
-    showMessage(error.message || "دریافت فهرست ناموفق بود.", "bad");
+    showMessage(error.message || "Could not load the plan list.", "bad");
   } finally {
     setBusy(false);
   }
@@ -267,41 +271,41 @@ function renderJobs(plan) {
 
   if (jobs.length === 0) {
     element.innerHTML =
-      '<div class="notice">نمای تصویری در این طرح ثبت نشده است.</div>';
+      '<div class="notice">No visual shots are recorded in this plan.</div>';
     return;
   }
 
   element.innerHTML = jobs.map((job, index) => {
     const characters = Array.isArray(job.characterReferences)
-      ? job.characterReferences.join("، ")
-      : "بدون ارجاع";
+      ? job.characterReferences.join(", ")
+      : "No references";
 
     return '<article class="job">' +
-      '<h3>نمای ' + safe(number(index + 1)) + '</h3>' +
+      '<h3>Shot ' + safe(number(index + 1)) + '</h3>' +
       '<div class="grid">' +
-        '<div class="field"><span>شناسه نما</span><strong>' +
+        '<div class="field"><span>Shot ID</span><strong>' +
           safe(job.assetId) + '</strong></div>' +
-        '<div class="field"><span>صحنه</span><strong>' +
+        '<div class="field"><span>Scene</span><strong>' +
           safe(number(job.sceneNumber)) + '</strong></div>' +
-        '<div class="field"><span>شماره نما</span><strong>' +
+        '<div class="field"><span>Shot number</span><strong>' +
           safe(number(job.shotNumber)) + '</strong></div>' +
-        '<div class="field"><span>نوع نما</span><strong>' +
+        '<div class="field"><span>Shot type</span><strong>' +
           safe(job.shotType) + '</strong></div>' +
-        '<div class="field"><span>مکان</span><strong>' +
+        '<div class="field"><span>Location</span><strong>' +
           safe(job.location) + '</strong></div>' +
-        '<div class="field"><span>زمان</span><strong>' +
+        '<div class="field"><span>Time of day</span><strong>' +
           safe(job.timeOfDay) + '</strong></div>' +
-        '<div class="field"><span>نسبت تصویر</span><strong>' +
+        '<div class="field"><span>Aspect ratio</span><strong>' +
           safe(job.aspectRatio) + '</strong></div>' +
-        '<div class="field"><span>کاراکترها</span><strong>' +
+        '<div class="field"><span>Characters</span><strong>' +
           safe(characters) + '</strong></div>' +
       '</div>' +
-      '<p>حرکت دوربین: ' + safe(job.cameraMovement) + '</p>' +
-      '<div class="muted">متن راهنمای تصویر</div>' +
+      '<p>Camera movement: ' + safe(job.cameraMovement) + '</p>' +
+      '<div class="muted">Image prompt</div>' +
       '<div class="prompt">' + safe(job.prompt) + '</div>' +
-      '<p class="muted">وضعیت: ' + safe(job.status) +
-        ' | ساخت تصویر: ' +
-        (job.generationEnabled === true ? "روشن" : "خاموش") +
+      '<p class="muted">Status: ' + safe(job.status) +
+        ' | Image generation: ' +
+        (job.generationEnabled === true ? "Enabled" : "Disabled") +
       '</p>' +
     '</article>';
   }).join("");
@@ -312,7 +316,7 @@ function renderHistory(reviews) {
 
   if (!Array.isArray(reviews) || reviews.length === 0) {
     element.innerHTML =
-      '<div class="muted">هنوز تصمیمی برای این طرح ثبت نشده است.</div>';
+      '<div class="muted">No decisions have been recorded for this plan yet.</div>';
     return;
   }
 
@@ -321,13 +325,13 @@ function renderHistory(reviews) {
 
     return '<div class="history">' +
       '<strong class="' + (approved ? "good" : "bad") + '">' +
-        (approved ? "تأیید شده" : "رد شده") +
+        (approved ? "Approved" : "Rejected") +
       '</strong>' +
-      '<div class="muted">ثبت‌کننده: ' +
+      '<div class="muted">Reviewer: ' +
         safe(review.reviewed_by) +
         ' | ' + timestamp(review.created_at) +
       '</div>' +
-      '<div>' + safe(review.review_note || "بدون یادداشت") + '</div>' +
+      '<div>' + safe(review.review_note || "No note") + '</div>' +
     '</div>';
   }).join("");
 }
@@ -337,19 +341,19 @@ async function loadPlan() {
   const rawId = document.getElementById("taskId").value.trim();
 
   if (!token) {
-    showMessage("توکن مدیر را وارد کن.", "bad");
+    showMessage("Enter the administrator token first.", "bad");
     return;
   }
 
   if (!/^[1-9][0-9]*$/.test(rawId)) {
-    showMessage("شناسهٔ وظیفه باید یک عدد صحیح مثبت باشد.", "bad");
+    showMessage("The task ID must be a positive whole number.", "bad");
     return;
   }
 
   const taskId = Number(rawId);
 
   if (!Number.isSafeInteger(taskId)) {
-    showMessage("شناسهٔ وظیفه معتبر نیست.", "bad");
+    showMessage("The task ID is invalid.", "bad");
     return;
   }
 
@@ -358,7 +362,7 @@ async function loadPlan() {
   currentToken = null;
   currentPlan = null;
   document.getElementById("dashboard").classList.add("hidden");
-  showMessage("در حال دریافت طرح و سابقهٔ بازبینی...");
+  showMessage("Loading plan and review history...");
 
   try {
     const headers = {
@@ -379,8 +383,8 @@ async function loadPlan() {
     if (!taskResponse.ok || taskBody.success !== true) {
       throw new Error(
         taskResponse.status === 401
-          ? "توکن مدیر معتبر نیست."
-          : "دریافت وظیفه ناموفق بود. HTTP " + taskResponse.status
+          ? "The administrator token is invalid."
+          : "Could not load the task. HTTP " + taskResponse.status
       );
     }
 
@@ -394,7 +398,7 @@ async function loadPlan() {
       !plan ||
       plan.documentType !== "episode_visual_execution_plan"
     ) {
-      throw new Error("این شناسه مربوط به یک برنامهٔ تصویری کامل‌شده و معتبر نیست.");
+      throw new Error("This ID does not belong to a valid completed visual plan.");
     }
 
     const reviewResponse = await fetch(
@@ -410,7 +414,7 @@ async function loadPlan() {
 
     if (!reviewResponse.ok || reviewBody.success !== true) {
       throw new Error(
-        "دریافت سابقهٔ بازبینی ناموفق بود. HTTP " +
+        "Could not load review history. HTTP " +
         reviewResponse.status
       );
     }
@@ -432,19 +436,19 @@ async function loadPlan() {
       number(plan.executionSummary?.totalBatches);
 
     document.getElementById("policy").textContent =
-      "حالت بازبینی: فقط بررسی انسانی | " +
-      "ساخت تصویر: خاموش | هوش مصنوعی بیرونی: خاموش | " +
-      "پرداخت: خاموش | انتشار: خاموش";
+      "Review mode: human review only | " +
+      "Image generation: disabled | External AI: disabled | " +
+      "Payments: disabled | Publishing: disabled";
 
     renderJobs(plan);
     renderHistory(reviewBody.reviews);
 
     document.getElementById("dashboard").classList.remove("hidden");
 
-    showMessage("طرح و سابقهٔ آن با موفقیت دریافت شد.", "good");
+    showMessage("The plan and its review history were loaded successfully.", "good");
 
   } catch (error) {
-    showMessage(error.message || "دریافت طرح ناموفق بود.", "bad");
+    showMessage(error.message || "Could not load the plan.", "bad");
   } finally {
     setBusy(false);
   }
@@ -452,27 +456,27 @@ async function loadPlan() {
 
 async function submitReview(decision) {
   if (!currentTaskId || !currentToken || !currentPlan) {
-    showMessage("ابتدا یک طرح معتبر را باز کن.", "bad");
+    showMessage("Open a valid plan first.", "bad");
     return;
   }
 
   const note = document.getElementById("note").value.trim();
 
   if (decision === "rejected" && !note) {
-    showMessage("برای رد طرح، دلیل یا درخواست اصلاح را بنویس.", "bad");
+    showMessage("Write a reason or correction request before rejecting the plan.", "bad");
     return;
   }
 
   const confirmation = decision === "approved"
-    ? "آیا از تأیید این طرح تصویری مطمئنی؟"
-    : "آیا می‌خواهی این طرح را رد کنی؟";
+    ? "Are you sure you want to approve this visual plan?"
+    : "Are you sure you want to reject this plan?";
 
   if (!window.confirm(confirmation)) {
     return;
   }
 
   setBusy(true);
-  showMessage("در حال ثبت تصمیم مالک...");
+  showMessage("Recording owner decision...");
 
   try {
     const response = await fetch(
@@ -494,7 +498,7 @@ async function submitReview(decision) {
 
     if (!response.ok || body.success !== true) {
       throw new Error(
-        "ثبت تصمیم ناموفق بود. HTTP " + response.status +
+        "Could not record the decision. HTTP " + response.status +
         (body.error ? " - " + body.error : "")
       );
     }
@@ -503,15 +507,15 @@ async function submitReview(decision) {
 
     showMessage(
       decision === "approved"
-        ? "تأیید طرح ثبت شد. ساخت تصویر همچنان خاموش است."
-        : "رد طرح و یادداشت اصلاح ثبت شد. هیچ تصویری ساخته نشد.",
+        ? "Plan approval recorded. Image generation remains disabled."
+        : "Plan rejection and correction note recorded. No images were generated.",
       "good"
     );
 
     await loadHistoryOnly();
 
   } catch (error) {
-    showMessage(error.message || "ثبت تصمیم ناموفق بود.", "bad");
+    showMessage(error.message || "Could not record the decision.", "bad");
   } finally {
     setBusy(false);
   }
@@ -532,7 +536,7 @@ async function loadHistoryOnly() {
   const body = await response.json();
 
   if (!response.ok || body.success !== true) {
-    throw new Error("سابقهٔ بازبینی دوباره دریافت نشد.");
+    throw new Error("Could not reload the review history.");
   }
 
   renderHistory(body.reviews);
@@ -545,7 +549,7 @@ planSelect.addEventListener("change", () => {
   document.getElementById("taskId").value = planSelect.value;
 
   if (planSelect.value) {
-    showMessage("طرح انتخاب شد. حالا دکمهٔ نمایش طرح تصویری را بزن.", "good");
+    showMessage("Plan selected. Now press Show visual plan.", "good");
   }
 });
 
@@ -579,7 +583,11 @@ export async function handleVisualExecutionPlanReviewDashboardPageRoute(request)
     });
   }
 
-  return new Response(renderDashboard(), {
+  const html = localizeVisualExecutionPlanReviewDashboardHtml(
+    renderDashboard()
+  );
+
+  return new Response(html, {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=UTF-8",
