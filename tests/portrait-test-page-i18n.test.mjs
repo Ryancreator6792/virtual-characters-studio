@@ -65,13 +65,16 @@ test("Portrait test page includes all ten supported languages", async () => {
     );
   }
 
-  assert.match(html, /defaultLocale:\s*"en"/);
+  assert.ok(
+    html.includes('"defaultLocale":"en"'),
+    "English must be the default locale."
+  );
 });
 
 test("Portrait test page defaults to English", async () => {
   const script = createPortraitTestLocalizationScript();
 
-  assert.match(script, /defaultLocale:\s*"en"/);
+  assert.ok(script.includes('"defaultLocale":"en"'));
   assert.match(script, /function getLocale\(\)/);
   assert.match(script, /params\.get\("lang"\)/);
   assert.match(script, /let currentLocale = getLocale\(\)/);
@@ -185,7 +188,7 @@ test("Portrait test page keeps the original secure portrait API request", async 
 
   assert.match(
     html,
-    /\/api\/characters\/\$\{characterId\}\/portrait/
+    /fetch\("\/api\/characters\/"\s*\+\s*id\s*\+\s*"\/portrait"/
   );
   assert.match(html, /Authorization/);
   assert.match(html, /Bearer/);
@@ -200,7 +203,7 @@ test("Portrait localization helper injects its script before the body closes", (
     localized.indexOf("<script>") < localized.indexOf("</body>")
   );
   assert.match(localized, /window\.portraitTestT/);
-  assert.match(localized, /defaultLocale:\s*"en"/);
+  assert.ok(localized.includes('"defaultLocale":"en"'));
 });
 
 test("Portrait localization helper rejects invalid HTML input", () => {
