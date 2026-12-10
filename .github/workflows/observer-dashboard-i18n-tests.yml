@@ -1,0 +1,41 @@
+
+name: Observer Dashboard Internationalization Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/i18n/observer-dashboard.js"
+      - "tests/observer-dashboard-i18n.test.mjs"
+      - ".github/workflows/observer-dashboard-i18n-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/i18n/observer-dashboard.js"
+      - "tests/observer-dashboard-i18n.test.mjs"
+      - ".github/workflows/observer-dashboard-i18n-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  observer-dashboard-i18n:
+    name: Check Observer Dashboard Languages
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Observer Dashboard Internationalization Tests
+        run: node --experimental-default-type=module tests/observer-dashboard-i18n.test.mjs
