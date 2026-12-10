@@ -19,10 +19,11 @@ import { handleVisualExecutionPlanReviewRoute } from "./agents/visual-execution-
 import { handleVisualExecutionPlanListRoute } from "./agents/visual-execution-plan-list-route.js";
 import { handleAgentTaskTestPageRoute } from "./agents/agent-task-test-page.js";
 import { serializeBrowserI18nData } from "./i18n/browser.js";
+import { localizePortraitTestPageHtml } from "./i18n/portrait-test-page.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -38,13 +39,13 @@ button{background:#2563eb;color:white;border:0;font-size:16px}
 </head>
 <body>
 <main>
-<h2>آزمایش مسیر تولید تصویر</h2>
-<p>این تست نباید هیچ تصویر پولی تولید کند.</p>
-<label>شناسه کاراکتر</label>
+<h2>Image Generation Route Test</h2>
+<p>This test must not generate any paid images.</p>
+<label>Character ID</label>
 <input id="characterId" type="number" min="1" value="1">
 <label>ADMIN_API_TOKEN</label>
-<input id="token" type="password" autocomplete="off" placeholder="رمز امنیتی">
-<button id="testButton" onclick="runTest()">اجرای تست امن</button>
+<input id="token" type="password" autocomplete="off" placeholder="Enter security token">
+<button id="testButton" onclick="runTest()">Run Safe Test</button>
 <div id="result"></div>
 </main>
 <script>
@@ -54,15 +55,15 @@ async function runTest(){
  const result=document.getElementById("result");
  const button=document.getElementById("testButton");
  if(!id || !/^[1-9][0-9]*$/.test(id)){
-  result.textContent="شناسه کاراکتر معتبر وارد کن.";
+  result.textContent=window.portraitTestT("invalidId");
   return;
  }
  if(!token){
-  result.textContent="رمز امنیتی را وارد کن.";
+  result.textContent=window.portraitTestT("missingToken");
   return;
  }
  button.disabled=true;
- result.textContent="در حال ارسال درخواست امن...";
+ result.textContent=window.portraitTestT("sending");
  try{
   const response=await fetch("/api/characters/"+id+"/portrait",{
    method:"POST",
@@ -72,11 +73,14 @@ async function runTest(){
   result.textContent=
    "HTTP Status: "+response.status+
    "\\n\\nResponse:\\n"+body+
-   "\\n\\nExpected: HTTP 503 - Image generation is disabled.";
+   "\\n\\n"+window.portraitTestT("expected");
  }catch(error){
-  result.textContent="Connection error: "+error.message;
+  result.textContent=window.portraitTestT("connectionError", {
+   message:error.message
+  });
  }finally{
   button.disabled=false;
+  document.getElementById("token").value="";
  }
 }
 </script>
@@ -431,7 +435,9 @@ export default {
     }
 
     if (url.pathname === "/portrait-test" && request.method === "GET") {
-      return new Response(portraitTestPage(), {
+      const html = localizePortraitTestPageHtml(portraitTestPage());
+
+      return new Response(html, {
         headers: {
           "Content-Type": "text/html; charset=UTF-8",
           "Cache-Control": "no-store"
