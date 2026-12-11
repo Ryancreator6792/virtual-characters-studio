@@ -36,8 +36,23 @@ function createScreenplay() {
         dialogue: [
           {
             character: "Ragnar",
-            line: "Signal comes from beyond the gate.",
+            line: "Signal is getting weaker.",
             delivery: "Quietly, with determination."
+          },
+          {
+            character: "Mira",
+            line: "Stay close to me.",
+            delivery: "Calmly, with concern."
+          },
+          {
+            character: "Ragnar",
+            line: "Open the outer gate.",
+            delivery: "Firmly."
+          },
+          {
+            character: "Mira",
+            line: "Wait for my signal.",
+            delivery: "Carefully."
           }
         ]
       },
@@ -48,8 +63,23 @@ function createScreenplay() {
         dialogue: [
           {
             character: "Mira",
-            line: "Something is answering us.",
-            delivery: "Calmly, with surprise."
+            line: "Systems are coming online.",
+            delivery: "With surprise."
+          },
+          {
+            character: "Ragnar",
+            line: "Something is moving outside.",
+            delivery: "Quietly."
+          },
+          {
+            character: "Mira",
+            line: "Keep the lights on.",
+            delivery: "Urgently."
+          },
+          {
+            character: "Ragnar",
+            line: "We are not alone.",
+            delivery: "With concern."
           }
         ]
       }
@@ -232,6 +262,14 @@ test("generated subtitle fixture contains a valid quality report", () => {
     output.qualityReport.source.cueCount,
     output.cueCount
   );
+
+  for (const cue of output.cues) {
+    const duration =
+      cue.endMilliseconds - cue.startMilliseconds;
+
+    assert.ok(duration >= 1000);
+    assert.ok(duration <= 7000);
+  }
 });
 
 test("rejects requests without an admin token", async () => {
@@ -574,6 +612,7 @@ test("sets safe download response headers", async () => {
 console.log("Subtitle Export Route tests completed.");
 console.log("Real screenplay-generated SRT and VTT fixtures verified.");
 console.log("Subtitle quality report fixture verified.");
+console.log("Subtitle cue durations verified against quality limits.");
 console.log("Admin authorization and task ownership checks covered.");
 console.log("Invalid, incomplete and malformed outputs rejected.");
 console.log("No AI calls, paid generation or publishing performed.");
