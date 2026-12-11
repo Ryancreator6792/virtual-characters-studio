@@ -65,6 +65,72 @@ function validateProductionSafety(safety) {
   }
 }
 
+function validateDurationReport(report) {
+  if (report === undefined || report === null) {
+    return null;
+  }
+
+  if (!isObject(report)) {
+    throw new Error("Invalid visual execution duration report.");
+  }
+
+  const {
+    targetDurationSeconds,
+    totalSceneDurationSeconds,
+    actualEstimatedDurationMinutes,
+    durationDifferenceSeconds,
+    durationStatus
+  } = report;
+
+  if (
+    !Number.isFinite(targetDurationSeconds) ||
+    targetDurationSeconds <= 0 ||
+    !Number.isFinite(totalSceneDurationSeconds) ||
+    totalSceneDurationSeconds <= 0 ||
+    !Number.isFinite(actualEstimatedDurationMinutes) ||
+    actualEstimatedDurationMinutes <= 0 ||
+    !Number.isFinite(durationDifferenceSeconds)
+  ) {
+    throw new Error("Invalid visual execution duration report.");
+  }
+
+  const expectedDifference =
+    totalSceneDurationSeconds - targetDurationSeconds;
+
+  if (
+    durationDifferenceSeconds !== expectedDifference ||
+    Math.abs(
+      actualEstimatedDurationMinutes -
+      totalSceneDurationSeconds / 60
+    ) > 0.000001
+  ) {
+    throw new Error(
+      "Visual execution duration report is inconsistent."
+    );
+  }
+
+  const expectedStatus =
+    expectedDifference === 0
+      ? "on_target"
+      : expectedDifference > 0
+        ? "over_target"
+        : "under_target";
+
+  if (durationStatus !== expectedStatus) {
+    throw new Error(
+      "Visual execution duration status is inconsistent."
+    );
+  }
+
+  return {
+    targetDurationSeconds,
+    totalSceneDurationSeconds,
+    actualEstimatedDurationMinutes,
+    durationDifferenceSeconds,
+    durationStatus
+  };
+}
+
 function validateAsset(
   asset,
   index,
@@ -292,6 +358,10 @@ export function createVisualExecutionPlan({
     120
   );
 
+  const durationReport = validateDurationReport(
+    visualPack.sourceShotPlan.durationReport
+  );
+
   const seenIds = new Set();
 
   const assets = visualPack.assets.map(
@@ -323,7 +393,8 @@ export function createVisualExecutionPlan({
       title,
       language: productionLanguage,
       totalScenes,
-      totalAssets: assets.length
+      totalAssets: assets.length,
+      durationReport
     },
 
     executionSummary: {
