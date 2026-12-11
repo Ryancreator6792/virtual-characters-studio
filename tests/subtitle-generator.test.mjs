@@ -292,6 +292,33 @@ test("rejects a screenplay with no dialogue", () => {
   );
 });
 
+test("rejects a screenplay whose total scene duration exceeds the allowed difference", () => {
+  const screenplay = createScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds = 20;
+
+  assert.throws(
+    () => createEpisodeSubtitles({ screenplay }),
+    /Total scene duration must be within 15 percent/
+  );
+});
+
+test("accepts a screenplay at the allowed duration boundary", () => {
+  const screenplay = createScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds = 21;
+  screenplay.scenes[1].estimatedDurationSeconds = 30;
+
+  const subtitles = createEpisodeSubtitles({
+    screenplay
+  });
+
+  assert.equal(
+    subtitles.totalEstimatedDurationSeconds,
+    51
+  );
+});
+
 test("rejects a missing screenplay", () => {
   assert.throws(
     () => createEpisodeSubtitles(),
@@ -354,4 +381,5 @@ console.log("SRT and VTT exports verified.");
 console.log("All 10 production languages verified.");
 console.log("Estimated timing and dialogue continuity verified.");
 console.log("No-dialogue screenplay handling verified.");
+console.log("Screenplay duration consistency verified.");
 console.log("Paid generation, audio generation and publishing remain disabled.");
