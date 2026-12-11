@@ -293,6 +293,45 @@ test("production manager executes and stores an episode shot plan", async () => 
     output.scenes[0].shots[0].characterReferences,
     ["character-1"]
   );
+
+  // Verify target duration reporting.
+  assert.equal(
+    output.productionSummary.estimatedDurationMinutes,
+    1
+  );
+
+  assert.equal(
+    output.productionSummary.targetDurationSeconds,
+    60
+  );
+
+  // Verify actual scene duration reporting.
+  assert.equal(
+    output.productionSummary.totalSceneDurationSeconds,
+    60
+  );
+
+  assert.equal(
+    output.productionSummary.actualEstimatedDurationMinutes,
+    1
+  );
+
+  // Verify the duration difference is calculated correctly.
+  assert.equal(
+    output.productionSummary.durationDifferenceSeconds,
+    0
+  );
+
+  // Verify the report matches the sum of individual scenes.
+  const sceneDurationTotal = output.scenes.reduce(
+    (total, scene) => total + scene.estimatedDurationSeconds,
+    0
+  );
+
+  assert.equal(
+    sceneDurationTotal,
+    output.productionSummary.totalSceneDurationSeconds
+  );
 });
 
 test("rejects an invalid screenplay and records task failure", async () => {
@@ -381,5 +420,8 @@ console.log("Production Shot Plan Runner tests passed.");
 console.log("Production manager authorization verified.");
 console.log("Completed screenplay source linking verified.");
 console.log("Shot plan output persistence verified.");
+console.log("Shot plan target duration reporting verified.");
+console.log("Actual scene duration aggregation verified.");
+console.log("Duration difference calculation verified.");
 console.log("Invalid screenplay rejection verified.");
 console.log("No external AI or paid media generation used.");
