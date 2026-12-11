@@ -109,7 +109,7 @@ export function validateSubtitleQuality({
     typeof totalDurationSeconds !== "number" ||
     !Number.isFinite(totalDurationSeconds) ||
     totalDurationSeconds <= 0 ||
-    totalDurationSeconds > 3600
+    totalDurationSeconds > MAX_DURATION_MS / 1000
   ) {
     throw new Error("Invalid subtitle document duration.");
   }
@@ -125,7 +125,9 @@ export function validateSubtitleQuality({
   let totalCueDurationMilliseconds = 0;
   let maximumLineLength = 0;
   let maximumReadingSpeed = 0;
-  let previousEndMilliseconds = 0;
+
+  // Tracks the furthest end time among all earlier cues.
+  let maximumPreviousEndMilliseconds = 0;
 
   for (let index = 0; index < subtitles.cues.length; index += 1) {
     const cue = subtitles.cues[index];
@@ -169,12 +171,15 @@ export function validateSubtitleQuality({
     const durationMilliseconds =
       cue.endMilliseconds - cue.startMilliseconds;
 
-    if (cue.startMilliseconds < previousEndMilliseconds) {
+    if (
+      cue.startMilliseconds <
+      maximumPreviousEndMilliseconds
+    ) {
       addWarning(
         warnings,
         expectedCueNumber,
         "cue_overlap",
-        "This cue overlaps the previous cue."
+        "This cue overlaps one or more earlier cues."
       );
     }
 
@@ -233,7 +238,11 @@ export function validateSubtitleQuality({
 
     totalCharacters += characterCount;
     totalCueDurationMilliseconds += durationMilliseconds;
-    previousEndMilliseconds = cue.endMilliseconds;
+
+    maximumPreviousEndMilliseconds = Math.max(
+      maximumPreviousEndMilliseconds,
+      cue.endMilliseconds
+    );
   }
 
   const warningCounts = {};
