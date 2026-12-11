@@ -36,7 +36,7 @@ function createScreenplay() {
         dialogue: [
           {
             character: "Ragnar",
-            line: "The signal is coming from beyond the gate.",
+            line: "Signal comes from beyond the gate.",
             delivery: "Quietly, with determination."
           }
         ]
