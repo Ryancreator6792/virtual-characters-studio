@@ -62,21 +62,17 @@ function validateStoredQualityReport(subtitles, freshReport) {
     return false;
   }
 
-  if (
-    storedReport.status !== freshReport.status ||
-    storedReport.warningCount !== freshReport.warningCount ||
-    storedReport.source.documentType !== freshReport.source.documentType ||
-    storedReport.source.language !== freshReport.source.language ||
-    storedReport.source.cueCount !== freshReport.source.cueCount ||
-    JSON.stringify(storedReport.warningCounts) !==
-      JSON.stringify(freshReport.warningCounts) ||
-    JSON.stringify(storedReport.warnings) !==
+  return (
+    storedReport.status === freshReport.status &&
+    storedReport.warningCount === freshReport.warningCount &&
+    storedReport.source.documentType === freshReport.source.documentType &&
+    storedReport.source.language === freshReport.source.language &&
+    storedReport.source.cueCount === freshReport.source.cueCount &&
+    JSON.stringify(storedReport.warningCounts) ===
+      JSON.stringify(freshReport.warningCounts) &&
+    JSON.stringify(storedReport.warnings) ===
       JSON.stringify(freshReport.warnings)
-  ) {
-    return false;
-  }
-
-  return true;
+  );
 }
 
 export async function handleSubtitleExportRoute(request, env) {
@@ -170,6 +166,36 @@ export async function handleSubtitleExportRoute(request, env) {
     }, 422);
   }
 
+  const content = subtitles.exports[format];
+
+  if (
+    typeof content !== "string" ||
+    content.length < 1 ||
+    content.length > MAX_EXPORT_LENGTH
+  ) {
+    return jsonResponse({
+      error: "Subtitle export is unavailable or invalid."
+    }, 422);
+  }
+
+  if (
+    format === "vtt" &&
+    !content.startsWith("WEBVTT")
+  ) {
+    return jsonResponse({
+      error: "Invalid WebVTT document."
+    }, 422);
+  }
+
+  if (
+    format === "srt" &&
+    !/^\d+\r?\n\d{2}:\d{2}:\d{2},\d{3} --> /.test(content)
+  ) {
+    return jsonResponse({
+      error: "Invalid SRT document."
+    }, 422);
+  }
+
   let freshQualityReport;
 
   try {
@@ -199,36 +225,6 @@ export async function handleSubtitleExportRoute(request, env) {
       qualityStatus: freshQualityReport.status,
       warningCount: freshQualityReport.warningCount
     }, 409);
-  }
-
-  const content = subtitles.exports[format];
-
-  if (
-    typeof content !== "string" ||
-    content.length < 1 ||
-    content.length > MAX_EXPORT_LENGTH
-  ) {
-    return jsonResponse({
-      error: "Subtitle export is unavailable or invalid."
-    }, 422);
-  }
-
-  if (
-    format === "vtt" &&
-    !content.startsWith("WEBVTT")
-  ) {
-    return jsonResponse({
-      error: "Invalid WebVTT document."
-    }, 422);
-  }
-
-  if (
-    format === "srt" &&
-    !/^\d+\r?\n\d{2}:\d{2}:\d{2},\d{3} --> /.test(content)
-  ) {
-    return jsonResponse({
-      error: "Invalid SRT document."
-    }, 422);
   }
 
   const filename = `episode-${taskId}.${format}`;
