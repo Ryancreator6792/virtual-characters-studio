@@ -278,6 +278,20 @@ test("does not modify the original screenplay", () => {
   assert.equal(JSON.stringify(screenplay), original);
 });
 
+test("rejects a screenplay with no dialogue", () => {
+  const screenplay = createScreenplay();
+
+  screenplay.scenes = screenplay.scenes.map(scene => ({
+    ...scene,
+    dialogue: []
+  }));
+
+  assert.throws(
+    () => createEpisodeSubtitles({ screenplay }),
+    /At least one dialogue line is required/
+  );
+});
+
 test("rejects a missing screenplay", () => {
   assert.throws(
     () => createEpisodeSubtitles(),
@@ -339,4 +353,5 @@ console.log("All Subtitle Generator tests passed.");
 console.log("SRT and VTT exports verified.");
 console.log("All 10 production languages verified.");
 console.log("Estimated timing and dialogue continuity verified.");
+console.log("No-dialogue screenplay handling verified.");
 console.log("Paid generation, audio generation and publishing remain disabled.");
