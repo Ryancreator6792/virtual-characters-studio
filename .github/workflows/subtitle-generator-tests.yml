@@ -1,5 +1,5 @@
 
-name: Subtitle Generator Tests
+name: Subtitle Generator and Task Service Tests
 
 on:
   push:
@@ -7,7 +7,9 @@ on:
       - main
     paths:
       - "src/agents/subtitle-generator.js"
+      - "src/agents/subtitle-task-service.js"
       - "tests/subtitle-generator.test.mjs"
+      - "tests/subtitle-task-service.test.mjs"
       - ".github/workflows/subtitle-generator-tests.yml"
 
   pull_request:
@@ -15,7 +17,9 @@ on:
       - main
     paths:
       - "src/agents/subtitle-generator.js"
+      - "src/agents/subtitle-task-service.js"
       - "tests/subtitle-generator.test.mjs"
+      - "tests/subtitle-task-service.test.mjs"
       - ".github/workflows/subtitle-generator-tests.yml"
 
   workflow_dispatch:
@@ -24,8 +28,8 @@ permissions:
   contents: read
 
 jobs:
-  subtitle-generator-tests:
-    name: Run Subtitle Generator Quality Tests
+  subtitle-tests:
+    name: Run Subtitle Generator and Task Service Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -39,3 +43,6 @@ jobs:
 
       - name: Run Subtitle Generator tests
         run: node --experimental-default-type=module tests/subtitle-generator.test.mjs
+
+      - name: Run Subtitle Task Service tests
+        run: node --experimental-default-type=module tests/subtitle-task-service.test.mjs
