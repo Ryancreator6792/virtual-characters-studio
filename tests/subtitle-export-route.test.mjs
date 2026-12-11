@@ -6,13 +6,73 @@ import {
   handleSubtitleExportRoute
 } from "../src/agents/subtitle-export-route.js";
 
+import {
+  createEpisodeSubtitles
+} from "../src/agents/subtitle-generator.js";
+
+import {
+  validateSubtitleQuality
+} from "../src/agents/subtitle-quality-validator.js";
+
 const ADMIN_TOKEN = "test-admin-token";
 
-const SRT_CONTENT =
-  "1\n00:00:00,000 --> 00:00:05,000\nHello world.\n";
+function createScreenplay() {
+  return {
+    documentType: "episode_screenplay",
+    schemaVersion: "1.0.0",
+    generationMode: "deterministic_template",
+    title: "The Last Cosmic Gate",
+    topic: "A mysterious signal beyond the stars.",
+    genre: "Science Fiction",
+    targetAudience: "Global audience",
+    language: "English",
+    durationMinutes: 1,
+    logline: "An explorer discovers an ancient cosmic gateway.",
+    scenes: [
+      {
+        sceneNumber: 1,
+        heading: "EXT. COSMIC GATE - NIGHT",
+        estimatedDurationSeconds: 30,
+        dialogue: [
+          {
+            character: "Ragnar",
+            line: "The signal is coming from beyond the gate.",
+            delivery: "Quietly, with determination."
+          }
+        ]
+      },
+      {
+        sceneNumber: 2,
+        heading: "INT. CONTROL ROOM - NIGHT",
+        estimatedDurationSeconds: 30,
+        dialogue: [
+          {
+            character: "Mira",
+            line: "Something is answering us.",
+            delivery: "Calmly, with surprise."
+          }
+        ]
+      }
+    ],
+    createdBy: "scriptwriter",
+    createdAt: "2026-12-11T00:00:00.000Z"
+  };
+}
 
-const VTT_CONTENT =
-  "WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nHello world.\n";
+function createSubtitleOutput() {
+  const subtitles = createEpisodeSubtitles({
+    screenplay: createScreenplay()
+  });
+
+  const qualityReport = validateSubtitleQuality({
+    subtitles
+  });
+
+  return {
+    ...subtitles,
+    qualityReport
+  };
+}
 
 function createTaskRow(overrides = {}) {
   return {
@@ -23,13 +83,7 @@ function createTaskRow(overrides = {}) {
     agent_role: "localization_manager",
     task_type: "episode_subtitles_create",
     input_data: "{}",
-    output_data: JSON.stringify({
-      documentType: "episode_subtitles",
-      exports: {
-        srt: SRT_CONTENT,
-        vtt: VTT_CONTENT
-      }
-    }),
+    output_data: JSON.stringify(createSubtitleOutput()),
     status: "completed",
     priority: 5,
     attempts: 1,
@@ -100,8 +154,17 @@ async function readJson(response) {
   return response.json();
 }
 
-test("exports a valid SRT subtitle file", async () => {
+function createOutputWithExport(format, content) {
+  const output = createSubtitleOutput();
+
+  output.exports[format] = content;
+
+  return output;
+}
+
+test("exports a valid SRT generated from a real screenplay", async () => {
   const { db, getReads } = createDatabase();
+  const output = createSubtitleOutput();
 
   const response = await handleSubtitleExportRoute(
     createRequest({ format: "srt" }),
@@ -120,12 +183,16 @@ test("exports a valid SRT subtitle file", async () => {
     response.headers.get("Content-Disposition"),
     'attachment; filename="episode-42.srt"'
   );
-  assert.equal(await response.text(), SRT_CONTENT);
+  assert.equal(
+    await response.text(),
+    output.exports.srt
+  );
   assert.equal(getReads(), 1);
 });
 
-test("exports a valid WebVTT subtitle file", async () => {
+test("exports a valid WebVTT generated from a real screenplay", async () => {
   const { db } = createDatabase();
+  const output = createSubtitleOutput();
 
   const response = await handleSubtitleExportRoute(
     createRequest({ format: "vtt" }),
@@ -144,7 +211,27 @@ test("exports a valid WebVTT subtitle file", async () => {
     response.headers.get("Content-Disposition"),
     'attachment; filename="episode-42.vtt"'
   );
-  assert.equal(await response.text(), VTT_CONTENT);
+  assert.equal(
+    await response.text(),
+    output.exports.vtt
+  );
+});
+
+test("generated subtitle fixture contains a valid quality report", () => {
+  const output = createSubtitleOutput();
+
+  assert.equal(
+    output.qualityReport.documentType,
+    "episode_subtitle_quality_report"
+  );
+
+  assert.equal(output.qualityReport.status, "passed");
+  assert.equal(output.qualityReport.warningCount, 0);
+  assert.equal(output.qualityReport.source.language, "English");
+  assert.equal(
+    output.qualityReport.source.cueCount,
+    output.cueCount
+  );
 });
 
 test("rejects requests without an admin token", async () => {
@@ -159,10 +246,9 @@ test("rejects requests without an admin token", async () => {
   );
 
   assert.equal(response.status, 401);
-  assert.deepEqual(
-    await readJson(response),
-    { error: "Unauthorized." }
-  );
+  assert.deepEqual(await readJson(response), {
+    error: "Unauthorized."
+  });
   assert.equal(getReads(), 0);
 });
 
@@ -210,9 +296,7 @@ test("rejects methods other than GET", async () => {
 
 test("returns null for paths outside the subtitle export route", async () => {
   const response = await handleSubtitleExportRoute(
-    new Request(
-      "https://example.com/api/agent-tasks/42"
-    ),
+    new Request("https://example.com/api/agent-tasks/42"),
     {}
   );
 
@@ -239,10 +323,9 @@ test("rejects an unavailable database", async () => {
   );
 
   assert.equal(response.status, 503);
-  assert.deepEqual(
-    await readJson(response),
-    { error: "Subtitle database is unavailable." }
-  );
+  assert.deepEqual(await readJson(response), {
+    error: "Subtitle database is unavailable."
+  });
 });
 
 test("returns 404 when the task does not exist", async () => {
@@ -257,10 +340,9 @@ test("returns 404 when the task does not exist", async () => {
   );
 
   assert.equal(response.status, 404);
-  assert.deepEqual(
-    await readJson(response),
-    { error: "Subtitle task not found." }
-  );
+  assert.deepEqual(await readJson(response), {
+    error: "Subtitle task not found."
+  });
 });
 
 test("rejects a task that is not a subtitle task", async () => {
@@ -279,10 +361,9 @@ test("rejects a task that is not a subtitle task", async () => {
   );
 
   assert.equal(response.status, 404);
-  assert.deepEqual(
-    await readJson(response),
-    { error: "This task is not a subtitle task." }
-  );
+  assert.deepEqual(await readJson(response), {
+    error: "This task is not a subtitle task."
+  });
 });
 
 test("rejects a subtitle task assigned to another agent", async () => {
@@ -319,10 +400,9 @@ test("rejects a subtitle task that is not completed", async () => {
   );
 
   assert.equal(response.status, 409);
-  assert.deepEqual(
-    await readJson(response),
-    { error: "Subtitle task is not completed." }
-  );
+  assert.deepEqual(await readJson(response), {
+    error: "Subtitle task is not completed."
+  });
 });
 
 test("rejects missing subtitle output", async () => {
@@ -367,7 +447,7 @@ test("rejects an unsupported subtitle document type", async () => {
       output_data: JSON.stringify({
         documentType: "unknown_document",
         exports: {
-          srt: SRT_CONTENT
+          srt: "1\n00:00:00,000 --> 00:00:05,000\nHello.\n"
         }
       })
     })
@@ -385,14 +465,10 @@ test("rejects an unsupported subtitle document type", async () => {
 });
 
 test("rejects an empty SRT export", async () => {
+  const output = createOutputWithExport("srt", "");
   const { db } = createDatabase(
     createTaskRow({
-      output_data: JSON.stringify({
-        documentType: "episode_subtitles",
-        exports: {
-          srt: ""
-        }
-      })
+      output_data: JSON.stringify(output)
     })
   );
 
@@ -408,14 +484,14 @@ test("rejects an empty SRT export", async () => {
 });
 
 test("rejects an invalid SRT document", async () => {
+  const output = createOutputWithExport(
+    "srt",
+    "This is not an SRT document."
+  );
+
   const { db } = createDatabase(
     createTaskRow({
-      output_data: JSON.stringify({
-        documentType: "episode_subtitles",
-        exports: {
-          srt: "This is not an SRT document."
-        }
-      })
+      output_data: JSON.stringify(output)
     })
   );
 
@@ -428,21 +504,20 @@ test("rejects an invalid SRT document", async () => {
   );
 
   assert.equal(response.status, 422);
-  assert.deepEqual(
-    await readJson(response),
-    { error: "Invalid SRT document." }
-  );
+  assert.deepEqual(await readJson(response), {
+    error: "Invalid SRT document."
+  });
 });
 
 test("rejects an invalid WebVTT document", async () => {
+  const output = createOutputWithExport(
+    "vtt",
+    "This is not a WebVTT document."
+  );
+
   const { db } = createDatabase(
     createTaskRow({
-      output_data: JSON.stringify({
-        documentType: "episode_subtitles",
-        exports: {
-          vtt: "This is not a WebVTT document."
-        }
-      })
+      output_data: JSON.stringify(output)
     })
   );
 
@@ -455,10 +530,9 @@ test("rejects an invalid WebVTT document", async () => {
   );
 
   assert.equal(response.status, 422);
-  assert.deepEqual(
-    await readJson(response),
-    { error: "Invalid WebVTT document." }
-  );
+  assert.deepEqual(await readJson(response), {
+    error: "Invalid WebVTT document."
+  });
 });
 
 test("sets safe download response headers", async () => {
@@ -497,8 +571,9 @@ test("sets safe download response headers", async () => {
   );
 });
 
-console.log("Subtitle Export Route tests passed.");
-console.log("SRT and WebVTT downloads verified.");
-console.log("Admin authorization and task ownership verified.");
+console.log("Subtitle Export Route tests completed.");
+console.log("Real screenplay-generated SRT and VTT fixtures verified.");
+console.log("Subtitle quality report fixture verified.");
+console.log("Admin authorization and task ownership checks covered.");
 console.log("Invalid, incomplete and malformed outputs rejected.");
 console.log("No AI calls, paid generation or publishing performed.");
