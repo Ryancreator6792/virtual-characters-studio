@@ -1,6 +1,9 @@
 
 import assert from "node:assert/strict";
-import { validateEpisodeScreenplay } from "../src/agents/scriptwriter-screenplay-validator.js";
+
+import {
+  validateEpisodeScreenplay
+} from "../src/agents/scriptwriter-screenplay-validator.js";
 
 function createValidScreenplay() {
   return {
@@ -67,6 +70,14 @@ function expectError(output, expectedCode) {
   );
 }
 
+function validateWithSceneDuration(seconds) {
+  const screenplay = createValidScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds = seconds;
+
+  return validateEpisodeScreenplay(screenplay);
+}
+
 const validScreenplay = createValidScreenplay();
 const validResult = validateEpisodeScreenplay(validScreenplay);
 
@@ -110,4 +121,57 @@ const invalidGenerationMode = createValidScreenplay();
 invalidGenerationMode.generationMode = "direct_provider";
 expectError(invalidGenerationMode, "invalid_generation_mode");
 
+// Duration consistency boundary tests.
+// Target duration: 60 seconds.
+// Allowed difference: 15 percent = 9 seconds.
+
+assert.equal(
+  validateWithSceneDuration(60).valid,
+  true,
+  "Exact target duration must be accepted."
+);
+
+assert.equal(
+  validateWithSceneDuration(51).valid,
+  true,
+  "The lower 15 percent boundary must be accepted."
+);
+
+assert.equal(
+  validateWithSceneDuration(69).valid,
+  true,
+  "The upper 15 percent boundary must be accepted."
+);
+
+expectError(
+  createScreenplayWithDuration(50),
+  "screenplay_duration_mismatch"
+);
+
+expectError(
+  createScreenplayWithDuration(70),
+  "screenplay_duration_mismatch"
+);
+
+function createScreenplayWithDuration(seconds) {
+  const screenplay = createValidScreenplay();
+  screenplay.scenes[0].estimatedDurationSeconds = seconds;
+  return screenplay;
+}
+
+// Invalid scene duration values must never be accepted.
+
+for (const invalidDuration of [0, -1, 1.5, NaN, Infinity]) {
+  const screenplay = createValidScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds =
+    invalidDuration;
+
+  expectError(screenplay, "invalid_scene_duration");
+}
+
 console.log("All Scriptwriter Screenplay Validator tests passed.");
+console.log("Exact screenplay duration verified.");
+console.log("Lower and upper 15 percent boundaries verified.");
+console.log("Out-of-range screenplay durations rejected.");
+console.log("Invalid scene duration values rejected.");
