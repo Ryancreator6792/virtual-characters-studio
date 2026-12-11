@@ -121,6 +121,149 @@ test("preserves scene order and calculates scene and shot totals", () => {
   assert.equal(plan.scenes[1].shots.length, 1);
 });
 
+test("reports target and actual scene duration accurately", () => {
+  const plan = createEpisodeShotPlan({
+    screenplay: createValidScreenplay()
+  });
+
+  assert.equal(
+    plan.productionSummary.targetDurationSeconds,
+    60
+  );
+
+  assert.equal(
+    plan.productionSummary.totalSceneDurationSeconds,
+    60
+  );
+
+  assert.equal(
+    plan.productionSummary.actualEstimatedDurationMinutes,
+    1
+  );
+
+  assert.equal(
+    plan.productionSummary.durationDifferenceSeconds,
+    0
+  );
+});
+
+test("reports a positive duration difference accurately", () => {
+  const screenplay = createValidScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds = 39;
+  screenplay.scenes[1].estimatedDurationSeconds = 30;
+
+  const plan = createEpisodeShotPlan({ screenplay });
+
+  assert.equal(
+    plan.productionSummary.totalSceneDurationSeconds,
+    69
+  );
+
+  assert.equal(
+    plan.productionSummary.actualEstimatedDurationMinutes,
+    69 / 60
+  );
+
+  assert.equal(
+    plan.productionSummary.durationDifferenceSeconds,
+    9
+  );
+});
+
+test("reports a negative duration difference accurately", () => {
+  const screenplay = createValidScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds = 21;
+  screenplay.scenes[1].estimatedDurationSeconds = 30;
+
+  const plan = createEpisodeShotPlan({ screenplay });
+
+  assert.equal(
+    plan.productionSummary.totalSceneDurationSeconds,
+    51
+  );
+
+  assert.equal(
+    plan.productionSummary.actualEstimatedDurationMinutes,
+    51 / 60
+  );
+
+  assert.equal(
+    plan.productionSummary.durationDifferenceSeconds,
+    -9
+  );
+});
+
+test("preserves individual scene durations in the shot plan", () => {
+  const screenplay = createValidScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds = 24;
+  screenplay.scenes[1].estimatedDurationSeconds = 36;
+
+  const plan = createEpisodeShotPlan({ screenplay });
+
+  assert.deepEqual(
+    plan.scenes.map(scene => scene.estimatedDurationSeconds),
+    [24, 36]
+  );
+
+  assert.equal(
+    plan.productionSummary.totalSceneDurationSeconds,
+    60
+  );
+});
+
+test("accepts the lower allowed duration boundary", () => {
+  const screenplay = createValidScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds = 21;
+  screenplay.scenes[1].estimatedDurationSeconds = 30;
+
+  const plan = createEpisodeShotPlan({ screenplay });
+
+  assert.equal(
+    plan.productionSummary.totalSceneDurationSeconds,
+    51
+  );
+
+  assert.equal(
+    plan.productionSummary.durationDifferenceSeconds,
+    -9
+  );
+});
+
+test("accepts the upper allowed duration boundary", () => {
+  const screenplay = createValidScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds = 39;
+  screenplay.scenes[1].estimatedDurationSeconds = 30;
+
+  const plan = createEpisodeShotPlan({ screenplay });
+
+  assert.equal(
+    plan.productionSummary.totalSceneDurationSeconds,
+    69
+  );
+
+  assert.equal(
+    plan.productionSummary.durationDifferenceSeconds,
+    9
+  );
+});
+
+test("rejects a scene duration total outside the allowed boundary", () => {
+  const screenplay = createValidScreenplay();
+
+  screenplay.scenes[0].estimatedDurationSeconds = 40;
+  screenplay.scenes[1].estimatedDurationSeconds = 30;
+
+  assert.throws(
+    () => createEpisodeShotPlan({ screenplay }),
+    /valid episode screenplay/
+  );
+});
+
 test("assigns sequential shot numbers within each scene", () => {
   const plan = createEpisodeShotPlan({
     screenplay: createValidScreenplay()
@@ -267,5 +410,6 @@ test("does not modify the original screenplay", () => {
 });
 
 console.log("All Production Shot Plan Generator tests passed.");
+console.log("Duration reporting and boundary checks verified.");
 console.log("Language propagation, scene order and character continuity verified.");
 console.log("Media generation, external AI and publishing remain disabled.");
