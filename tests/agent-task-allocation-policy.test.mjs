@@ -87,6 +87,50 @@ test("recommends the registered Scriptwriter for outline tasks", () => {
   assert.equal(decision.requiredPermission, "create_draft");
 });
 
+test("assigns subtitle creation to the Localization Manager", () => {
+  const report = planAgentTaskAllocations({
+    tasks: [{
+      taskId: 20,
+      taskType: "episode_subtitles_create"
+    }]
+  });
+
+  const decision = report.decisions[0];
+
+  assert.equal(
+    decision.recommendedAgentId,
+    "localization_manager"
+  );
+  assert.equal(decision.decision, "assignment_recommended");
+  assert.equal(decision.eligible, true);
+  assert.equal(
+    decision.requiredCapability,
+    "subtitle_drafting"
+  );
+  assert.equal(decision.requiredTool, "content_draft");
+  assert.equal(decision.requiredPermission, "create_draft");
+  assert.equal(decision.requiresOwnerApproval, false);
+});
+
+test("blocks subtitle tasks assigned to the wrong agent", () => {
+  const report = planAgentTaskAllocations({
+    tasks: [{
+      taskId: 21,
+      taskType: "episode_subtitles_create",
+      agentId: "scriptwriter"
+    }]
+  });
+
+  const decision = report.decisions[0];
+
+  assert.equal(decision.decision, "reassignment_required");
+  assert.equal(decision.eligible, false);
+  assert.equal(
+    decision.recommendedAgentId,
+    "localization_manager"
+  );
+});
+
 test("verifies the recommended agent capability, tool and permission", () => {
   const report = planAgentTaskAllocations({
     tasks: [{
@@ -327,6 +371,14 @@ test("returns complete and valid allocation rules", () => {
     )
   );
 
+  assert.ok(
+    rules.some(
+      rule =>
+        rule.taskType === "episode_subtitles_create" &&
+        rule.agentId === "localization_manager"
+    )
+  );
+
   for (const rule of rules) {
     assert.equal(typeof rule.taskType, "string");
     assert.equal(typeof rule.agentId, "string");
@@ -348,5 +400,6 @@ test("returns a valid generation timestamp", () => {
 });
 
 console.log("Agent Task Allocation Policy tests passed.");
+console.log("Subtitle task routing and role restrictions verified.");
 console.log("Capability, tool, permission and approval checks completed.");
 console.log("No database writes or AI calls were performed.");
