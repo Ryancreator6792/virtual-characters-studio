@@ -32,6 +32,7 @@ function createValidVisualPack() {
         heading: "INT. RESEARCH STATION - NIGHT",
         location: "Research station",
         timeOfDay: "Night",
+        estimatedDurationSeconds: 60,
         shots: [
           {
             shotNumber: 1,
@@ -53,6 +54,19 @@ function createValidVisualPack() {
   };
 
   return createVisualProductionPack({ shotPlan });
+}
+
+function addDurationReport(visualPack, overrides = {}) {
+  visualPack.sourceShotPlan.durationReport = {
+    targetDurationSeconds: 60,
+    totalSceneDurationSeconds: 60,
+    actualEstimatedDurationMinutes: 1,
+    durationDifferenceSeconds: 0,
+    durationStatus: "on_target",
+    ...overrides
+  };
+
+  return visualPack;
 }
 
 test("creates a safe visual execution plan", () => {
@@ -221,14 +235,117 @@ test("splits more than ten jobs into separate batches", () => {
   assert.equal(plan.batches[0].jobCount, 10);
   assert.equal(plan.batches[1].jobCount, 1);
 
-  assert.equal(
-    plan.batches[0].jobs.length,
-    10
+  assert.equal(plan.batches[0].jobs.length, 10);
+  assert.equal(plan.batches[1].jobs.length, 1);
+});
+
+test("transfers the complete duration report into the execution plan", () => {
+  const visualPack = addDurationReport(
+    createValidVisualPack()
   );
 
-  assert.equal(
-    plan.batches[1].jobs.length,
-    1
+  const plan = createVisualExecutionPlan({ visualPack });
+  const report = plan.sourceVisualPack.durationReport;
+
+  assert.equal(report.targetDurationSeconds, 60);
+  assert.equal(report.totalSceneDurationSeconds, 60);
+  assert.equal(report.actualEstimatedDurationMinutes, 1);
+  assert.equal(report.durationDifferenceSeconds, 0);
+  assert.equal(report.durationStatus, "on_target");
+});
+
+test("preserves an over-target duration report", () => {
+  const visualPack = addDurationReport(
+    createValidVisualPack(),
+    {
+      totalSceneDurationSeconds: 69,
+      actualEstimatedDurationMinutes: 69 / 60,
+      durationDifferenceSeconds: 9,
+      durationStatus: "over_target"
+    }
+  );
+
+  const plan = createVisualExecutionPlan({ visualPack });
+  const report = plan.sourceVisualPack.durationReport;
+
+  assert.equal(report.durationDifferenceSeconds, 9);
+  assert.equal(report.durationStatus, "over_target");
+});
+
+test("preserves an under-target duration report", () => {
+  const visualPack = addDurationReport(
+    createValidVisualPack(),
+    {
+      totalSceneDurationSeconds: 51,
+      actualEstimatedDurationMinutes: 51 / 60,
+      durationDifferenceSeconds: -9,
+      durationStatus: "under_target"
+    }
+  );
+
+  const plan = createVisualExecutionPlan({ visualPack });
+  const report = plan.sourceVisualPack.durationReport;
+
+  assert.equal(report.durationDifferenceSeconds, -9);
+  assert.equal(report.durationStatus, "under_target");
+});
+
+test("rejects a duration report with an incorrect difference", () => {
+  const visualPack = addDurationReport(
+    createValidVisualPack(),
+    {
+      durationDifferenceSeconds: 5
+    }
+  );
+
+  assert.throws(
+    () => createVisualExecutionPlan({ visualPack }),
+    /duration report is inconsistent/i
+  );
+});
+
+test("rejects a duration report with an incorrect actual duration", () => {
+  const visualPack = addDurationReport(
+    createValidVisualPack(),
+    {
+      actualEstimatedDurationMinutes: 2
+    }
+  );
+
+  assert.throws(
+    () => createVisualExecutionPlan({ visualPack }),
+    /duration report is inconsistent/i
+  );
+});
+
+test("rejects a duration report with an incorrect status", () => {
+  const visualPack = addDurationReport(
+    createValidVisualPack(),
+    {
+      durationDifferenceSeconds: 9,
+      totalSceneDurationSeconds: 69,
+      actualEstimatedDurationMinutes: 69 / 60,
+      durationStatus: "on_target"
+    }
+  );
+
+  assert.throws(
+    () => createVisualExecutionPlan({ visualPack }),
+    /duration status is inconsistent/i
+  );
+});
+
+test("rejects a duration report with an invalid target", () => {
+  const visualPack = addDurationReport(
+    createValidVisualPack(),
+    {
+      targetDurationSeconds: 0
+    }
+  );
+
+  assert.throws(
+    () => createVisualExecutionPlan({ visualPack }),
+    /invalid visual execution duration report/i
   );
 });
 
@@ -356,7 +473,9 @@ test("rejects duplicate character references", () => {
 
 console.log("Visual Execution Plan Generator tests passed.");
 console.log("Production language propagation verified.");
-console.log("Language mismatch protection verified.");
+console.log("Duration report transfer verified.");
+console.log("Over-target and under-target duration states verified.");
+console.log("Duration inconsistency rejection verified.");
 console.log("Batch creation and ordering verified.");
 console.log("Human review safeguards verified.");
 console.log("Paid generation and external AI remain disabled.");
