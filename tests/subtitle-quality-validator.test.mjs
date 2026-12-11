@@ -5,6 +5,55 @@ import {
   validateSubtitleQuality
 } from "../src/agents/subtitle-quality-validator.js";
 
+function formatTimestamp(milliseconds, separator) {
+  const value = Math.floor(milliseconds);
+
+  const hours = Math.floor(value / 3600000);
+  const minutes = Math.floor((value % 3600000) / 60000);
+  const seconds = Math.floor((value % 60000) / 1000);
+  const remainder = value % 1000;
+
+  return [
+    String(hours).padStart(2, "0"),
+    String(minutes).padStart(2, "0"),
+    String(seconds).padStart(2, "0")
+  ].join(":") +
+    separator +
+    String(remainder).padStart(3, "0");
+}
+
+function escapeVttText(value) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function renderExports(cues) {
+  const srt = cues.map((cue, index) => [
+    String(index + 1),
+    `${formatTimestamp(cue.startMilliseconds, ",")} --> ${formatTimestamp(cue.endMilliseconds, ",")}`,
+    cue.text
+  ].join("\n")).join("\n\n");
+
+  const vttSections = cues.map(cue => [
+    `${formatTimestamp(cue.startMilliseconds, ".")} --> ${formatTimestamp(cue.endMilliseconds, ".")}`,
+    escapeVttText(cue.text)
+  ].join("\n"));
+
+  const vtt = [
+    "WEBVTT",
+    "",
+    ...vttSections
+  ].join("\n");
+
+  return { srt, vtt };
+}
+
+function refreshExports(subtitles) {
+  subtitles.exports = renderExports(subtitles.cues);
+}
+
 function createSubtitles(overrides = {}) {
   const cues = [
     {
@@ -41,10 +90,7 @@ function createSubtitles(overrides = {}) {
     cueCount: cues.length,
     totalEstimatedDurationSeconds: 10,
     cues,
-    exports: {
-      srt: "1\n00:00:00,000 --> 00:00:02,000\nWe need to leave now.",
-      vtt: "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nWe need to leave now."
-    },
+    exports: renderExports(cues),
     productionSafety: {
       audioGenerationEnabled: false,
       externalAiCallsEnabled: false,
@@ -94,6 +140,7 @@ test("overlapping cues produce a warning", () => {
   const subtitles = createSubtitles();
 
   subtitles.cues[1].startMilliseconds = 1500;
+  refreshExports(subtitles);
 
   const report = validateSubtitleQuality({
     subtitles
@@ -147,6 +194,8 @@ test("nested overlap with an earlier long cue is detected", () => {
     ]
   });
 
+  refreshExports(subtitles);
+
   const report = validateSubtitleQuality({
     subtitles
   });
@@ -166,6 +215,7 @@ test("long subtitle lines produce a warning", () => {
   const subtitles = createSubtitles();
 
   subtitles.cues[0].text = "A".repeat(50);
+  refreshExports(subtitles);
 
   const report = validateSubtitleQuality({
     subtitles
@@ -182,7 +232,7 @@ test("high reading speed produces a warning", () => {
   const subtitles = createSubtitles();
 
   subtitles.cues[0].text = "A".repeat(100);
-  subtitles.cues[0].endMilliseconds = 2000;
+  refreshExports(subtitles);
 
   const report = validateSubtitleQuality({
     subtitles
@@ -199,6 +249,7 @@ test("short cue duration produces a warning", () => {
   const subtitles = createSubtitles();
 
   subtitles.cues[0].endMilliseconds = 500;
+  refreshExports(subtitles);
 
   const report = validateSubtitleQuality({
     subtitles
@@ -215,6 +266,7 @@ test("long cue duration produces a warning", () => {
   const subtitles = createSubtitles();
 
   subtitles.cues[0].endMilliseconds = 8000;
+  refreshExports(subtitles);
 
   const report = validateSubtitleQuality({
     subtitles
@@ -242,6 +294,7 @@ test("invalid cue timing is rejected", () => {
   const subtitles = createSubtitles();
 
   subtitles.cues[0].endMilliseconds = 0;
+  refreshExports(subtitles);
 
   assert.throws(
     () => validateSubtitleQuality({ subtitles }),
@@ -267,7 +320,63 @@ test("invalid subtitle export is rejected", () => {
 
   assert.throws(
     () => validateSubtitleQuality({ subtitles }),
-    /Valid SRT and WebVTT/
+    /WebVTT/
+  );
+});
+
+test("SRT text mismatch is rejected", () => {
+  const subtitles = createSubtitles();
+
+  subtitles.exports.srt = subtitles.exports.srt.replace(
+    "We need to leave now.",
+    "The text was changed."
+  );
+
+  assert.throws(
+    () => validateSubtitleQuality({ subtitles }),
+    /SRT export mismatch/
+  );
+});
+
+test("SRT timestamp mismatch is rejected", () => {
+  const subtitles = createSubtitles();
+
+  subtitles.exports.srt = subtitles.exports.srt.replace(
+    "00:00:00,000 --> 00:00:02,000",
+    "00:00:01,000 --> 00:00:03,000"
+  );
+
+  assert.throws(
+    () => validateSubtitleQuality({ subtitles }),
+    /SRT export mismatch/
+  );
+});
+
+test("WebVTT text mismatch is rejected", () => {
+  const subtitles = createSubtitles();
+
+  subtitles.exports.vtt = subtitles.exports.vtt.replace(
+    "We need to leave now.",
+    "The text was changed."
+  );
+
+  assert.throws(
+    () => validateSubtitleQuality({ subtitles }),
+    /WebVTT text mismatch/
+  );
+});
+
+test("WebVTT timestamp mismatch is rejected", () => {
+  const subtitles = createSubtitles();
+
+  subtitles.exports.vtt = subtitles.exports.vtt.replace(
+    "00:00:00.000 --> 00:00:02.000",
+    "00:00:01.000 --> 00:00:03.000"
+  );
+
+  assert.throws(
+    () => validateSubtitleQuality({ subtitles }),
+    /WebVTT timing mismatch/
   );
 });
 
