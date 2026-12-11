@@ -149,6 +149,87 @@ test("creates subtitles from a completed screenplay", async () => {
   assert.equal(getReads(), 1);
 });
 
+test("automatically attaches a subtitle quality report", async () => {
+  const { db } = createDatabase();
+
+  const result = await createSubtitlesFromCompletedScreenplay({
+    db,
+    task: createSubtitleTask()
+  });
+
+  assert.equal(
+    result.qualityReport.documentType,
+    "episode_subtitle_quality_report"
+  );
+
+  assert.equal(
+    result.qualityReport.schemaVersion,
+    "1.0.0"
+  );
+
+  assert.ok(
+    ["passed", "review_required"].includes(
+      result.qualityReport.status
+    )
+  );
+
+  assert.equal(
+    result.qualityReport.source.cueCount,
+    result.cueCount
+  );
+
+  assert.equal(
+    result.qualityReport.source.language,
+    result.language
+  );
+});
+
+test("quality report contains useful subtitle readability metrics", async () => {
+  const { db } = createDatabase();
+
+  const result = await createSubtitlesFromCompletedScreenplay({
+    db,
+    task: createSubtitleTask()
+  });
+
+  const metrics = result.qualityReport.metrics;
+
+  assert.ok(metrics.totalCharacters > 0);
+  assert.ok(metrics.totalCueDurationMilliseconds > 0);
+  assert.ok(metrics.maximumLineLength > 0);
+  assert.ok(metrics.maximumReadingSpeed > 0);
+  assert.ok(metrics.averageCharactersPerCue > 0);
+
+  assert.equal(
+    result.qualityReport.review.requiresHumanReview,
+    true
+  );
+});
+
+test("quality report never approves publishing or audio synchronization", async () => {
+  const { db } = createDatabase();
+
+  const result = await createSubtitlesFromCompletedScreenplay({
+    db,
+    task: createSubtitleTask()
+  });
+
+  assert.equal(
+    result.qualityReport.review.audioSynchronizationVerified,
+    false
+  );
+
+  assert.equal(
+    result.qualityReport.review.translationVerified,
+    false
+  );
+
+  assert.equal(
+    result.qualityReport.review.publishingApproved,
+    false
+  );
+});
+
 test("preserves the screenplay production language", async () => {
   const screenplay = createScreenplay();
   screenplay.language = "Spanish";
@@ -166,6 +247,7 @@ test("preserves the screenplay production language", async () => {
 
   assert.equal(result.language, "Spanish");
   assert.equal(result.cues[0].language, "Spanish");
+  assert.equal(result.qualityReport.source.language, "Spanish");
 });
 
 test("rejects a missing database", async () => {
@@ -405,9 +487,17 @@ test("keeps paid generation, external AI and publishing disabled", async () => {
     result.productionSafety.requiresHumanReview,
     true
   );
+
+  assert.equal(
+    result.qualityReport.review.publishingApproved,
+    false
+  );
 });
 
 console.log("Subtitle Task Service tests passed.");
+console.log("Automatic subtitle quality report integration verified.");
+console.log("Subtitle readability metrics verified.");
+console.log("Human review and publishing safeguards verified.");
 console.log("Source ownership and screenplay validation verified.");
 console.log("Project, character and content isolation verified.");
 console.log("No AI calls, paid generation or publishing performed.");
