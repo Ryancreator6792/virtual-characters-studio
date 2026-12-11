@@ -3,6 +3,9 @@ import { getAgentTask } from "./agent-task-engine.js";
 import {
   handleSubtitleQualityReportRoute
 } from "./subtitle-quality-report-route.js";
+import {
+  validateSubtitleQuality
+} from "./subtitle-quality-validator.js";
 
 const MAX_EXPORT_LENGTH = 2_000_000;
 
@@ -13,7 +16,8 @@ function jsonResponse(data, status = 200) {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'"
+      "Content-Security-Policy": "default-src 'none'",
+      "Referrer-Policy": "no-referrer"
     }
   });
 }
@@ -32,6 +36,47 @@ function validDatabase(db) {
     db &&
     typeof db.prepare === "function"
   );
+}
+
+function isObject(value) {
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  );
+}
+
+function validateStoredQualityReport(subtitles, freshReport) {
+  const storedReport = subtitles?.qualityReport;
+
+  if (
+    !isObject(storedReport) ||
+    storedReport.documentType !== "episode_subtitle_quality_report" ||
+    storedReport.schemaVersion !== "1.0.0" ||
+    !["passed", "review_required"].includes(storedReport.status) ||
+    !Number.isSafeInteger(storedReport.warningCount) ||
+    !Array.isArray(storedReport.warnings) ||
+    !isObject(storedReport.warningCounts) ||
+    !isObject(storedReport.source)
+  ) {
+    return false;
+  }
+
+  if (
+    storedReport.status !== freshReport.status ||
+    storedReport.warningCount !== freshReport.warningCount ||
+    storedReport.source.documentType !== freshReport.source.documentType ||
+    storedReport.source.language !== freshReport.source.language ||
+    storedReport.source.cueCount !== freshReport.source.cueCount ||
+    JSON.stringify(storedReport.warningCounts) !==
+      JSON.stringify(freshReport.warningCounts) ||
+    JSON.stringify(storedReport.warnings) !==
+      JSON.stringify(freshReport.warnings)
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 export async function handleSubtitleExportRoute(request, env) {
@@ -116,15 +161,44 @@ export async function handleSubtitleExportRoute(request, env) {
   const subtitles = task.outputData;
 
   if (
-    !subtitles ||
-    typeof subtitles !== "object" ||
+    !isObject(subtitles) ||
     subtitles.documentType !== "episode_subtitles" ||
-    !subtitles.exports ||
-    typeof subtitles.exports !== "object"
+    !isObject(subtitles.exports)
   ) {
     return jsonResponse({
       error: "Stored subtitle output is invalid."
     }, 422);
+  }
+
+  let freshQualityReport;
+
+  try {
+    freshQualityReport = validateSubtitleQuality({
+      subtitles
+    });
+  } catch {
+    return jsonResponse({
+      error: "Stored subtitle output failed quality validation."
+    }, 422);
+  }
+
+  if (
+    !validateStoredQualityReport(
+      subtitles,
+      freshQualityReport
+    )
+  ) {
+    return jsonResponse({
+      error: "Stored subtitle quality report does not match the current output."
+    }, 422);
+  }
+
+  if (freshQualityReport.status !== "passed") {
+    return jsonResponse({
+      error: "Subtitle quality review is required before export.",
+      qualityStatus: freshQualityReport.status,
+      warningCount: freshQualityReport.warningCount
+    }, 409);
   }
 
   const content = subtitles.exports[format];
