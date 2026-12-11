@@ -107,6 +107,61 @@ test("overlapping cues produce a warning", () => {
   );
 });
 
+test("nested overlap with an earlier long cue is detected", () => {
+  const subtitles = createSubtitles({
+    cueCount: 3,
+    cues: [
+      {
+        cueNumber: 1,
+        sceneNumber: 1,
+        character: "Alex",
+        text: "The first subtitle remains visible.",
+        delivery: "calm",
+        language: "English",
+        startMilliseconds: 0,
+        endMilliseconds: 5000,
+        timingMode: "estimated"
+      },
+      {
+        cueNumber: 2,
+        sceneNumber: 1,
+        character: "Maya",
+        text: "A short subtitle.",
+        delivery: "calm",
+        language: "English",
+        startMilliseconds: 1000,
+        endMilliseconds: 1500,
+        timingMode: "estimated"
+      },
+      {
+        cueNumber: 3,
+        sceneNumber: 1,
+        character: "Alex",
+        text: "This overlaps the first subtitle.",
+        delivery: "urgent",
+        language: "English",
+        startMilliseconds: 2000,
+        endMilliseconds: 3000,
+        timingMode: "estimated"
+      }
+    ]
+  });
+
+  const report = validateSubtitleQuality({
+    subtitles
+  });
+
+  const overlapWarnings = report.warnings.filter(
+    warning => warning.code === "cue_overlap"
+  );
+
+  assert.equal(overlapWarnings.length, 2);
+  assert.deepEqual(
+    overlapWarnings.map(warning => warning.cueNumber),
+    [2, 3]
+  );
+});
+
 test("long subtitle lines produce a warning", () => {
   const subtitles = createSubtitles();
 
