@@ -11,6 +11,10 @@ import {
   createEpisodeSubtitles
 } from "./subtitle-generator.js";
 
+import {
+  validateSubtitleQuality
+} from "./subtitle-quality-validator.js";
+
 function isObject(value) {
   return Boolean(
     value &&
@@ -128,8 +132,17 @@ export async function createSubtitlesFromCompletedScreenplay({
   const targetLanguage =
     task.inputData.targetLanguage;
 
-  return createEpisodeSubtitles({
+  const subtitles = createEpisodeSubtitles({
     screenplay,
     targetLanguage
   });
+
+  const qualityReport = validateSubtitleQuality({
+    subtitles
+  });
+
+  return {
+    ...subtitles,
+    qualityReport
+  };
 }
