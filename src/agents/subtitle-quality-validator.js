@@ -57,16 +57,121 @@ function getMaximumLineLength(text) {
     }, 0);
 }
 
-function validateExports(exports) {
+function formatTimestamp(milliseconds, separator) {
+  const value = Math.floor(milliseconds);
+
+  const hours = Math.floor(value / 3600000);
+  const minutes = Math.floor((value % 3600000) / 60000);
+  const seconds = Math.floor((value % 60000) / 1000);
+  const remainder = value % 1000;
+
+  return [
+    String(hours).padStart(2, "0"),
+    String(minutes).padStart(2, "0"),
+    String(seconds).padStart(2, "0")
+  ].join(":") +
+    separator +
+    String(remainder).padStart(3, "0");
+}
+
+function escapeVttText(value) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function validateSrt(srt, cues) {
+  if (typeof srt !== "string" || !srt.trim()) {
+    throw new Error("A valid SRT export is required.");
+  }
+
+  const blocks = srt
+    .trim()
+    .split(/\r?\n\s*\r?\n/);
+
+  if (blocks.length !== cues.length) {
+    throw new Error("SRT cue count does not match subtitle data.");
+  }
+
+  for (let index = 0; index < cues.length; index += 1) {
+    const lines = blocks[index].split(/\r?\n/);
+    const cue = cues[index];
+
+    if (lines.length < 3) {
+      throw new Error(`Invalid SRT block ${index + 1}.`);
+    }
+
+    const expectedTimestamp =
+      `${formatTimestamp(cue.startMilliseconds, ",")} --> ` +
+      formatTimestamp(cue.endMilliseconds, ",");
+
+    if (
+      lines[0] !== String(index + 1) ||
+      lines[1] !== expectedTimestamp ||
+      lines.slice(2).join("\n") !== cue.text
+    ) {
+      throw new Error(`SRT export mismatch at cue ${index + 1}.`);
+    }
+  }
+}
+
+function validateVtt(vtt, cues) {
   if (
-    !isObject(exports) ||
-    typeof exports.srt !== "string" ||
-    !exports.srt.trim() ||
-    typeof exports.vtt !== "string" ||
-    !exports.vtt.startsWith("WEBVTT")
+    typeof vtt !== "string" ||
+    !vtt.startsWith("WEBVTT")
   ) {
+    throw new Error("A valid WebVTT export is required.");
+  }
+
+  const lines = vtt.split(/\r?\n/);
+  const cueLines = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    if (
+      /^\d{2}:\d{2}:\d{2}\.\d{3}\s+-->\s+\d{2}:\d{2}:\d{2}\.\d{3}$/.test(
+        lines[index]
+      )
+    ) {
+      cueLines.push(index);
+    }
+  }
+
+  if (cueLines.length !== cues.length) {
+    throw new Error("WebVTT cue count does not match subtitle data.");
+  }
+
+  for (let index = 0; index < cues.length; index += 1) {
+    const cue = cues[index];
+    const timestampLine = cueLines[index];
+
+    const expectedTimestamp =
+      `${formatTimestamp(cue.startMilliseconds, ".")} --> ` +
+      formatTimestamp(cue.endMilliseconds, ".");
+
+    if (lines[timestampLine] !== expectedTimestamp) {
+      throw new Error(`WebVTT timing mismatch at cue ${index + 1}.`);
+    }
+
+    const nextTimestamp = cueLines[index + 1] ?? lines.length;
+
+    const textLines = lines
+      .slice(timestampLine + 1, nextTimestamp)
+      .filter(line => line.trim() !== "");
+
+    if (textLines.join("\n") !== escapeVttText(cue.text)) {
+      throw new Error(`WebVTT text mismatch at cue ${index + 1}.`);
+    }
+  }
+}
+
+function validateExports(exports, cues) {
+  if (!isObject(exports)) {
     throw new Error("Valid SRT and WebVTT exports are required.");
   }
+
+  validateSrt(exports.srt, cues);
+  validateVtt(exports.vtt, cues);
 }
 
 export function validateSubtitleQuality({
@@ -114,7 +219,7 @@ export function validateSubtitleQuality({
     throw new Error("Invalid subtitle document duration.");
   }
 
-  validateExports(subtitles.exports);
+  validateExports(subtitles.exports, subtitles.cues);
 
   const totalDurationMilliseconds = Math.round(
     totalDurationSeconds * 1000
@@ -126,7 +231,6 @@ export function validateSubtitleQuality({
   let maximumLineLength = 0;
   let maximumReadingSpeed = 0;
 
-  // Tracks the furthest end time among all earlier cues.
   let maximumPreviousEndMilliseconds = 0;
 
   for (let index = 0; index < subtitles.cues.length; index += 1) {
