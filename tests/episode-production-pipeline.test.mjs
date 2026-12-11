@@ -343,6 +343,103 @@ test("runs the complete production pipeline and preserves language across every 
     "Screenplay"
   );
 
+  // A completed screenplay must automatically enqueue subtitles.
+  const subtitlesQueued = findTask(
+    rows,
+    "episode_subtitles_create"
+  );
+
+  assert.equal(subtitlesQueued.status, "queued");
+  assert.equal(
+    subtitlesQueued.agent_role,
+    "localization_manager"
+  );
+
+  const subtitleInput = JSON.parse(
+    subtitlesQueued.input_data
+  );
+
+  assert.equal(
+    Number(subtitleInput.sourceScreenplayTaskId),
+    screenplayTask.id
+  );
+
+  assertLanguage(
+    subtitleInput.targetLanguage,
+    "Subtitle task input"
+  );
+
+  // The Localization Manager must execute the queued subtitle task.
+  const subtitleTask = await runTask(
+    db,
+    subtitlesQueued,
+    "localization_manager",
+    env
+  );
+
+  const subtitles = subtitleTask.outputData;
+
+  assert.equal(
+    subtitles.documentType,
+    "episode_subtitles"
+  );
+
+  assert.equal(
+    subtitles.generationMode,
+    "deterministic_estimation"
+  );
+
+  assertLanguage(
+    subtitles.language,
+    "Subtitles"
+  );
+
+  assertLanguage(
+    subtitles.sourceScreenplay.language,
+    "Subtitle source screenplay"
+  );
+
+  assert.ok(subtitles.cueCount > 0);
+  assert.ok(subtitles.cues.length > 0);
+
+  assert.equal(
+    subtitles.cueCount,
+    subtitles.cues.length
+  );
+
+  assert.ok(subtitles.exports.srt.startsWith("1\n"));
+  assert.ok(subtitles.exports.vtt.startsWith("WEBVTT"));
+
+  for (const cue of subtitles.cues) {
+    assertLanguage(cue.language, "Subtitle cue");
+    assert.ok(cue.endMilliseconds > cue.startMilliseconds);
+  }
+
+  assert.equal(
+    subtitles.productionSafety.audioGenerationEnabled,
+    false
+  );
+
+  assert.equal(
+    subtitles.productionSafety.externalAiCallsEnabled,
+    false
+  );
+
+  assert.equal(
+    subtitles.productionSafety.paidGenerationEnabled,
+    false
+  );
+
+  assert.equal(
+    subtitles.productionSafety.publishingEnabled,
+    false
+  );
+
+  assert.equal(
+    subtitles.productionSafety.requiresHumanReview,
+    true
+  );
+
   const shotPlanQueued = findTask(
     rows,
     "episode_shot_plan_create"
@@ -484,6 +581,7 @@ test("runs the complete production pipeline and preserves language across every 
     "episode_outline_draft",
     "episode_screenplay_template_draft",
     "episode_shot_plan_create",
+    "episode_subtitles_create",
     "episode_visual_pack_create",
     "episode_visual_execution_plan_create"
   ];
@@ -511,6 +609,8 @@ test("runs the complete production pipeline and preserves language across every 
 });
 
 console.log("Complete Episode Production Pipeline tests passed.");
-console.log("Production language preservation verified across all five stages.");
-console.log("Execution jobs retain the correct production language.");
+console.log("Production language preservation verified across all stages.");
+console.log("Automatic subtitle task creation verified.");
+console.log("Localization Manager subtitle execution verified.");
+console.log("SRT and VTT subtitle exports verified.");
 console.log("Paid generation, external AI and publishing remain disabled.");
