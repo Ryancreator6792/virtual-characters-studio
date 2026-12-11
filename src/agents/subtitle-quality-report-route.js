@@ -1,5 +1,7 @@
 
-import { getAgentTask } from "./agent-task-engine.js";
+import {
+  getAgentTask
+} from "./agent-task-engine.js";
 
 const MAX_REPORT_LENGTH = 250_000;
 
@@ -52,16 +54,20 @@ function isValidQualityReport(report) {
   if (
     !report.source ||
     typeof report.source !== "object" ||
+    Array.isArray(report.source) ||
     !report.metrics ||
     typeof report.metrics !== "object" ||
+    Array.isArray(report.metrics) ||
     !report.review ||
-    typeof report.review !== "object"
+    typeof report.review !== "object" ||
+    Array.isArray(report.review)
   ) {
     return false;
   }
 
   if (
     typeof report.source.language !== "string" ||
+    !report.source.language.trim() ||
     !Number.isSafeInteger(report.source.cueCount) ||
     report.source.cueCount < 1 ||
     !Number.isSafeInteger(report.warningCount) ||
@@ -72,11 +78,16 @@ function isValidQualityReport(report) {
   }
 
   if (
-    report.warnings.length !== report.warningCount ||
-    typeof report.review.requiresHumanReview !== "boolean" ||
-    typeof report.review.audioSynchronizationVerified !== "boolean" ||
-    typeof report.review.translationVerified !== "boolean" ||
-    typeof report.review.publishingApproved !== "boolean"
+    report.warnings.length !== report.warningCount
+  ) {
+    return false;
+  }
+
+  if (
+    report.review.requiresHumanReview !== true ||
+    report.review.audioSynchronizationVerified !== false ||
+    report.review.translationVerified !== false ||
+    report.review.publishingApproved !== false
   ) {
     return false;
   }
@@ -118,7 +129,10 @@ export async function handleSubtitleQualityReportRoute(
 
   const taskId = Number(match[1]);
 
-  if (!Number.isSafeInteger(taskId) || taskId < 1) {
+  if (
+    !Number.isSafeInteger(taskId) ||
+    taskId < 1
+  ) {
     return jsonResponse({
       error: "Invalid task ID."
     }, 400);
@@ -166,9 +180,20 @@ export async function handleSubtitleQualityReportRoute(
     }, 422);
   }
 
-  const serializedReport = JSON.stringify(qualityReport);
+  let serializedReport;
 
-  if (serializedReport.length > MAX_REPORT_LENGTH) {
+  try {
+    serializedReport = JSON.stringify(qualityReport);
+  } catch {
+    return jsonResponse({
+      error: "Subtitle quality report is invalid."
+    }, 422);
+  }
+
+  if (
+    typeof serializedReport !== "string" ||
+    serializedReport.length > MAX_REPORT_LENGTH
+  ) {
     return jsonResponse({
       error: "Subtitle quality report is too large."
     }, 422);
