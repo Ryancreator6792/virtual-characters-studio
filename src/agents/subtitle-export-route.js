@@ -1,5 +1,8 @@
 
 import { getAgentTask } from "./agent-task-engine.js";
+import {
+  handleSubtitleQualityReportRoute
+} from "./subtitle-quality-report-route.js";
 
 const MAX_EXPORT_LENGTH = 2_000_000;
 
@@ -32,6 +35,13 @@ function validDatabase(db) {
 }
 
 export async function handleSubtitleExportRoute(request, env) {
+  const qualityReportResponse =
+    await handleSubtitleQualityReportRoute(request, env);
+
+  if (qualityReportResponse) {
+    return qualityReportResponse;
+  }
+
   const url = new URL(request.url);
 
   const match = url.pathname.match(
