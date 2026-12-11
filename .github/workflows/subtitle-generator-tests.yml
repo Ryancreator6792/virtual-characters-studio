@@ -9,11 +9,13 @@ on:
       - "src/agents/subtitle-generator.js"
       - "src/agents/subtitle-task-service.js"
       - "src/agents/subtitle-export-route.js"
+      - "src/agents/subtitle-quality-validator.js"
       - "src/agents/agent-task-route.js"
       - "src/agents/agent-task-engine.js"
       - "tests/subtitle-generator.test.mjs"
       - "tests/subtitle-task-service.test.mjs"
       - "tests/subtitle-export-route.test.mjs"
+      - "tests/subtitle-quality-validator.test.mjs"
       - "tests/agent-task-subtitle-export-integration.test.mjs"
       - ".github/workflows/subtitle-generator-tests.yml"
 
@@ -24,11 +26,13 @@ on:
       - "src/agents/subtitle-generator.js"
       - "src/agents/subtitle-task-service.js"
       - "src/agents/subtitle-export-route.js"
+      - "src/agents/subtitle-quality-validator.js"
       - "src/agents/agent-task-route.js"
       - "src/agents/agent-task-engine.js"
       - "tests/subtitle-generator.test.mjs"
       - "tests/subtitle-task-service.test.mjs"
       - "tests/subtitle-export-route.test.mjs"
+      - "tests/subtitle-quality-validator.test.mjs"
       - "tests/agent-task-subtitle-export-integration.test.mjs"
       - ".github/workflows/subtitle-generator-tests.yml"
 
@@ -59,6 +63,9 @@ jobs:
 
       - name: Run Subtitle Export Route tests
         run: node --experimental-default-type=module tests/subtitle-export-route.test.mjs
+
+      - name: Run Subtitle Quality Validator tests
+        run: node --experimental-default-type=module tests/subtitle-quality-validator.test.mjs
 
       - name: Run Agent Task Subtitle Export Integration tests
         run: node --experimental-default-type=module tests/agent-task-subtitle-export-integration.test.mjs
