@@ -2,12 +2,15 @@
 import assert from "node:assert/strict";
 
 import {
+  createEpisodeSubtitles
+} from "../src/agents/subtitle-generator.js";
+
+import {
   validateSubtitleQuality
 } from "../src/agents/subtitle-quality-validator.js";
 
 function formatTimestamp(milliseconds, separator) {
   const value = Math.floor(milliseconds);
-
   const hours = Math.floor(value / 3600000);
   const minutes = Math.floor((value % 3600000) / 60000);
   const seconds = Math.floor((value % 60000) / 1000);
@@ -17,9 +20,7 @@ function formatTimestamp(milliseconds, separator) {
     String(hours).padStart(2, "0"),
     String(minutes).padStart(2, "0"),
     String(seconds).padStart(2, "0")
-  ].join(":") +
-    separator +
-    String(remainder).padStart(3, "0");
+  ].join(":") + separator + String(remainder).padStart(3, "0");
 }
 
 function escapeVttText(value) {
@@ -64,6 +65,43 @@ function createSubtitles(sceneNumbers = [1, 2]) {
       srt,
       vtt: ["WEBVTT", "", ...vttSections].join("\n")
     }
+  };
+}
+
+function createScreenplay() {
+  const dialogueLines = [
+    "We have reached the signal.",
+    "The system is still active.",
+    "Something is moving outside.",
+    "Keep the connection open."
+  ];
+
+  return {
+    documentType: "episode_screenplay",
+    schemaVersion: "1.0.0",
+    title: "Subtitle Integration Test",
+    language: "English",
+    durationMinutes: 1,
+    scenes: [
+      {
+        sceneNumber: 1,
+        estimatedDurationSeconds: 30,
+        dialogue: dialogueLines.map(line => ({
+          character: "Alex",
+          line,
+          delivery: "calm"
+        }))
+      },
+      {
+        sceneNumber: 2,
+        estimatedDurationSeconds: 30,
+        dialogue: dialogueLines.map(line => ({
+          character: "Morgan",
+          line,
+          delivery: "serious"
+        }))
+      }
+    ]
   };
 }
 
@@ -122,4 +160,29 @@ test("non-integer scene number is rejected", () => {
   );
 });
 
+test("real subtitle generator output passes quality validation", () => {
+  const subtitles = createEpisodeSubtitles({
+    screenplay: createScreenplay()
+  });
+
+  const report = validateSubtitleQuality({
+    subtitles
+  });
+
+  assert.equal(report.status, "passed");
+  assert.equal(report.source.cueCount, 8);
+
+  assert.deepEqual(
+    subtitles.cues.map(cue => cue.sceneNumber),
+    [1, 1, 1, 1, 2, 2, 2, 2]
+  );
+
+  assert.equal(subtitles.totalEstimatedDurationSeconds, 60);
+  assert.ok(subtitles.exports.srt.startsWith("1\n"));
+  assert.ok(subtitles.exports.vtt.startsWith("WEBVTT\n"));
+  assert.equal(report.review.requiresHumanReview, true);
+  assert.equal(report.review.audioSynchronizationVerified, false);
+});
+
 console.log("All subtitle scene order tests passed.");
+console.log("Real subtitle generation and quality integration verified.");
