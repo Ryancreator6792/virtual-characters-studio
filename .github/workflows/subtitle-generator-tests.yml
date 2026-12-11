@@ -17,6 +17,8 @@ on:
       - "tests/subtitle-task-service.test.mjs"
       - "tests/subtitle-export-route.test.mjs"
       - "tests/subtitle-quality-report-route.test.mjs"
+      - "tests/subtitle-quality-validation.test.mjs"
+      - "tests/subtitle-quality-report-validation.test.mjs"
       - "tests/subtitle-quality-validator.test.mjs"
       - "tests/subtitle-scene-order.test.mjs"
       - "tests/agent-task-subtitle-export-integration.test.mjs"
@@ -37,6 +39,8 @@ on:
       - "tests/subtitle-task-service.test.mjs"
       - "tests/subtitle-export-route.test.mjs"
       - "tests/subtitle-quality-report-route.test.mjs"
+      - "tests/subtitle-quality-validation.test.mjs"
+      - "tests/subtitle-quality-report-validation.test.mjs"
       - "tests/subtitle-quality-validator.test.mjs"
       - "tests/subtitle-scene-order.test.mjs"
       - "tests/agent-task-subtitle-export-integration.test.mjs"
@@ -78,6 +82,9 @@ jobs:
 
       - name: Run Subtitle Quality Report Route tests
         run: node --experimental-default-type=module tests/subtitle-quality-report-route.test.mjs
+
+      - name: Run Subtitle Quality Report Validation tests
+        run: node --experimental-default-type=module tests/subtitle-quality-report-validation.test.mjs
 
       - name: Run Agent Task Subtitle Export Integration tests
         run: node --experimental-default-type=module tests/agent-task-subtitle-export-integration.test.mjs
