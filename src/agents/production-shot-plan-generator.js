@@ -137,6 +137,16 @@ export function createEpisodeShotPlan({
     0
   );
 
+  const totalSceneDurationSeconds = scenes.reduce(
+    (total, scene) => total + scene.estimatedDurationSeconds,
+    0
+  );
+
+  const targetDurationSeconds = screenplay.durationMinutes * 60;
+
+  const durationDifferenceSeconds =
+    totalSceneDurationSeconds - targetDurationSeconds;
+
   const shotPlan = {
     documentType: "episode_shot_plan",
     schemaVersion: "1.0.0",
@@ -159,7 +169,12 @@ export function createEpisodeShotPlan({
     productionSummary: {
       totalScenes: scenes.length,
       totalShots,
-      estimatedDurationMinutes: screenplay.durationMinutes
+      estimatedDurationMinutes: screenplay.durationMinutes,
+      targetDurationSeconds,
+      totalSceneDurationSeconds,
+      actualEstimatedDurationMinutes:
+        totalSceneDurationSeconds / 60,
+      durationDifferenceSeconds
     },
 
     scenes,
