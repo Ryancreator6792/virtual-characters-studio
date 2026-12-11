@@ -295,6 +295,22 @@ export function createEpisodeSubtitles({
     }
   }
 
+  const expectedDurationSeconds =
+    screenplay.durationMinutes * 60;
+
+  const allowedDurationDifference =
+    expectedDurationSeconds * 0.15;
+
+  if (
+    Math.abs(
+      episodeOffsetSeconds - expectedDurationSeconds
+    ) > allowedDurationDifference
+  ) {
+    throw new Error(
+      "Total scene duration must be within 15 percent of the screenplay duration."
+    );
+  }
+
   if (cues.length === 0) {
     throw new Error(
       "At least one dialogue line is required to generate episode subtitles."
