@@ -2,6 +2,7 @@
 const MAX_CUES = 4800;
 const MAX_TEXT_LENGTH = 6000;
 const MAX_DURATION_MS = 60 * 60 * 1000;
+const MAX_SCENES = 120;
 
 const MAX_CHARACTERS_PER_LINE = 42;
 const MAX_CHARACTERS_PER_SECOND = 20;
@@ -232,6 +233,7 @@ export function validateSubtitleQuality({
   let maximumReadingSpeed = 0;
 
   let maximumPreviousEndMilliseconds = 0;
+  let previousSceneNumber = 0;
 
   for (let index = 0; index < subtitles.cues.length; index += 1) {
     const cue = subtitles.cues[index];
@@ -245,6 +247,20 @@ export function validateSubtitleQuality({
     if (cue.cueNumber !== expectedCueNumber) {
       throw new Error("Subtitle cue numbers must be sequential.");
     }
+
+    const sceneNumber = positiveInteger(
+      cue.sceneNumber,
+      `cues[${index}].sceneNumber`,
+      MAX_SCENES
+    );
+
+    if (sceneNumber < previousSceneNumber) {
+      throw new Error(
+        `Subtitle scene order moves backwards at cue ${expectedCueNumber}.`
+      );
+    }
+
+    previousSceneNumber = sceneNumber;
 
     const cueLanguage = requiredText(
       cue.language,
