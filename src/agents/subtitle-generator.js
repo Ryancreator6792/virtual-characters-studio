@@ -295,6 +295,12 @@ export function createEpisodeSubtitles({
     }
   }
 
+  if (cues.length === 0) {
+    throw new Error(
+      "At least one dialogue line is required to generate episode subtitles."
+    );
+  }
+
   cues = cues.map((cue, index) => ({
     ...cue,
     cueNumber: index + 1
