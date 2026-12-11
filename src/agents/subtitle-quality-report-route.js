@@ -4,6 +4,20 @@ import {
 } from "./agent-task-engine.js";
 
 const MAX_REPORT_LENGTH = 250_000;
+const REQUIRED_METRICS = [
+  "totalCharacters",
+  "totalCueDurationMilliseconds",
+  "maximumLineLength",
+  "maximumReadingSpeed",
+  "averageCharactersPerCue"
+];
+
+const REQUIRED_THRESHOLDS = [
+  "maximumCharactersPerLine",
+  "maximumCharactersPerSecond",
+  "minimumCueDurationMilliseconds",
+  "maximumCueDurationMilliseconds"
+];
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -34,16 +48,61 @@ function validDatabase(db) {
   );
 }
 
-function isValidQualityReport(report) {
-  if (
-    !report ||
-    typeof report !== "object" ||
-    Array.isArray(report)
-  ) {
+function isObject(value) {
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  );
+}
+
+function hasValidNumberFields(value, fields, minimum = 0) {
+  return fields.every(field => (
+    typeof value[field] === "number" &&
+    Number.isFinite(value[field]) &&
+    value[field] >= minimum
+  ));
+}
+
+function isValidWarning(warning, cueCount) {
+  return Boolean(
+    isObject(warning) &&
+    warning.severity === "warning" &&
+    Number.isSafeInteger(warning.cueNumber) &&
+    warning.cueNumber >= 1 &&
+    warning.cueNumber <= cueCount &&
+    typeof warning.code === "string" &&
+    warning.code.trim().length > 0 &&
+    warning.code.length <= 100 &&
+    typeof warning.message === "string" &&
+    warning.message.trim().length > 0 &&
+    warning.message.length <= 1000
+  );
+}
+
+function isValidWarningCounts(counts, warningCount) {
+  if (!isObject(counts)) {
     return false;
   }
 
+  const values = Object.values(counts);
+
+  if (!values.every(value => (
+    Number.isSafeInteger(value) &&
+    value >= 0
+  ))) {
+    return false;
+  }
+
+  return values.reduce(
+    (sum, value) => sum + value,
+    0
+  ) === warningCount;
+}
+
+function isValidQualityReport(report) {
   if (
+    !isObject(report) ||
     report.documentType !== "episode_subtitle_quality_report" ||
     report.schemaVersion !== "1.0.0" ||
     !["passed", "review_required"].includes(report.status)
@@ -52,33 +111,83 @@ function isValidQualityReport(report) {
   }
 
   if (
-    !report.source ||
-    typeof report.source !== "object" ||
-    Array.isArray(report.source) ||
-    !report.metrics ||
-    typeof report.metrics !== "object" ||
-    Array.isArray(report.metrics) ||
-    !report.review ||
-    typeof report.review !== "object" ||
-    Array.isArray(report.review)
+    !isObject(report.source) ||
+    !isObject(report.metrics) ||
+    !isObject(report.thresholds) ||
+    !isObject(report.review)
   ) {
     return false;
   }
 
   if (
+    report.source.documentType !== "episode_subtitles" ||
     typeof report.source.language !== "string" ||
     !report.source.language.trim() ||
+    report.source.language.length > 50 ||
     !Number.isSafeInteger(report.source.cueCount) ||
     report.source.cueCount < 1 ||
-    !Number.isSafeInteger(report.warningCount) ||
-    report.warningCount < 0 ||
-    !Array.isArray(report.warnings)
+    report.source.cueCount > 4800
   ) {
     return false;
   }
 
   if (
+    !hasValidNumberFields(
+      report.metrics,
+      REQUIRED_METRICS
+    ) ||
+    !hasValidNumberFields(
+      report.thresholds,
+      REQUIRED_THRESHOLDS,
+      1
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    report.thresholds.minimumCueDurationMilliseconds >
+    report.thresholds.maximumCueDurationMilliseconds
+  ) {
+    return false;
+  }
+
+  if (
+    !Number.isSafeInteger(report.warningCount) ||
+    report.warningCount < 0 ||
+    !Array.isArray(report.warnings) ||
     report.warnings.length !== report.warningCount
+  ) {
+    return false;
+  }
+
+  if (
+    !report.warnings.every(warning =>
+      isValidWarning(warning, report.source.cueCount)
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    !isValidWarningCounts(
+      report.warningCounts,
+      report.warningCount
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    report.warningCount === 0 &&
+    report.status !== "passed"
+  ) {
+    return false;
+  }
+
+  if (
+    report.warningCount > 0 &&
+    report.status !== "review_required"
   ) {
     return false;
   }
@@ -88,6 +197,14 @@ function isValidQualityReport(report) {
     report.review.audioSynchronizationVerified !== false ||
     report.review.translationVerified !== false ||
     report.review.publishingApproved !== false
+  ) {
+    return false;
+  }
+
+  if (
+    report.createdBy !== "subtitle_quality_validator" ||
+    typeof report.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(report.createdAt))
   ) {
     return false;
   }
