@@ -57,6 +57,10 @@ import {
   createVisualExecutionPlan
 } from "./visual-execution-plan-generator.js";
 
+import {
+  createSubtitlesFromCompletedScreenplay
+} from "./subtitle-task-service.js";
+
 function readText(value, fallback, maxLength = 300) {
   if (value === undefined || value === null || value === "") {
     return fallback;
@@ -301,6 +305,57 @@ async function enqueueProductionShotPlan({
     taskType: "episode_shot_plan_create",
     inputData: {
       sourceScreenplayTaskId: screenplayTask.id
+    },
+    projectId: screenplayTask.projectId ?? null,
+    characterId: screenplayTask.characterId ?? null,
+    contentId: screenplayTask.contentId ?? null,
+    priority: screenplayTask.priority ?? 5
+  });
+}
+
+async function enqueueEpisodeSubtitles({
+  db,
+  screenplayTask,
+  screenplay
+}) {
+  const allowedTaskTypes = [
+    "episode_screenplay_generate",
+    "episode_screenplay_template_draft"
+  ];
+
+  if (
+    !screenplayTask ||
+    screenplayTask.status !== "processing" ||
+    !allowedTaskTypes.includes(screenplayTask.taskType) ||
+    screenplayTask.agentId !== "scriptwriter"
+  ) {
+    throw new Error("A processing Scriptwriter screenplay task is required.");
+  }
+
+  const validation = validateEpisodeScreenplay(screenplay);
+
+  if (!validation.valid) {
+    throw new Error("A valid screenplay is required for subtitle creation.");
+  }
+
+  const language = readText(
+    screenplay.language,
+    null,
+    50
+  );
+
+  if (!language) {
+    throw new Error("A screenplay language is required for subtitles.");
+  }
+
+  return createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "localization_manager",
+    taskType: "episode_subtitles_create",
+    inputData: {
+      sourceScreenplayTaskId: screenplayTask.id,
+      targetLanguage: language
     },
     projectId: screenplayTask.projectId ?? null,
     characterId: screenplayTask.characterId ?? null,
@@ -627,6 +682,16 @@ const TASK_HANDLERS = {
     }
   },
 
+  episode_subtitles_create: {
+    agentId: "localization_manager",
+    execute: async ({ db, task }) => {
+      return createSubtitlesFromCompletedScreenplay({
+        db,
+        task
+      });
+    }
+  },
+
   episode_visual_pack_create: {
     agentId: "visual_director",
     execute: async ({ db, task }) => {
@@ -827,6 +892,12 @@ export async function runAgentTask({
       await enqueueProductionShotPlan({
         db,
         screenplayTask: claim.task
+      });
+
+      await enqueueEpisodeSubtitles({
+        db,
+        screenplayTask: claim.task,
+        screenplay: outputData
       });
     }
 
