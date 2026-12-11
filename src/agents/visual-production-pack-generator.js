@@ -70,6 +70,76 @@ function buildCharacterMap(characterContinuity) {
   return map;
 }
 
+function buildDurationReport(shotPlan) {
+  const summary = shotPlan.productionSummary;
+
+  if (summary === undefined || summary === null) {
+    return null;
+  }
+
+  if (!isObject(summary)) {
+    throw new Error("Invalid shot plan duration report.");
+  }
+
+  const {
+    targetDurationSeconds,
+    totalSceneDurationSeconds,
+    actualEstimatedDurationMinutes,
+    durationDifferenceSeconds
+  } = summary;
+
+  if (
+    !Number.isFinite(targetDurationSeconds) ||
+    targetDurationSeconds <= 0 ||
+    !Number.isFinite(totalSceneDurationSeconds) ||
+    totalSceneDurationSeconds <= 0 ||
+    !Number.isFinite(actualEstimatedDurationMinutes) ||
+    actualEstimatedDurationMinutes <= 0 ||
+    !Number.isFinite(durationDifferenceSeconds)
+  ) {
+    throw new Error("Invalid shot plan duration report.");
+  }
+
+  const sceneDurationTotal = shotPlan.scenes.reduce(
+    (total, scene) => {
+      if (
+        !Number.isFinite(scene.estimatedDurationSeconds) ||
+        scene.estimatedDurationSeconds <= 0
+      ) {
+        throw new Error("Invalid scene duration in shot plan.");
+      }
+
+      return total + scene.estimatedDurationSeconds;
+    },
+    0
+  );
+
+  if (
+    sceneDurationTotal !== totalSceneDurationSeconds ||
+    durationDifferenceSeconds !==
+      totalSceneDurationSeconds - targetDurationSeconds ||
+    Math.abs(
+      actualEstimatedDurationMinutes -
+      totalSceneDurationSeconds / 60
+    ) > 0.000001
+  ) {
+    throw new Error("Shot plan duration report is inconsistent.");
+  }
+
+  return {
+    targetDurationSeconds,
+    totalSceneDurationSeconds,
+    actualEstimatedDurationMinutes,
+    durationDifferenceSeconds,
+    durationStatus:
+      durationDifferenceSeconds === 0
+        ? "on_target"
+        : durationDifferenceSeconds > 0
+          ? "over_target"
+          : "under_target"
+  };
+}
+
 function buildAsset({
   scene,
   shot,
@@ -196,6 +266,7 @@ export function createVisualProductionPack({
     shotPlan.characterContinuity
   );
 
+  const durationReport = buildDurationReport(shotPlan);
   const assets = [];
 
   shotPlan.scenes.forEach((scene, sceneIndex) => {
@@ -241,7 +312,8 @@ export function createVisualProductionPack({
       ),
       language: productionLanguage,
       totalScenes: shotPlan.scenes.length,
-      totalAssets: assets.length
+      totalAssets: assets.length,
+      durationReport
     },
 
     characterContinuity: [...characterMap.values()],
