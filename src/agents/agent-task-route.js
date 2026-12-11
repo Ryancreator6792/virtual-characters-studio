@@ -12,6 +12,8 @@ import {
   getAgentTaskHistory
 } from "./agent-task-store.js";
 
+import { handleSubtitleExportRoute } from "./subtitle-export-route.js";
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -79,6 +81,13 @@ async function readActionBody(request) {
 }
 
 export async function handleAgentTaskRoute(request, env) {
+  const subtitleExportResponse =
+    await handleSubtitleExportRoute(request, env);
+
+  if (subtitleExportResponse) {
+    return subtitleExportResponse;
+  }
+
   const url = new URL(request.url);
   const path = url.pathname;
 
