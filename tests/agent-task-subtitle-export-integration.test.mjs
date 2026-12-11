@@ -173,12 +173,25 @@ test("main route rejects non-GET subtitle export requests", async () => {
 test("main route continues handling unrelated paths", async () => {
   const database = createDatabase();
 
+  const headers = new Headers({
+    Authorization: `Bearer ${ADMIN_TOKEN}`
+  });
+
   const response = await handleAgentTaskRoute(
-    new Request("https://example.com/api/agent-tasks/42"),
+    new Request("https://example.com/api/agent-tasks/42", {
+      method: "GET",
+      headers
+    }),
     createEnv(database)
   );
 
   assert.equal(response.status, 200);
+
+  const body = await response.json();
+
+  assert.equal(body.success, true);
+  assert.equal(body.task.id, 42);
+  assert.equal(body.task.taskType, "episode_subtitles_create");
   assert.equal(database.getReads(), 1);
 });
 
