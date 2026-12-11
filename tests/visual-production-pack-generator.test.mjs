@@ -33,6 +33,7 @@ function createValidShotPlan(language = "English") {
         heading: "INT. RESEARCH STATION - NIGHT",
         location: "Research station",
         timeOfDay: "Night",
+        estimatedDurationSeconds: 30,
 
         shots: [
           {
@@ -50,9 +51,39 @@ function createValidShotPlan(language = "English") {
             characterReferences: ["character-1"]
           }
         ]
+      },
+      {
+        sceneNumber: 2,
+        heading: "INT. RESEARCH STATION - CONTROL ROOM",
+        location: "Control room",
+        timeOfDay: "Night",
+        estimatedDurationSeconds: 30,
+
+        shots: [
+          {
+            shotNumber: 1,
+            shotType: "Medium shot",
+            movement: "Static",
+            visualPrompt: "Alex reacts to the incoming signal.",
+            characterReferences: ["character-1"]
+          }
+        ]
       }
     ]
   };
+}
+
+function addValidDurationReport(shotPlan, overrides = {}) {
+  shotPlan.productionSummary = {
+    estimatedDurationMinutes: 1,
+    targetDurationSeconds: 60,
+    totalSceneDurationSeconds: 60,
+    actualEstimatedDurationMinutes: 1,
+    durationDifferenceSeconds: 0,
+    ...overrides
+  };
+
+  return shotPlan;
 }
 
 test("creates a visual production pack from a valid shot plan", () => {
@@ -64,9 +95,9 @@ test("creates a visual production pack from a valid shot plan", () => {
   assert.equal(pack.schemaVersion, "1.0.0");
   assert.equal(pack.generationMode, "deterministic_transform");
   assert.equal(pack.sourceShotPlan.title, "The Last Signal");
-  assert.equal(pack.sourceShotPlan.totalScenes, 1);
-  assert.equal(pack.sourceShotPlan.totalAssets, 2);
-  assert.equal(pack.assets.length, 2);
+  assert.equal(pack.sourceShotPlan.totalScenes, 2);
+  assert.equal(pack.sourceShotPlan.totalAssets, 3);
+  assert.equal(pack.assets.length, 3);
 
   assert.equal(pack.assets[0].assetId, "scene-1-shot-1");
   assert.equal(pack.assets[0].sceneNumber, 1);
@@ -96,11 +127,7 @@ test("preserves English as the default production language", () => {
   for (const asset of pack.assets) {
     assert.equal(asset.productionLanguage, "English");
     assert.ok(asset.prompt.includes("Production language: English."));
-    assert.ok(
-      asset.prompt.includes(
-        "it must use English."
-      )
-    );
+    assert.ok(asset.prompt.includes("it must use English."));
   }
 });
 
@@ -114,23 +141,16 @@ for (const language of ["Spanish", "Turkish"]) {
 
       assert.equal(pack.language, language);
       assert.equal(pack.sourceShotPlan.language, language);
-      assert.equal(pack.assets.length, 2);
+      assert.equal(pack.assets.length, 3);
 
       for (const asset of pack.assets) {
         assert.equal(asset.productionLanguage, language);
-
         assert.ok(
-          asset.prompt.includes(
-            `Production language: ${language}.`
-          )
+          asset.prompt.includes(`Production language: ${language}.`)
         );
-
         assert.ok(
-          asset.prompt.includes(
-            `it must use ${language}.`
-          )
+          asset.prompt.includes(`it must use ${language}.`)
         );
-
         assert.equal(asset.requiresHumanReview, true);
       }
     }
@@ -145,9 +165,131 @@ test("keeps paid generation, external AI and publishing disabled", () => {
   assert.equal(pack.productionSafety.mediaGenerationEnabled, false);
   assert.equal(pack.productionSafety.externalAiCallsEnabled, false);
   assert.equal(pack.productionSafety.paidGenerationEnabled, false);
-  assert.equal(pack.productionSafety.ownerApprovalRequiredForPaidGeneration, true);
+  assert.equal(
+    pack.productionSafety.ownerApprovalRequiredForPaidGeneration,
+    true
+  );
   assert.equal(pack.productionSafety.publishingEnabled, false);
   assert.equal(pack.productionSafety.requiresHumanReview, true);
+});
+
+test("transfers the complete duration report into the production pack", () => {
+  const shotPlan = addValidDurationReport(createValidShotPlan());
+
+  const pack = createVisualProductionPack({ shotPlan });
+  const report = pack.sourceShotPlan.durationReport;
+
+  assert.equal(report.targetDurationSeconds, 60);
+  assert.equal(report.totalSceneDurationSeconds, 60);
+  assert.equal(report.actualEstimatedDurationMinutes, 1);
+  assert.equal(report.durationDifferenceSeconds, 0);
+  assert.equal(report.durationStatus, "on_target");
+});
+
+test("identifies a production pack that exceeds target duration", () => {
+  const shotPlan = createValidShotPlan();
+
+  shotPlan.scenes[0].estimatedDurationSeconds = 35;
+  shotPlan.scenes[1].estimatedDurationSeconds = 34;
+
+  addValidDurationReport(shotPlan, {
+    totalSceneDurationSeconds: 69,
+    actualEstimatedDurationMinutes: 69 / 60,
+    durationDifferenceSeconds: 9
+  });
+
+  const pack = createVisualProductionPack({ shotPlan });
+
+  assert.equal(
+    pack.sourceShotPlan.durationReport.durationStatus,
+    "over_target"
+  );
+
+  assert.equal(
+    pack.sourceShotPlan.durationReport.durationDifferenceSeconds,
+    9
+  );
+});
+
+test("identifies a production pack below target duration", () => {
+  const shotPlan = createValidShotPlan();
+
+  shotPlan.scenes[0].estimatedDurationSeconds = 25;
+  shotPlan.scenes[1].estimatedDurationSeconds = 26;
+
+  addValidDurationReport(shotPlan, {
+    totalSceneDurationSeconds: 51,
+    actualEstimatedDurationMinutes: 51 / 60,
+    durationDifferenceSeconds: -9
+  });
+
+  const pack = createVisualProductionPack({ shotPlan });
+
+  assert.equal(
+    pack.sourceShotPlan.durationReport.durationStatus,
+    "under_target"
+  );
+
+  assert.equal(
+    pack.sourceShotPlan.durationReport.durationDifferenceSeconds,
+    -9
+  );
+});
+
+test("rejects a duration report with an incorrect scene total", () => {
+  const shotPlan = addValidDurationReport(
+    createValidShotPlan(),
+    {
+      totalSceneDurationSeconds: 59,
+      actualEstimatedDurationMinutes: 59 / 60,
+      durationDifferenceSeconds: -1
+    }
+  );
+
+  assert.throws(
+    () => createVisualProductionPack({ shotPlan }),
+    /duration report is inconsistent/i
+  );
+});
+
+test("rejects a duration report with an incorrect difference", () => {
+  const shotPlan = addValidDurationReport(
+    createValidShotPlan(),
+    {
+      durationDifferenceSeconds: 5
+    }
+  );
+
+  assert.throws(
+    () => createVisualProductionPack({ shotPlan }),
+    /duration report is inconsistent/i
+  );
+});
+
+test("rejects a duration report with an incorrect actual duration", () => {
+  const shotPlan = addValidDurationReport(
+    createValidShotPlan(),
+    {
+      actualEstimatedDurationMinutes: 2
+    }
+  );
+
+  assert.throws(
+    () => createVisualProductionPack({ shotPlan }),
+    /duration report is inconsistent/i
+  );
+});
+
+test("rejects invalid scene duration when a duration report is supplied", () => {
+  const shotPlan = createValidShotPlan();
+  shotPlan.scenes[0].estimatedDurationSeconds = 0;
+
+  addValidDurationReport(shotPlan);
+
+  assert.throws(
+    () => createVisualProductionPack({ shotPlan }),
+    /invalid scene duration/i
+  );
 });
 
 test("rejects a missing or invalid shot plan", () => {
@@ -237,5 +379,6 @@ test("rejects a shot plan exceeding the scene limit", () => {
 console.log("Visual Production Pack Generator tests passed.");
 console.log("Character continuity verified.");
 console.log("English, Spanish and Turkish production languages verified.");
-console.log("Visual prompts preserve the selected production language.");
+console.log("Duration report transfer and consistency verified.");
+console.log("Over-target and under-target duration states verified.");
 console.log("Paid generation and external AI safety verified.");
