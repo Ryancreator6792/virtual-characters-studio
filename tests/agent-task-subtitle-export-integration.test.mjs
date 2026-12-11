@@ -6,6 +6,10 @@ import {
   handleAgentTaskRoute
 } from "../src/agents/agent-task-route.js";
 
+import {
+  validateSubtitleQuality
+} from "../src/agents/subtitle-quality-validator.js";
+
 const ADMIN_TOKEN = "test-admin-token";
 
 const SRT_CONTENT =
@@ -13,6 +17,36 @@ const SRT_CONTENT =
 
 const VTT_CONTENT =
   "WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nHello world.\n";
+
+function createValidSubtitleOutput() {
+  const subtitles = {
+    documentType: "episode_subtitles",
+    schemaVersion: "1.0.0",
+    language: "English",
+    cueCount: 1,
+    totalEstimatedDurationSeconds: 5,
+    cues: [
+      {
+        cueNumber: 1,
+        sceneNumber: 1,
+        language: "English",
+        text: "Hello world.",
+        startMilliseconds: 0,
+        endMilliseconds: 5000
+      }
+    ],
+    exports: {
+      srt: SRT_CONTENT,
+      vtt: VTT_CONTENT
+    }
+  };
+
+  subtitles.qualityReport = validateSubtitleQuality({
+    subtitles
+  });
+
+  return subtitles;
+}
 
 function createDatabase(overrides = {}) {
   const row = {
@@ -26,13 +60,9 @@ function createDatabase(overrides = {}) {
       sourceScreenplayTaskId: 12,
       targetLanguage: "en"
     }),
-    output_data: JSON.stringify({
-      documentType: "episode_subtitles",
-      exports: {
-        srt: SRT_CONTENT,
-        vtt: VTT_CONTENT
-      }
-    }),
+    output_data: JSON.stringify(
+      createValidSubtitleOutput()
+    ),
     status: "completed",
     priority: 5,
     attempts: 1,
@@ -196,5 +226,6 @@ test("main route continues handling unrelated paths", async () => {
 });
 
 console.log("Agent Task Subtitle Export Integration tests passed.");
+console.log("Valid quality reports verified through the main route.");
 console.log("SRT and WebVTT downloads verified through the main route.");
 console.log("Authorization and HTTP method checks verified.");
