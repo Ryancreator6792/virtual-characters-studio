@@ -1,0 +1,51 @@
+
+name: AI Service Budget Settlement Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/ai/ai-service.js"
+      - "src/ai/budget-manager.js"
+      - "src/ai/usage-logger.js"
+      - "src/ai/cost-calculator.js"
+      - "src/ai/adapter-registry.js"
+      - "src/ai/adapter-executor.js"
+      - "tests/ai-service-budget-settlement.test.mjs"
+      - ".github/workflows/ai-service-budget-settlement-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/ai/ai-service.js"
+      - "src/ai/budget-manager.js"
+      - "src/ai/usage-logger.js"
+      - "src/ai/cost-calculator.js"
+      - "src/ai/adapter-registry.js"
+      - "src/ai/adapter-executor.js"
+      - "tests/ai-service-budget-settlement.test.mjs"
+      - ".github/workflows/ai-service-budget-settlement-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  budget-settlement:
+    name: Validate AI Service Budget Settlement
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run AI Service Multi-Budget Settlement Tests
+        run: node --experimental-default-type=module tests/ai-service-budget-settlement.test.mjs
