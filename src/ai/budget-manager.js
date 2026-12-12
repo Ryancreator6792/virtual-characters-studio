@@ -263,6 +263,34 @@ export async function reserveAIBudget({
   try {
     results = await db.batch(statements);
   } catch (error) {
+    // A concurrent request may have committed the same key
+    // after our initial duplicate check.
+    // Verify the committed reservation before classifying
+    // the transaction error as a duplicate request.
+
+    let duplicateReservation = null;
+
+    try {
+      duplicateReservation = await db.prepare(`
+        SELECT id, budget_id, status
+        FROM ai_budget_reservations
+        WHERE request_key = ?
+        LIMIT 1
+      `).bind(key).first();
+    } catch {
+      // Keep the original transaction error if verification
+      // itself fails. Never treat an unverifiable request
+      // as a successful duplicate.
+    }
+
+    if (duplicateReservation) {
+      return {
+        allowed: false,
+        reserved: false,
+        reason: "duplicate_request_key"
+      };
+    }
+
     throw new Error(
       `Budget reservation transaction failed: ${
         error instanceof Error
