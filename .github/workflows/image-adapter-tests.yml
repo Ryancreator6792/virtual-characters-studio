@@ -232,3 +232,6 @@ jobs:
 
       - name: Run Multilingual Production Artifact tests
         run: node --experimental-default-type=module tests/multilingual-production-artifact.test.mjs
+
+      - name: Run Budget Reservation Audit Worker integration tests
+        run: node --experimental-default-type=module tests/entry-budget-reservation-audit.test.mjs
