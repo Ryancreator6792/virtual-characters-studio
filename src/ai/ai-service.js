@@ -67,16 +67,38 @@ function errorMessage(error) {
 
 async function releaseReservationSafely({
   db,
-  requestKey
+  requestKey,
+  expectedReservations
 }) {
   try {
-    return await releaseAIBudgetReservation({
+    const result = await releaseAIBudgetReservation({
       db,
       requestKey
     });
+
+    const released = Number(result?.released ?? 0);
+
+    if (
+      !Number.isInteger(released) ||
+      released !== expectedReservations
+    ) {
+      return {
+        released,
+        success: false,
+        error:
+          `Expected ${expectedReservations} released reservations, ` +
+          `but received ${released}`
+      };
+    }
+
+    return {
+      released,
+      success: true
+    };
   } catch (error) {
     return {
       released: 0,
+      success: false,
       error: errorMessage(error)
     };
   }
@@ -215,14 +237,15 @@ export async function generateWithAI(
 
     const budgetRelease = await releaseReservationSafely({
       db,
-      requestKey
+      requestKey,
+      expectedReservations: reservation.budgetsReserved
     });
 
     throw new Error(
       `AI execution failed: ${errorMessage(error)}. ` +
       `Usage log: ${failureRecord.saved ? "saved" : "not saved"}. ` +
       `Budget reservation: ${
-        budgetRelease.released > 0
+        budgetRelease.success
           ? "released"
           : "release pending"
       }`
