@@ -684,9 +684,21 @@ const TASK_HANDLERS = {
 
   episode_subtitles_create: {
     agentId: "localization_manager",
-    execute: async ({ db, task }) => {
+    execute: async ({ db, env, task }) => {
       return createSubtitlesFromCompletedScreenplay({
         db,
+        env,
+        task
+      });
+    }
+  },
+
+  episode_subtitle_translation_create: {
+    agentId: "localization_manager",
+    execute: async ({ db, env, task }) => {
+      return createSubtitlesFromCompletedScreenplay({
+        db,
+        env,
         task
       });
     }
@@ -764,6 +776,26 @@ function hasExplicitScreenplayCostApproval(env) {
   );
 }
 
+function hasExplicitSubtitleTranslationCostApproval(env) {
+  const raw = env?.SUBTITLE_TRANSLATION_MAX_COST_USD;
+
+  if (
+    raw === undefined ||
+    raw === null ||
+    String(raw).trim() === ""
+  ) {
+    return false;
+  }
+
+  const amount = Number(raw);
+
+  return (
+    Number.isFinite(amount) &&
+    amount > 0 &&
+    amount <= 1
+  );
+}
+
 export async function runAgentTask({
   db,
   env,
@@ -821,11 +853,17 @@ export async function runAgentTask({
     };
   }
 
-  // Only a server-side cost ceiling can approve this restricted task.
-  // Caller data and task input are never accepted as owner approval.
+  // Only trusted server-side configuration can approve restricted AI costs.
+  // Request-body data and task input are never accepted as owner approval.
   const ownerApproved =
-    existingTask.taskType === "episode_screenplay_generate" &&
-    hasExplicitScreenplayCostApproval(env);
+    (
+      existingTask.taskType === "episode_screenplay_generate" &&
+      hasExplicitScreenplayCostApproval(env)
+    ) ||
+    (
+      existingTask.taskType === "episode_subtitle_translation_create" &&
+      hasExplicitSubtitleTranslationCostApproval(env)
+    );
 
   const authorization = authorizeAgentTaskExecution({
     taskType: existingTask.taskType,
