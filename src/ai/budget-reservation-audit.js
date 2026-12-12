@@ -127,6 +127,13 @@ function reviewReservationEstimate({
     };
   }
 
+  if (usageCostRecordCount < usageRecordCount) {
+    return {
+      reservationEstimateStatus: "usage_cost_incomplete",
+      reservationEstimateDifferenceUsd: null
+    };
+  }
+
   const difference = Number(
     (reservedAmountUsd - usageEstimatedCostUsd).toFixed(10)
   );
@@ -325,6 +332,7 @@ export async function listStaleAIBudgetReservations({
     estimateMatches: 0,
     estimateMismatches: 0,
     estimateUnavailable: 0,
+    estimateIncomplete: 0,
     noUsageRecords: 0,
     notCompared: 0
   };
@@ -358,6 +366,10 @@ export async function listStaleAIBudgetReservations({
 
       case "usage_cost_unavailable":
         summary.estimateUnavailable += 1;
+        break;
+
+      case "usage_cost_incomplete":
+        summary.estimateIncomplete += 1;
         break;
 
       case "no_usage_records":
