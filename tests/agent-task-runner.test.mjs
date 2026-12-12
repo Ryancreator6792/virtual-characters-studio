@@ -160,6 +160,22 @@ async function createObserverTask(db, taskType) {
   });
 }
 
+async function createSubtitleTranslationTask(db) {
+  return createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "localization_manager",
+    taskType: "episode_subtitle_translation_create",
+    inputData: {
+      sourceScreenplayTaskId: 100,
+      targetLanguage: "German"
+    },
+    projectId: 10,
+    characterId: 20,
+    contentId: 30
+  });
+}
+
 test("executes an authorized agent registry snapshot", async () => {
   const { db } = createDatabase();
 
@@ -335,7 +351,71 @@ test("accepts subtitle translation authorization only with explicit approval", (
   assert.equal(result.requiresOwnerApproval, true);
 });
 
+test("blocks subtitle translation in the runner when no cost ceiling exists", async () => {
+  const { db, rows } = createDatabase();
+  const created = await createSubtitleTranslationTask(db);
+
+  let aiCalls = 0;
+
+  const env = {
+    DB: db,
+    AI: {
+      async run() {
+        aiCalls += 1;
+        throw new Error("AI execution must remain blocked.");
+      }
+    }
+  };
+
+  const result = await runAgentTask({
+    db,
+    env,
+    taskId: created.task.id,
+    agentId: "localization_manager"
+  });
+
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "owner_approval_required");
+  assert.equal(result.authorization.allowed, false);
+  assert.equal(result.authorization.requiresOwnerApproval, true);
+  assert.equal(result.task.status, "queued");
+  assert.equal(rows.get(created.task.id).status, "queued");
+  assert.equal(aiCalls, 0);
+});
+
+test("blocks subtitle translation when the configured ceiling exceeds one dollar", async () => {
+  const { db, rows } = createDatabase();
+  const created = await createSubtitleTranslationTask(db);
+
+  let aiCalls = 0;
+
+  const env = {
+    DB: db,
+    SUBTITLE_TRANSLATION_MAX_COST_USD: "1.01",
+    AI: {
+      async run() {
+        aiCalls += 1;
+        throw new Error("AI execution must remain blocked.");
+      }
+    }
+  };
+
+  const result = await runAgentTask({
+    db,
+    env,
+    taskId: created.task.id,
+    agentId: "localization_manager"
+  });
+
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "owner_approval_required");
+  assert.equal(result.task.status, "queued");
+  assert.equal(rows.get(created.task.id).status, "queued");
+  assert.equal(aiCalls, 0);
+});
+
 console.log("Agent Task Runner tests passed.");
 console.log("Runtime owner approval checks completed.");
-console.log("Subtitle translation remains blocked without approval.");
+console.log("Subtitle translation runner gate verified.");
+console.log("Missing and excessive cost ceilings are blocked.");
 console.log("No paid AI services were used.");
