@@ -8,13 +8,14 @@ const SUPPORTED_LANGUAGES = Object.freeze([
   "Russian",
   "Persian",
   "Arabic",
-  "Turkish",
-  "Chinese (Simplified)"
+  "Turkish (Istanbul)",
+  "Simplified Chinese"
 ]);
 
 const MAX_CUES = 4800;
 const MAX_TEXT_LENGTH = 6000;
 const MAX_OUTPUT_LENGTH = 2000000;
+const MAX_SCENES = 120;
 
 function isObject(value) {
   return Boolean(
@@ -30,7 +31,9 @@ function requiredText(value, field, maxLength = 5000) {
     !value.trim() ||
     value.length > maxLength
   ) {
-    throw new Error(`Invalid subtitle localization field: ${field}.`);
+    throw new Error(
+      `Invalid subtitle localization field: ${field}.`
+    );
   }
 
   return value.trim();
@@ -102,7 +105,39 @@ function validateSourceSubtitles(subtitles) {
     throw new Error("Invalid source subtitle cue list.");
   }
 
-  requiredText(subtitles.language, "source language", 50);
+  const sourceLanguage = requiredText(
+    subtitles.language,
+    "source language",
+    50
+  );
+
+  if (!isObject(subtitles.sourceScreenplay)) {
+    throw new Error("Source screenplay metadata is required.");
+  }
+
+  if (
+    subtitles.sourceScreenplay.language !== sourceLanguage ||
+    !Number.isInteger(subtitles.sourceScreenplay.durationMinutes) ||
+    subtitles.sourceScreenplay.durationMinutes < 1 ||
+    subtitles.sourceScreenplay.durationMinutes > 60
+  ) {
+    throw new Error("Invalid source screenplay metadata.");
+  }
+
+  const totalDuration = subtitles.totalEstimatedDurationSeconds;
+
+  if (
+    typeof totalDuration !== "number" ||
+    !Number.isFinite(totalDuration) ||
+    totalDuration <= 0 ||
+    totalDuration > 3600
+  ) {
+    throw new Error("Invalid source subtitle duration.");
+  }
+
+  const totalDurationMilliseconds = Math.round(
+    totalDuration * 1000
+  );
 
   for (let index = 0; index < subtitles.cues.length; index += 1) {
     const cue = subtitles.cues[index];
@@ -110,15 +145,26 @@ function validateSourceSubtitles(subtitles) {
     if (
       !isObject(cue) ||
       cue.cueNumber !== index + 1 ||
-      cue.language !== subtitles.language ||
+      cue.language !== sourceLanguage ||
       typeof cue.text !== "string" ||
       !cue.text.trim() ||
+      cue.text.length > MAX_TEXT_LENGTH ||
+      typeof cue.character !== "string" ||
+      !cue.character.trim() ||
+      typeof cue.delivery !== "string" ||
+      !cue.delivery.trim() ||
+      !Number.isSafeInteger(cue.sceneNumber) ||
+      cue.sceneNumber < 1 ||
+      cue.sceneNumber > MAX_SCENES ||
       !Number.isSafeInteger(cue.startMilliseconds) ||
       !Number.isSafeInteger(cue.endMilliseconds) ||
       cue.startMilliseconds < 0 ||
-      cue.endMilliseconds <= cue.startMilliseconds
+      cue.endMilliseconds <= cue.startMilliseconds ||
+      cue.endMilliseconds > totalDurationMilliseconds
     ) {
-      throw new Error(`Invalid source subtitle cue ${index + 1}.`);
+      throw new Error(
+        `Invalid source subtitle cue ${index + 1}.`
+      );
     }
   }
 }
@@ -234,6 +280,7 @@ export function createLocalizedSubtitleDocument({
     },
     productionSafety: {
       ...subtitles.productionSafety,
+      audioGenerationEnabled: false,
       externalAiCallsEnabled: false,
       paidGenerationEnabled: false,
       publishingEnabled: false,
