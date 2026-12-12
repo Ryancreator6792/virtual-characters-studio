@@ -18,7 +18,6 @@ import {
   listAIBudgets
 } from "./budget-config.js";
 
-
 function createRequestKey() {
   if (
     typeof crypto === "undefined" ||
@@ -31,7 +30,6 @@ function createRequestKey() {
 
   return crypto.randomUUID();
 }
-
 
 function isApplicableBudget(
   budget,
@@ -61,6 +59,11 @@ function isApplicableBudget(
   return false;
 }
 
+function errorMessage(error) {
+  return error instanceof Error
+    ? error.message
+    : String(error);
+}
 
 async function releaseReservationSafely({
   db,
@@ -74,13 +77,10 @@ async function releaseReservationSafely({
   } catch (error) {
     return {
       released: 0,
-      error: error instanceof Error
-        ? error.message
-        : String(error)
+      error: errorMessage(error)
     };
   }
 }
-
 
 export async function generateWithAI(
   {
@@ -122,9 +122,6 @@ export async function generateWithAI(
   const projectId = context?.projectId ?? null;
   const characterId = context?.characterId ?? null;
 
-  let reservation = null;
-  let requestKey = null;
-
   // STEP 1: Check applicable budgets.
 
   const activeBudgets = await listAIBudgets({
@@ -139,9 +136,6 @@ export async function generateWithAI(
       characterId
     )
   );
-
-  // FAIL CLOSED:
-  // No applicable active budget means no AI execution.
 
   if (applicableBudgets.length === 0) {
     throw new Error(
@@ -158,15 +152,15 @@ export async function generateWithAI(
     estimatedCost === undefined
   ) {
     throw new Error(
-      "AI request blocked: maxCostUsd is required when an applicable budget is active"
+      "AI request blocked: maxCostUsd is required"
     );
   }
 
-  requestKey =
+  const requestKey =
     context?.requestKey ??
     createRequestKey();
 
-  reservation = await reserveAIBudget({
+  const reservation = await reserveAIBudget({
     db,
     requestKey,
     estimatedCostUsd: estimatedCost,
@@ -181,7 +175,7 @@ export async function generateWithAI(
     );
   }
 
-  // STEP 2: Execute AI request only after reservation.
+  // STEP 2: Execute AI only after budget reservation.
 
   let result;
 
@@ -196,7 +190,6 @@ export async function generateWithAI(
       request,
       context
     );
-
   } catch (error) {
     const failureRecord = await logAIUsageFailure({
       db,
@@ -208,9 +201,7 @@ export async function generateWithAI(
       characterId
     }).catch((loggingError) => ({
       saved: false,
-      error: loggingError instanceof Error
-        ? loggingError.message
-        : String(loggingError)
+      error: errorMessage(loggingError)
     }));
 
     const budgetRelease = await releaseReservationSafely({
@@ -219,15 +210,9 @@ export async function generateWithAI(
     });
 
     throw new Error(
-      `AI execution failed: ${
-        error instanceof Error
-          ? error.message
-          : String(error)
-      }. Usage log: ${
-        failureRecord.saved
-          ? "saved"
-          : "not saved"
-      }. Budget reservation: ${
+      `AI execution failed: ${errorMessage(error)}. ` +
+      `Usage log: ${failureRecord.saved ? "saved" : "not saved"}. ` +
+      `Budget reservation: ${
         budgetRelease.released > 0
           ? "released"
           : "release pending"
@@ -235,7 +220,8 @@ export async function generateWithAI(
     );
   }
 
-  // STEP 3: Save actual AI usage.
+  // STEP 3: Save actual usage.
+  // Never return success when usage cannot be recorded.
 
   let usageRecord;
 
@@ -248,76 +234,87 @@ export async function generateWithAI(
       characterId
     });
   } catch (error) {
-    usageRecord = {
-      saved: false,
-      error: error instanceof Error
-        ? error.message
-        : String(error)
-    };
+    throw new Error(
+      `AI result blocked: usage logging failed. ` +
+      `Budget reservation remains active. ${errorMessage(error)}`
+    );
   }
-
-  // STEP 4: Settle budget reservation.
-
-  let budgetRecord;
-
-  const actualCost = usageRecord?.estimated_cost_usd;
 
   if (
-    typeof actualCost === "number" &&
-    Number.isFinite(actualCost) &&
-    actualCost >= 0
+    !usageRecord ||
+    usageRecord.saved !== true
   ) {
-    try {
-      const settlement =
-        await completeAIBudgetReservation({
-          db,
-          requestKey,
-          actualCostUsd: actualCost
-        });
-
-      budgetRecord = {
-        enforced: true,
-        settled: settlement.updated > 0,
-        requestKey,
-        reservedAmountUsd:
-          reservation.reservedAmountUsd,
-        actualCostUsd: actualCost,
-        exceededReservation:
-          actualCost > reservation.reservedAmountUsd,
-        settlement
-      };
-
-    } catch (error) {
-      budgetRecord = {
-        enforced: true,
-        settled: false,
-        requestKey,
-        reservedAmountUsd:
-          reservation.reservedAmountUsd,
-        actualCostUsd: actualCost,
-        reason: "settlement_failed",
-        error: error instanceof Error
-          ? error.message
-          : String(error)
-      };
-    }
-
-  } else {
-    budgetRecord = {
-      enforced: true,
-      settled: false,
-      requestKey,
-      reservedAmountUsd:
-        reservation.reservedAmountUsd,
-      reason: "actual_cost_unavailable"
-    };
+    throw new Error(
+      "AI result blocked: usage record was not saved. " +
+      "Budget reservation remains active."
+    );
   }
 
-  // STEP 5: Return complete result.
+  const actualCost = usageRecord.estimated_cost_usd;
+
+  if (
+    typeof actualCost !== "number" ||
+    !Number.isFinite(actualCost) ||
+    actualCost < 0
+  ) {
+    throw new Error(
+      "AI result blocked: actual cost is unavailable. " +
+      "Budget reservation remains active."
+    );
+  }
+
+  // STEP 4: Settle the reservation using actual cost.
+  // Keep the reservation active if settlement fails.
+
+  let settlement;
+
+  try {
+    settlement = await completeAIBudgetReservation({
+      db,
+      requestKey,
+      actualCostUsd: actualCost
+    });
+  } catch (error) {
+    throw new Error(
+      `AI result blocked: budget settlement failed. ` +
+      `Reservation remains active. ${errorMessage(error)}`
+    );
+  }
+
+  if (
+    !settlement ||
+    settlement.updated !== 1 ||
+    settlement.settled !== true
+  ) {
+    throw new Error(
+      "AI result blocked: budget reservation was not settled. " +
+      "Manual review is required."
+    );
+  }
+
+  // STEP 5: Reject requests that exceeded their reservation.
+  // The actual cost has already been recorded in the budget ledger.
+
+  if (actualCost > reservation.reservedAmountUsd) {
+    throw new Error(
+      "AI result blocked: actual cost exceeded the reserved amount. " +
+      "Actual cost was recorded; budget review is required."
+    );
+  }
+
+  // STEP 6: Return success only after all checks pass.
 
   return {
     ...result,
     usage_record: usageRecord,
-    budget_record: budgetRecord
+    budget_record: {
+      enforced: true,
+      settled: true,
+      requestKey,
+      reservedAmountUsd: reservation.reservedAmountUsd,
+      actualCostUsd: actualCost,
+      exceededReservation: false,
+      settlement
+    }
   };
 }
