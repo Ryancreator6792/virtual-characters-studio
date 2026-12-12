@@ -52,6 +52,26 @@ function normalizeCount(value) {
     : 0;
 }
 
+function normalizeOptionalMoney(value) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  const number = Number(value);
+
+  return Number.isFinite(number) && number >= 0
+    ? number
+    : null;
+}
+
+function normalizeMoney(value) {
+  const number = Number(value ?? 0);
+
+  return Number.isFinite(number) && number >= 0
+    ? number
+    : 0;
+}
+
 function classifyReservation(taskStatus, taskId) {
   if (taskId === null) {
     return "manual_review_missing_task";
@@ -109,12 +129,18 @@ export async function listStaleAIBudgetReservations({
         r.project_id,
         r.character_id,
         r.reserved_amount_usd,
+        r.actual_cost_usd,
         r.created_at,
         r.updated_at,
 
         t.status AS task_status,
 
-        COUNT(u.id) AS usage_record_count
+        COUNT(u.id) AS usage_record_count,
+
+        COALESCE(
+          SUM(u.estimated_cost_usd),
+          0
+        ) AS usage_estimated_cost_usd
 
       FROM ai_budget_reservations r
 
@@ -138,6 +164,7 @@ export async function listStaleAIBudgetReservations({
         r.project_id,
         r.character_id,
         r.reserved_amount_usd,
+        r.actual_cost_usd,
         r.created_at,
         r.updated_at,
         t.status
@@ -179,8 +206,14 @@ export async function listStaleAIBudgetReservations({
       taskStatus,
       projectId: normalizeOptionalId(row.project_id),
       characterId: normalizeOptionalId(row.character_id),
-      reservedAmountUsd: Number(
-        row.reserved_amount_usd ?? 0
+      reservedAmountUsd: normalizeMoney(
+        row.reserved_amount_usd
+      ),
+      actualCostUsd: normalizeOptionalMoney(
+        row.actual_cost_usd
+      ),
+      usageEstimatedCostUsd: normalizeMoney(
+        row.usage_estimated_cost_usd
       ),
       createdAt: normalizeText(row.created_at, 64),
       updatedAt: normalizeText(row.updated_at, 64),
