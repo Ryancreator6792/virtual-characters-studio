@@ -73,7 +73,9 @@ function reservationRow({
   projectId = 5,
   characterId = 7,
   reservedAmountUsd = 0.05,
-  usageRecordCount = 0
+  actualCostUsd = null,
+  usageRecordCount = 0,
+  usageEstimatedCostUsd = 0
 } = {}) {
   return {
     reservation_id: reservationId,
@@ -84,9 +86,11 @@ function reservationRow({
     project_id: projectId,
     character_id: characterId,
     reserved_amount_usd: reservedAmountUsd,
+    actual_cost_usd: actualCostUsd,
+    usage_record_count: usageRecordCount,
+    usage_estimated_cost_usd: usageEstimatedCostUsd,
     created_at: "2026-12-12 10:00:00",
-    updated_at: "2026-12-12 10:05:00",
-    usage_record_count: usageRecordCount
+    updated_at: "2026-12-12 10:05:00"
   };
 }
 
@@ -131,6 +135,84 @@ test("reports active tasks without allowing automatic release", async () => {
   assert.equal(
     db.calls.some(call => call.type === "run"),
     false
+  );
+});
+
+test("reports actual and estimated usage costs", async () => {
+  const db = createDatabase({
+    results: [
+      reservationRow({
+        taskStatus: "completed",
+        reservedAmountUsd: 0.08,
+        actualCostUsd: 0.0325,
+        usageRecordCount: 3,
+        usageEstimatedCostUsd: 0.031
+      })
+    ]
+  });
+
+  const result = await listStaleAIBudgetReservations({
+    db
+  });
+
+  const reservation = result.reservations[0];
+
+  assert.equal(reservation.reservedAmountUsd, 0.08);
+  assert.equal(reservation.actualCostUsd, 0.0325);
+  assert.equal(reservation.usageEstimatedCostUsd, 0.031);
+  assert.equal(reservation.usageRecordCount, 3);
+
+  assert.equal(
+    reservation.classification,
+    "terminal_task_review_required"
+  );
+
+  const query = db.calls[0].sql.toUpperCase();
+
+  assert.match(query, /R\.ACTUAL_COST_USD/);
+  assert.match(query, /SUM\(U\.ESTIMATED_COST_USD\)/);
+});
+
+test("handles missing or invalid optional cost values safely", async () => {
+  const db = createDatabase({
+    results: [
+      reservationRow({
+        actualCostUsd: null,
+        usageEstimatedCostUsd: null
+      }),
+      reservationRow({
+        reservationId: 2,
+        requestKey: "audit-request-002",
+        actualCostUsd: "invalid",
+        usageEstimatedCostUsd: -5
+      })
+    ]
+  });
+
+  const result = await listStaleAIBudgetReservations({
+    db
+  });
+
+  assert.equal(result.reservations.length, 2);
+
+  assert.equal(
+    result.reservations[0].actualCostUsd,
+    null
+  );
+
+  assert.equal(
+    result.reservations[0].usageEstimatedCostUsd,
+    0
+  );
+
+  assert.equal(
+    result.reservations[1].actualCostUsd,
+    null
+  );
+
+  assert.equal(
+    result.reservations[1].usageEstimatedCostUsd,
+    0
   );
 });
 
@@ -236,6 +318,7 @@ test("uses safe age and result limits", async () => {
   });
 
   assert.equal(db.calls.length, 1);
+
   assert.deepEqual(
     db.calls[0].values,
     ["-45 minutes", 20]
@@ -357,3 +440,5 @@ test("rejects malformed database query results", async () => {
 });
 
 console.log("All budget reservation audit tests passed.");
+console.log("Actual and estimated usage costs are verified.");
+console.log("Read-only behavior remains enforced.");
