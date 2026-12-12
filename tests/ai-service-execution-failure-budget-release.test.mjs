@@ -21,7 +21,8 @@ registerAdapter("mock", mockAdapter);
 
 function createDatabase({
   failUsageLog = false,
-  failBudgetRelease = false
+  failBudgetRelease = false,
+  releaseChanges = 2
 } = {}) {
   const calls = [];
 
@@ -124,7 +125,7 @@ function createDatabase({
           ) {
             result = {
               meta: {
-                changes: 2
+                changes: releaseChanges
               }
             };
           }
@@ -178,6 +179,14 @@ function createRequest(db) {
   );
 }
 
+function findReleaseCall(db) {
+  return db.calls.find(
+    call =>
+      call.type === "run" &&
+      call.sql.includes("status = 'released'")
+  );
+}
+
 test(
   "logs AI execution failure and releases all budget reservations",
   async () => {
@@ -186,21 +195,9 @@ test(
     await assert.rejects(
       () => createRequest(db),
       error => {
-        assert.match(
-          error.message,
-          /AI execution failed/
-        );
-
-        assert.match(
-          error.message,
-          /Usage log: saved/
-        );
-
-        assert.match(
-          error.message,
-          /Budget reservation: released/
-        );
-
+        assert.match(error.message, /AI execution failed/);
+        assert.match(error.message, /Usage log: saved/);
+        assert.match(error.message, /Budget reservation: released/);
         return true;
       }
     );
@@ -211,10 +208,7 @@ test(
         call.count === 2
     );
 
-    assert.ok(
-      reservationBatch,
-      "Both applicable budgets must be reserved"
-    );
+    assert.ok(reservationBatch);
 
     const failureLog = db.calls.find(
       call =>
@@ -222,32 +216,13 @@ test(
         call.sql.includes("INSERT INTO ai_usage")
     );
 
-    assert.ok(
-      failureLog,
-      "The failed execution must be logged"
-    );
+    assert.ok(failureLog);
+    assert.equal(failureLog.values[10], "failed");
 
-    assert.equal(
-      failureLog.values[10],
-      "failed"
-    );
+    const releaseCall = findReleaseCall(db);
 
-    const releaseCall = db.calls.find(
-      call =>
-        call.type === "run" &&
-        call.sql.includes("status = 'released'")
-    );
-
-    assert.ok(
-      releaseCall,
-      "The reservations must be released"
-    );
-
-    assert.equal(
-      releaseCall.result.meta.changes,
-      2,
-      "Both budget reservations must be released"
-    );
+    assert.ok(releaseCall);
+    assert.equal(releaseCall.result.meta.changes, 2);
 
     const completionCall = db.calls.find(
       call =>
@@ -255,11 +230,7 @@ test(
         call.sql.includes("status = 'completed'")
     );
 
-    assert.equal(
-      completionCall,
-      undefined,
-      "A failed execution must never be marked completed"
-    );
+    assert.equal(completionCall, undefined);
   }
 );
 
@@ -273,21 +244,9 @@ test(
     await assert.rejects(
       () => createRequest(db),
       error => {
-        assert.match(
-          error.message,
-          /AI execution failed/
-        );
-
-        assert.match(
-          error.message,
-          /Usage log: not saved/
-        );
-
-        assert.match(
-          error.message,
-          /Budget reservation: released/
-        );
-
+        assert.match(error.message, /AI execution failed/);
+        assert.match(error.message, /Usage log: not saved/);
+        assert.match(error.message, /Budget reservation: released/);
         return true;
       }
     );
@@ -298,27 +257,12 @@ test(
         call.sql.includes("INSERT INTO ai_usage")
     );
 
-    assert.ok(
-      failureLogAttempt,
-      "The system must attempt to save the failure log"
-    );
+    assert.ok(failureLogAttempt);
 
-    const releaseCall = db.calls.find(
-      call =>
-        call.type === "run" &&
-        call.sql.includes("status = 'released'")
-    );
+    const releaseCall = findReleaseCall(db);
 
-    assert.ok(
-      releaseCall,
-      "Budget release must still run after logging failure"
-    );
-
-    assert.equal(
-      releaseCall.result.meta.changes,
-      2,
-      "Both reservations must be released"
-    );
+    assert.ok(releaseCall);
+    assert.equal(releaseCall.result.meta.changes, 2);
   }
 );
 
@@ -332,26 +276,13 @@ test(
     await assert.rejects(
       () => createRequest(db),
       error => {
-        assert.match(
-          error.message,
-          /AI execution failed/
-        );
-
-        assert.match(
-          error.message,
-          /Simulated AI failure/
-        );
-
-        assert.match(
-          error.message,
-          /Usage log: saved/
-        );
-
+        assert.match(error.message, /AI execution failed/);
+        assert.match(error.message, /Simulated AI failure/);
+        assert.match(error.message, /Usage log: saved/);
         assert.match(
           error.message,
           /Budget reservation: release pending/
         );
-
         return true;
       }
     );
@@ -362,26 +293,46 @@ test(
         call.sql.includes("INSERT INTO ai_usage")
     );
 
-    assert.ok(
-      failureLog,
-      "The original execution failure must be logged"
+    assert.ok(failureLog);
+
+    const releaseAttempt = findReleaseCall(db);
+
+    assert.ok(releaseAttempt);
+    assert.equal(releaseAttempt.result, undefined);
+  }
+);
+
+test(
+  "never reports full release when only one of two reservations is released",
+  async () => {
+    const db = createDatabase({
+      releaseChanges: 1
+    });
+
+    await assert.rejects(
+      () => createRequest(db),
+      error => {
+        assert.match(error.message, /AI execution failed/);
+        assert.match(
+          error.message,
+          /Budget reservation: release pending/
+        );
+
+        assert.doesNotMatch(
+          error.message,
+          /Budget reservation: released/
+        );
+
+        return true;
+      }
     );
 
-    const releaseAttempt = db.calls.find(
-      call =>
-        call.type === "run" &&
-        call.sql.includes("status = 'released'")
-    );
+    const releaseCall = findReleaseCall(db);
 
-    assert.ok(
-      releaseAttempt,
-      "The system must attempt to release reservations"
-    );
-
+    assert.ok(releaseCall);
     assert.equal(
-      releaseAttempt.result,
-      undefined,
-      "A failed release must not be treated as successful"
+      releaseCall.result.meta.changes,
+      1
     );
   }
 );
