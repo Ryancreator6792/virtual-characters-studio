@@ -24,7 +24,9 @@ function createRequest(
   });
 }
 
-function createTestDatabase() {
+function createTestDatabase({
+  rows = null
+} = {}) {
   const calls = [];
 
   const db = {
@@ -48,7 +50,7 @@ function createTestDatabase() {
           });
 
           return {
-            results: [
+            results: rows ?? [
               {
                 reservation_id: 41,
                 budget_id: 10,
@@ -60,7 +62,9 @@ function createTestDatabase() {
                 reserved_amount_usd: 0.05,
                 created_at: "2026-12-12 10:00:00",
                 updated_at: "2026-12-12 10:05:00",
-                usage_record_count: 0
+                usage_record_count: 0,
+                usage_cost_record_count: 0,
+                usage_estimated_cost_usd: 0
               }
             ]
           };
@@ -176,6 +180,7 @@ test("main Worker returns a successful read-only audit report", async () => {
   assert.equal(body.summary.activeTasks, 1);
 
   assert.equal(body.reservations[0].reservationId, 41);
+
   assert.equal(
     body.reservations[0].classification,
     "active_task_do_not_release"
@@ -208,6 +213,78 @@ test("main Worker returns a successful read-only audit report", async () => {
   );
 });
 
+test("main Worker exposes incomplete usage estimates safely", async () => {
+  const DB = createTestDatabase({
+    rows: [
+      {
+        reservation_id: 42,
+        budget_id: 10,
+        request_key: "entry-audit-incomplete-001",
+        task_id: 101,
+        task_status: "completed",
+        project_id: 5,
+        character_id: 7,
+        reserved_amount_usd: 0.05,
+        actual_cost_usd: 0.06,
+        created_at: "2026-12-12 10:00:00",
+        updated_at: "2026-12-12 10:05:00",
+        usage_record_count: 3,
+        usage_cost_record_count: 2,
+        usage_estimated_cost_usd: 0.05
+      }
+    ]
+  });
+
+  const response = await worker.fetch(
+    createRequest(),
+    {
+      ADMIN_API_TOKEN: TOKEN,
+      DB,
+      AI: {
+        async run() {
+          throw new Error(
+            "AI calls are forbidden in this test."
+          );
+        }
+      }
+    },
+    {}
+  );
+
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.readOnly, true);
+
+  const reservation = body.reservations[0];
+
+  assert.equal(reservation.usageRecordCount, 3);
+  assert.equal(reservation.usageCostRecordCount, 2);
+  assert.equal(reservation.actualCostUsd, 0.06);
+
+  assert.equal(
+    reservation.reservationEstimateStatus,
+    "usage_cost_incomplete"
+  );
+
+  assert.equal(
+    reservation.reservationEstimateDifferenceUsd,
+    null
+  );
+
+  assert.equal(body.summary.estimateIncomplete, 1);
+  assert.equal(body.summary.estimateMatches, 0);
+  assert.equal(body.summary.estimateMismatches, 0);
+
+  assert.equal(body.automaticReleasePerformed, false);
+
+  assert.equal(
+    DB.calls.some(call => call.type === "run"),
+    false
+  );
+});
+
 test("main Worker leaves unrelated routes untouched", async () => {
   const response = await worker.fetch(
     createRequest("/health"),
@@ -223,4 +300,5 @@ test("main Worker leaves unrelated routes untouched", async () => {
 
 console.log("Budget Reservation Audit Worker Integration Tests passed.");
 console.log("Authorized success path verified through the main Worker.");
+console.log("Incomplete usage estimates are safely reported.");
 console.log("No database writes, AI calls or paid services were used.");
