@@ -1,0 +1,359 @@
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  listStaleAIBudgetReservations
+} from "../src/ai/budget-reservation-audit.js";
+
+function createDatabase({
+  results = [],
+  queryError = null,
+  invalidResult = false
+} = {}) {
+  const calls = [];
+
+  const db = {
+    calls,
+
+    prepare(sql) {
+      const statement = {
+        sql,
+        values: [],
+
+        bind(...values) {
+          this.values = values;
+          return this;
+        },
+
+        async all() {
+          calls.push({
+            type: "all",
+            sql,
+            values: this.values
+          });
+
+          if (queryError) {
+            throw queryError;
+          }
+
+          if (invalidResult) {
+            return { results: null };
+          }
+
+          return { results };
+        },
+
+        async run() {
+          calls.push({
+            type: "run",
+            sql,
+            values: this.values
+          });
+
+          throw new Error(
+            "Write operations are not allowed in this test."
+          );
+        }
+      };
+
+      return statement;
+    }
+  };
+
+  return db;
+}
+
+function reservationRow({
+  reservationId = 1,
+  budgetId = 10,
+  requestKey = "audit-request-001",
+  taskId = 100,
+  taskStatus = "queued",
+  projectId = 5,
+  characterId = 7,
+  reservedAmountUsd = 0.05,
+  usageRecordCount = 0
+} = {}) {
+  return {
+    reservation_id: reservationId,
+    budget_id: budgetId,
+    request_key: requestKey,
+    task_id: taskId,
+    task_status: taskStatus,
+    project_id: projectId,
+    character_id: characterId,
+    reserved_amount_usd: reservedAmountUsd,
+    created_at: "2026-12-12 10:00:00",
+    updated_at: "2026-12-12 10:05:00",
+    usage_record_count: usageRecordCount
+  };
+}
+
+test("reports active tasks without allowing automatic release", async () => {
+  const db = createDatabase({
+    results: [
+      reservationRow({
+        taskStatus: "queued"
+      }),
+      reservationRow({
+        reservationId: 2,
+        requestKey: "audit-request-002",
+        taskId: 101,
+        taskStatus: "processing"
+      })
+    ]
+  });
+
+  const result = await listStaleAIBudgetReservations({
+    db
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(result.readOnly, true);
+  assert.equal(result.automaticReleasePerformed, false);
+
+  assert.equal(result.summary.total, 2);
+  assert.equal(result.summary.activeTasks, 2);
+
+  for (const reservation of result.reservations) {
+    assert.equal(
+      reservation.classification,
+      "active_task_do_not_release"
+    );
+
+    assert.equal(
+      reservation.automaticReleaseAllowed,
+      false
+    );
+  }
+
+  assert.equal(
+    db.calls.some(call => call.type === "run"),
+    false
+  );
+});
+
+test("marks completed and failed tasks for manual review", async () => {
+  const db = createDatabase({
+    results: [
+      reservationRow({
+        taskStatus: "completed",
+        usageRecordCount: 3
+      }),
+      reservationRow({
+        reservationId: 2,
+        requestKey: "audit-request-002",
+        taskId: 101,
+        taskStatus: "failed",
+        usageRecordCount: 1
+      })
+    ]
+  });
+
+  const result = await listStaleAIBudgetReservations({
+    db
+  });
+
+  assert.equal(result.summary.terminalTasks, 2);
+
+  assert.equal(
+    result.reservations[0].classification,
+    "terminal_task_review_required"
+  );
+
+  assert.equal(
+    result.reservations[0].usageRecordCount,
+    3
+  );
+
+  assert.equal(
+    result.reservations[1].classification,
+    "terminal_task_review_required"
+  );
+
+  assert.equal(
+    result.reservations[1].automaticReleaseAllowed,
+    false
+  );
+});
+
+test("marks reservations without a task for manual review", async () => {
+  const db = createDatabase({
+    results: [
+      reservationRow({
+        taskId: null,
+        taskStatus: null
+      })
+    ]
+  });
+
+  const result = await listStaleAIBudgetReservations({
+    db
+  });
+
+  assert.equal(result.summary.missingTasks, 1);
+
+  assert.equal(
+    result.reservations[0].classification,
+    "manual_review_missing_task"
+  );
+
+  assert.equal(
+    result.reservations[0].automaticReleaseAllowed,
+    false
+  );
+});
+
+test("marks unknown task states for manual review", async () => {
+  const db = createDatabase({
+    results: [
+      reservationRow({
+        taskStatus: "paused"
+      })
+    ]
+  });
+
+  const result = await listStaleAIBudgetReservations({
+    db
+  });
+
+  assert.equal(result.summary.unknownTaskStates, 1);
+
+  assert.equal(
+    result.reservations[0].classification,
+    "manual_review_unknown_task_status"
+  );
+});
+
+test("uses safe age and result limits", async () => {
+  const db = createDatabase();
+
+  await listStaleAIBudgetReservations({
+    db,
+    olderThanMinutes: 45,
+    limit: 20
+  });
+
+  assert.equal(db.calls.length, 1);
+  assert.deepEqual(
+    db.calls[0].values,
+    ["-45 minutes", 20]
+  );
+});
+
+test("rejects invalid age and limit before querying", async () => {
+  const db = createDatabase();
+
+  await assert.rejects(
+    listStaleAIBudgetReservations({
+      db,
+      olderThanMinutes: 0
+    }),
+    /olderThanMinutes/
+  );
+
+  await assert.rejects(
+    listStaleAIBudgetReservations({
+      db,
+      olderThanMinutes: 10081
+    }),
+    /olderThanMinutes/
+  );
+
+  await assert.rejects(
+    listStaleAIBudgetReservations({
+      db,
+      limit: 0
+    }),
+    /limit/
+  );
+
+  await assert.rejects(
+    listStaleAIBudgetReservations({
+      db,
+      limit: 101
+    }),
+    /limit/
+  );
+
+  assert.equal(db.calls.length, 0);
+});
+
+test("rejects a missing database binding", async () => {
+  await assert.rejects(
+    listStaleAIBudgetReservations({
+      db: null
+    }),
+    /database/
+  );
+});
+
+test("uses read-only SQL and filters invalid rows", async () => {
+  const db = createDatabase({
+    results: [
+      reservationRow(),
+      reservationRow({
+        reservationId: null,
+        requestKey: "invalid-reservation"
+      }),
+      reservationRow({
+        reservationId: 3,
+        budgetId: null,
+        requestKey: "invalid-budget"
+      }),
+      reservationRow({
+        reservationId: 4,
+        requestKey: "invalid-cost",
+        reservedAmountUsd: -1
+      })
+    ]
+  });
+
+  const result = await listStaleAIBudgetReservations({
+    db
+  });
+
+  assert.equal(result.reservations.length, 1);
+  assert.equal(result.summary.total, 1);
+
+  const query = db.calls[0].sql.toUpperCase();
+
+  assert.match(query, /SELECT/);
+  assert.match(query, /LEFT JOIN AGENT_TASKS/);
+  assert.match(query, /LEFT JOIN AI_USAGE/);
+  assert.match(query, /R\.STATUS = 'RESERVED'/);
+
+  assert.doesNotMatch(query, /\bUPDATE\b/);
+  assert.doesNotMatch(query, /\bDELETE\b/);
+  assert.doesNotMatch(query, /\bINSERT\b/);
+
+  assert.equal(
+    db.calls.some(call => call.type === "run"),
+    false
+  );
+});
+
+test("reports database query failures clearly", async () => {
+  const db = createDatabase({
+    queryError: new Error("Database unavailable")
+  });
+
+  await assert.rejects(
+    listStaleAIBudgetReservations({ db }),
+    /Stale budget reservation audit failed: Database unavailable/
+  );
+});
+
+test("rejects malformed database query results", async () => {
+  const db = createDatabase({
+    invalidResult: true
+  });
+
+  await assert.rejects(
+    listStaleAIBudgetReservations({ db }),
+    /Invalid stale budget reservation query result/
+  );
+});
+
+console.log("All budget reservation audit tests passed.");
