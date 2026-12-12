@@ -24,6 +24,68 @@ function createRequest(
   });
 }
 
+function createTestDatabase() {
+  const calls = [];
+
+  const db = {
+    calls,
+
+    prepare(sql) {
+      const statement = {
+        sql,
+        values: [],
+
+        bind(...values) {
+          this.values = values;
+          return this;
+        },
+
+        async all() {
+          calls.push({
+            type: "all",
+            sql,
+            values: this.values
+          });
+
+          return {
+            results: [
+              {
+                reservation_id: 41,
+                budget_id: 10,
+                request_key: "entry-audit-test-001",
+                task_id: 100,
+                task_status: "queued",
+                project_id: 5,
+                character_id: 7,
+                reserved_amount_usd: 0.05,
+                created_at: "2026-12-12 10:00:00",
+                updated_at: "2026-12-12 10:05:00",
+                usage_record_count: 0
+              }
+            ]
+          };
+        },
+
+        async run() {
+          calls.push({
+            type: "run",
+            sql,
+            values: this.values
+          });
+
+          throw new Error(
+            "Database writes are forbidden in this test."
+          );
+        }
+      };
+
+      return statement;
+    }
+  };
+
+  return db;
+}
+
 test("main Worker routes budget audit requests", async () => {
   const response = await worker.fetch(
     createRequest(AUDIT_PATH, "GET", null),
@@ -82,6 +144,70 @@ test("main Worker reaches audit database validation", async () => {
   assert.equal(body.error, "Database is unavailable.");
 });
 
+test("main Worker returns a successful read-only audit report", async () => {
+  const DB = createTestDatabase();
+
+  const response = await worker.fetch(
+    createRequest(
+      `${AUDIT_PATH}?olderThanMinutes=45&limit=20`
+    ),
+    {
+      ADMIN_API_TOKEN: TOKEN,
+      DB,
+      AI: {
+        async run() {
+          throw new Error(
+            "AI calls are forbidden in this test."
+          );
+        }
+      }
+    },
+    {}
+  );
+
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.readOnly, true);
+  assert.equal(body.automaticReleasePerformed, false);
+
+  assert.equal(body.summary.total, 1);
+  assert.equal(body.summary.activeTasks, 1);
+
+  assert.equal(body.reservations[0].reservationId, 41);
+  assert.equal(
+    body.reservations[0].classification,
+    "active_task_do_not_release"
+  );
+
+  assert.equal(
+    body.reservations[0].automaticReleaseAllowed,
+    false
+  );
+
+  assert.deepEqual(body.safety, {
+    readOnly: true,
+    automaticReleaseEnabled: false,
+    reservationModificationEnabled: false,
+    aiCallsEnabled: false,
+    paidServicesEnabled: false
+  });
+
+  assert.equal(DB.calls.length, 1);
+  assert.equal(DB.calls[0].type, "all");
+
+  assert.deepEqual(
+    DB.calls[0].values,
+    ["-45 minutes", 20]
+  );
+
+  assert.equal(
+    DB.calls.some(call => call.type === "run"),
+    false
+  );
+});
+
 test("main Worker leaves unrelated routes untouched", async () => {
   const response = await worker.fetch(
     createRequest("/health"),
@@ -96,5 +222,5 @@ test("main Worker leaves unrelated routes untouched", async () => {
 });
 
 console.log("Budget Reservation Audit Worker Integration Tests passed.");
-console.log("Main entry routing and authorization checks completed.");
+console.log("Authorized success path verified through the main Worker.");
 console.log("No database writes, AI calls or paid services were used.");
