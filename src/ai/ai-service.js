@@ -175,6 +175,15 @@ export async function generateWithAI(
     );
   }
 
+  if (
+    !Number.isInteger(reservation.budgetsReserved) ||
+    reservation.budgetsReserved < 1
+  ) {
+    throw new Error(
+      "AI request blocked: invalid budget reservation count"
+    );
+  }
+
   // STEP 2: Execute AI only after budget reservation.
 
   let result;
@@ -263,8 +272,8 @@ export async function generateWithAI(
     );
   }
 
-  // STEP 4: Settle the reservation using actual cost.
-  // Keep the reservation active if settlement fails.
+  // STEP 4: Settle every reservation for this request.
+  // Keep reservations active if settlement fails.
 
   let settlement;
 
@@ -281,13 +290,16 @@ export async function generateWithAI(
     );
   }
 
+  const expectedSettlements = reservation.budgetsReserved;
+
   if (
     !settlement ||
-    settlement.updated !== 1 ||
-    settlement.settled !== true
+    settlement.settled !== true ||
+    !Number.isInteger(settlement.updated) ||
+    settlement.updated !== expectedSettlements
   ) {
     throw new Error(
-      "AI result blocked: budget reservation was not settled. " +
+      "AI result blocked: budget reservation settlement count mismatch. " +
       "Manual review is required."
     );
   }
@@ -314,6 +326,7 @@ export async function generateWithAI(
       reservedAmountUsd: reservation.reservedAmountUsd,
       actualCostUsd: actualCost,
       exceededReservation: false,
+      expectedSettlements,
       settlement
     }
   };
