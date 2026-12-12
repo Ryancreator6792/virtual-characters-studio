@@ -5,6 +5,7 @@ import { handleImageProviders } from "./ai/image-provider-route.js";
 import { handleImageJobRoutes } from "./ai/image-job-route.js";
 import { handleImageJobReadinessRoute } from "./ai/image-job-readiness-route.js";
 import { handleImageOutputRoute } from "./ai/image-output-route.js";
+import { handleBudgetReservationAuditRoute } from "./ai/budget-reservation-audit-route.js";
 import { handleObserverRoute } from "./agents/observer-route.js";
 import { handleObserverDashboardPageRoute } from "./agents/observer-dashboard-page.js";
 import { handleAgentTaskQueueDashboardPageRoute } from "./agents/agent-task-queue-dashboard-page.js";
@@ -343,6 +344,13 @@ async function localizeStudioResponse(response) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    const budgetReservationAuditResponse =
+      await handleBudgetReservationAuditRoute(request, env);
+
+    if (budgetReservationAuditResponse) {
+      return budgetReservationAuditResponse;
+    }
 
     const agentTaskTestPageResponse =
       await handleAgentTaskTestPageRoute(request);
