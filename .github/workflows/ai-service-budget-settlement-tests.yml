@@ -13,6 +13,7 @@ on:
       - "src/ai/adapter-registry.js"
       - "src/ai/adapter-executor.js"
       - "tests/ai-service-budget-settlement.test.mjs"
+      - "tests/ai-service-execution-failure-budget-release.test.mjs"
       - ".github/workflows/ai-service-budget-settlement-tests.yml"
 
   pull_request:
@@ -26,6 +27,7 @@ on:
       - "src/ai/adapter-registry.js"
       - "src/ai/adapter-executor.js"
       - "tests/ai-service-budget-settlement.test.mjs"
+      - "tests/ai-service-execution-failure-budget-release.test.mjs"
       - ".github/workflows/ai-service-budget-settlement-tests.yml"
 
   workflow_dispatch:
@@ -49,3 +51,6 @@ jobs:
 
       - name: Run AI Service Multi-Budget Settlement Tests
         run: node --experimental-default-type=module tests/ai-service-budget-settlement.test.mjs
+
+      - name: Run AI Execution Failure Budget Release Tests
+        run: node --experimental-default-type=module tests/ai-service-execution-failure-budget-release.test.mjs
