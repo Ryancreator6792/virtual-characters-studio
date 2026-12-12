@@ -2,7 +2,8 @@
 import { generateWithAI } from "../ai/ai-service.js";
 
 import {
-  createLocalizedSubtitleDocument
+  createLocalizedSubtitleDocument,
+  getSupportedSubtitleLanguages
 } from "./subtitle-localization.js";
 
 const DEFAULT_MODEL = "@cf/zai-org/glm-4.7-flash";
@@ -17,6 +18,40 @@ function isObject(value) {
     typeof value === "object" &&
     !Array.isArray(value)
   );
+}
+
+function validateTargetLanguage({
+  sourceLanguage,
+  targetLanguage
+}) {
+  if (
+    typeof targetLanguage !== "string" ||
+    !targetLanguage.trim()
+  ) {
+    throw new Error(
+      "A valid subtitle target language is required."
+    );
+  }
+
+  const normalizedTarget = targetLanguage.trim();
+
+  if (
+    !getSupportedSubtitleLanguages().includes(
+      normalizedTarget
+    )
+  ) {
+    throw new Error(
+      "Unsupported subtitle target language."
+    );
+  }
+
+  if (normalizedTarget === sourceLanguage) {
+    throw new Error(
+      "Target language must differ from the source language."
+    );
+  }
+
+  return normalizedTarget;
 }
 
 function readCostCeiling(env) {
@@ -221,12 +256,18 @@ export async function translateEpisodeSubtitles({
     !isObject(subtitles) ||
     subtitles.documentType !== "episode_subtitles" ||
     !Array.isArray(subtitles.cues) ||
-    subtitles.cues.length < 1
+    subtitles.cues.length < 1 ||
+    !isObject(subtitles.sourceScreenplay)
   ) {
     throw new Error(
       "A valid source subtitle document is required."
     );
   }
+
+  const normalizedTargetLanguage = validateTargetLanguage({
+    sourceLanguage: subtitles.language,
+    targetLanguage
+  });
 
   const maxCostUsd = readCostCeiling(env);
 
@@ -260,7 +301,7 @@ export async function translateEpisodeSubtitles({
 
     const messages = buildTranslationMessages({
       subtitles,
-      targetLanguage,
+      targetLanguage: normalizedTargetLanguage,
       cues: sourceBatch
     });
 
@@ -299,7 +340,7 @@ export async function translateEpisodeSubtitles({
 
   const localizedDocument = createLocalizedSubtitleDocument({
     subtitles,
-    targetLanguage,
+    targetLanguage: normalizedTargetLanguage,
     translatedCues
   });
 
