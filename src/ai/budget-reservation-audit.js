@@ -3,6 +3,7 @@ const DEFAULT_OLDER_THAN_MINUTES = 30;
 const MAX_OLDER_THAN_MINUTES = 10080;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
+const COST_MATCH_TOLERANCE_USD = 0.000001;
 
 function validateDatabase(db) {
   if (!db || typeof db.prepare !== "function") {
@@ -94,6 +95,58 @@ function classifyReservation(taskStatus, taskId) {
   return "manual_review_unknown_task_status";
 }
 
+function reviewCosts({
+  taskStatus,
+  taskId,
+  actualCostUsd,
+  usageRecordCount,
+  usageCostRecordCount,
+  usageEstimatedCostUsd
+}) {
+  if (
+    taskId === null ||
+    (taskStatus !== "completed" && taskStatus !== "failed")
+  ) {
+    return {
+      costReviewStatus: "not_compared",
+      costDifferenceUsd: null
+    };
+  }
+
+  if (usageRecordCount === 0) {
+    return {
+      costReviewStatus: "no_usage_records",
+      costDifferenceUsd: null
+    };
+  }
+
+  if (usageCostRecordCount === 0) {
+    return {
+      costReviewStatus: "usage_cost_unavailable",
+      costDifferenceUsd: null
+    };
+  }
+
+  if (actualCostUsd === null) {
+    return {
+      costReviewStatus: "actual_cost_missing",
+      costDifferenceUsd: null
+    };
+  }
+
+  const difference = Number(
+    (actualCostUsd - usageEstimatedCostUsd).toFixed(10)
+  );
+
+  return {
+    costReviewStatus:
+      Math.abs(difference) <= COST_MATCH_TOLERANCE_USD
+        ? "costs_match"
+        : "cost_mismatch",
+    costDifferenceUsd: difference
+  };
+}
+
 export async function listStaleAIBudgetReservations({
   db,
   olderThanMinutes = DEFAULT_OLDER_THAN_MINUTES,
@@ -136,6 +189,9 @@ export async function listStaleAIBudgetReservations({
         t.status AS task_status,
 
         COUNT(u.id) AS usage_record_count,
+
+        COUNT(u.estimated_cost_usd)
+          AS usage_cost_record_count,
 
         COALESCE(
           SUM(u.estimated_cost_usd),
@@ -195,6 +251,27 @@ export async function listStaleAIBudgetReservations({
   const reservations = result.results.map(row => {
     const taskId = normalizeOptionalId(row.task_id);
     const taskStatus = normalizeText(row.task_status, 50);
+    const actualCostUsd = normalizeOptionalMoney(
+      row.actual_cost_usd
+    );
+    const usageRecordCount = normalizeCount(
+      row.usage_record_count
+    );
+    const usageCostRecordCount = normalizeCount(
+      row.usage_cost_record_count
+    );
+    const usageEstimatedCostUsd = normalizeMoney(
+      row.usage_estimated_cost_usd
+    );
+
+    const costReview = reviewCosts({
+      taskStatus,
+      taskId,
+      actualCostUsd,
+      usageRecordCount,
+      usageCostRecordCount,
+      usageEstimatedCostUsd
+    });
 
     return {
       reservationId: normalizeOptionalId(
@@ -209,21 +286,18 @@ export async function listStaleAIBudgetReservations({
       reservedAmountUsd: normalizeMoney(
         row.reserved_amount_usd
       ),
-      actualCostUsd: normalizeOptionalMoney(
-        row.actual_cost_usd
-      ),
-      usageEstimatedCostUsd: normalizeMoney(
-        row.usage_estimated_cost_usd
-      ),
+      actualCostUsd,
+      usageEstimatedCostUsd,
       createdAt: normalizeText(row.created_at, 64),
       updatedAt: normalizeText(row.updated_at, 64),
-      usageRecordCount: normalizeCount(
-        row.usage_record_count
-      ),
+      usageRecordCount,
+      usageCostRecordCount,
       classification: classifyReservation(
         taskStatus,
         taskId
       ),
+      costReviewStatus: costReview.costReviewStatus,
+      costDifferenceUsd: costReview.costDifferenceUsd,
       automaticReleaseAllowed: false
     };
   }).filter(item =>
