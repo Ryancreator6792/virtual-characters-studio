@@ -19,7 +19,10 @@ const mockAdapter = {
 
 registerAdapter("mock", mockAdapter);
 
-function createDatabase() {
+function createDatabase({
+  failUsageLog = false,
+  failBudgetRelease = false
+} = {}) {
   const calls = [];
 
   const budgets = [
@@ -73,14 +76,41 @@ function createDatabase() {
         },
 
         async run() {
-          calls.push({
+          const call = {
             type: "run",
             sql,
             values: this.values
-          });
+          };
+
+          calls.push(call);
+
+          if (
+            failUsageLog &&
+            sql.includes("INSERT INTO ai_usage")
+          ) {
+            throw new Error(
+              "Simulated usage logging failure"
+            );
+          }
+
+          if (
+            failBudgetRelease &&
+            sql.includes("UPDATE ai_budget_reservations") &&
+            sql.includes("status = 'released'")
+          ) {
+            throw new Error(
+              "Simulated budget release failure"
+            );
+          }
+
+          let result = {
+            meta: {
+              changes: 0
+            }
+          };
 
           if (sql.includes("INSERT INTO ai_usage")) {
-            return {
+            result = {
               meta: {
                 changes: 1,
                 last_row_id: 202
@@ -92,18 +122,16 @@ function createDatabase() {
             sql.includes("UPDATE ai_budget_reservations") &&
             sql.includes("status = 'released'")
           ) {
-            return {
+            result = {
               meta: {
                 changes: 2
               }
             };
           }
 
-          return {
-            meta: {
-              changes: 0
-            }
-          };
+          call.result = result;
+
+          return result;
         }
       };
 
@@ -127,32 +155,36 @@ function createDatabase() {
   return db;
 }
 
+function createRequest(db) {
+  return generateWithAI(
+    {
+      provider: "mock",
+      model: "mock-model-v1",
+      task: "execution_failure_test",
+      input: {
+        prompt: "Test simulated execution failure"
+      },
+      options: {
+        maxCostUsd: 0.05
+      }
+    },
+    {
+      env: {
+        DB: db
+      },
+      projectId: 10,
+      forceFailure: true
+    }
+  );
+}
+
 test(
   "logs AI execution failure and releases all budget reservations",
   async () => {
     const db = createDatabase();
 
     await assert.rejects(
-      () => generateWithAI(
-        {
-          provider: "mock",
-          model: "mock-model-v1",
-          task: "execution_failure_test",
-          input: {
-            prompt: "Test simulated execution failure"
-          },
-          options: {
-            maxCostUsd: 0.05
-          }
-        },
-        {
-          env: {
-            DB: db
-          },
-          projectId: 10,
-          forceFailure: true
-        }
-      ),
+      () => createRequest(db),
       error => {
         assert.match(
           error.message,
@@ -181,7 +213,7 @@ test(
 
     assert.ok(
       reservationBatch,
-      "Both applicable budgets must be reserved before execution"
+      "Both applicable budgets must be reserved"
     );
 
     const failureLog = db.calls.find(
@@ -192,7 +224,7 @@ test(
 
     assert.ok(
       failureLog,
-      "The failed AI execution must be logged"
+      "The failed execution must be logged"
     );
 
     assert.equal(
@@ -208,12 +240,13 @@ test(
 
     assert.ok(
       releaseCall,
-      "The outstanding reservations must be released"
+      "The reservations must be released"
     );
 
     assert.equal(
-      releaseCall.meta,
-      undefined
+      releaseCall.result.meta.changes,
+      2,
+      "Both budget reservations must be released"
     );
 
     const completionCall = db.calls.find(
@@ -225,16 +258,130 @@ test(
     assert.equal(
       completionCall,
       undefined,
-      "A failed AI execution must never be marked completed"
+      "A failed execution must never be marked completed"
+    );
+  }
+);
+
+test(
+  "releases budget reservations even when failure logging fails",
+  async () => {
+    const db = createDatabase({
+      failUsageLog: true
+    });
+
+    await assert.rejects(
+      () => createRequest(db),
+      error => {
+        assert.match(
+          error.message,
+          /AI execution failed/
+        );
+
+        assert.match(
+          error.message,
+          /Usage log: not saved/
+        );
+
+        assert.match(
+          error.message,
+          /Budget reservation: released/
+        );
+
+        return true;
+      }
+    );
+
+    const failureLogAttempt = db.calls.find(
+      call =>
+        call.type === "run" &&
+        call.sql.includes("INSERT INTO ai_usage")
+    );
+
+    assert.ok(
+      failureLogAttempt,
+      "The system must attempt to save the failure log"
+    );
+
+    const releaseCall = db.calls.find(
+      call =>
+        call.type === "run" &&
+        call.sql.includes("status = 'released'")
+    );
+
+    assert.ok(
+      releaseCall,
+      "Budget release must still run after logging failure"
     );
 
     assert.equal(
-      db.calls.filter(
-        call =>
-          call.type === "run" &&
-          call.sql.includes("INSERT INTO ai_usage")
-      ).length,
-      1
+      releaseCall.result.meta.changes,
+      2,
+      "Both reservations must be released"
+    );
+  }
+);
+
+test(
+  "reports pending release when budget release itself fails",
+  async () => {
+    const db = createDatabase({
+      failBudgetRelease: true
+    });
+
+    await assert.rejects(
+      () => createRequest(db),
+      error => {
+        assert.match(
+          error.message,
+          /AI execution failed/
+        );
+
+        assert.match(
+          error.message,
+          /Simulated AI failure/
+        );
+
+        assert.match(
+          error.message,
+          /Usage log: saved/
+        );
+
+        assert.match(
+          error.message,
+          /Budget reservation: release pending/
+        );
+
+        return true;
+      }
+    );
+
+    const failureLog = db.calls.find(
+      call =>
+        call.type === "run" &&
+        call.sql.includes("INSERT INTO ai_usage")
+    );
+
+    assert.ok(
+      failureLog,
+      "The original execution failure must be logged"
+    );
+
+    const releaseAttempt = db.calls.find(
+      call =>
+        call.type === "run" &&
+        call.sql.includes("status = 'released'")
+    );
+
+    assert.ok(
+      releaseAttempt,
+      "The system must attempt to release reservations"
+    );
+
+    assert.equal(
+      releaseAttempt.result,
+      undefined,
+      "A failed release must not be treated as successful"
     );
   }
 );
