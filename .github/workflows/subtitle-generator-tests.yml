@@ -14,6 +14,7 @@ on:
       - "src/agents/agent-task-route.js"
       - "src/agents/agent-task-engine.js"
       - "tests/subtitle-generator.test.mjs"
+      - "tests/subtitle-generator-duration-consistency.test.mjs"
       - "tests/subtitle-task-service.test.mjs"
       - "tests/subtitle-export-route.test.mjs"
       - "tests/subtitle-quality-report-route.test.mjs"
@@ -36,6 +37,7 @@ on:
       - "src/agents/agent-task-route.js"
       - "src/agents/agent-task-engine.js"
       - "tests/subtitle-generator.test.mjs"
+      - "tests/subtitle-generator-duration-consistency.test.mjs"
       - "tests/subtitle-task-service.test.mjs"
       - "tests/subtitle-export-route.test.mjs"
       - "tests/subtitle-quality-report-route.test.mjs"
@@ -67,6 +69,9 @@ jobs:
 
       - name: Run Subtitle Generator tests
         run: node --experimental-default-type=module tests/subtitle-generator.test.mjs
+
+      - name: Run Subtitle Duration Consistency tests
+        run: node --experimental-default-type=module tests/subtitle-generator-duration-consistency.test.mjs
 
       - name: Run Subtitle Task Service tests
         run: node --experimental-default-type=module tests/subtitle-task-service.test.mjs
