@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "src/agents/subtitle-generator.js"
+      - "src/agents/subtitle-localization.js"
       - "src/agents/subtitle-task-service.js"
       - "src/agents/subtitle-export-route.js"
       - "src/agents/subtitle-quality-report-route.js"
@@ -14,6 +15,7 @@ on:
       - "src/agents/agent-task-route.js"
       - "src/agents/agent-task-engine.js"
       - "tests/subtitle-generator.test.mjs"
+      - "tests/subtitle-localization.test.mjs"
       - "tests/subtitle-generator-duration-consistency.test.mjs"
       - "tests/subtitle-task-service.test.mjs"
       - "tests/subtitle-export-route.test.mjs"
@@ -30,6 +32,7 @@ on:
       - main
     paths:
       - "src/agents/subtitle-generator.js"
+      - "src/agents/subtitle-localization.js"
       - "src/agents/subtitle-task-service.js"
       - "src/agents/subtitle-export-route.js"
       - "src/agents/subtitle-quality-report-route.js"
@@ -37,6 +40,7 @@ on:
       - "src/agents/agent-task-route.js"
       - "src/agents/agent-task-engine.js"
       - "tests/subtitle-generator.test.mjs"
+      - "tests/subtitle-localization.test.mjs"
       - "tests/subtitle-generator-duration-consistency.test.mjs"
       - "tests/subtitle-task-service.test.mjs"
       - "tests/subtitle-export-route.test.mjs"
@@ -69,6 +73,9 @@ jobs:
 
       - name: Run Subtitle Generator tests
         run: node --experimental-default-type=module tests/subtitle-generator.test.mjs
+
+      - name: Run Subtitle Localization tests
+        run: node --experimental-default-type=module tests/subtitle-localization.test.mjs
 
       - name: Run Subtitle Duration Consistency tests
         run: node --experimental-default-type=module tests/subtitle-generator-duration-consistency.test.mjs
