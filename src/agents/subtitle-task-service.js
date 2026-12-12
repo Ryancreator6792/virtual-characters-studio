@@ -12,6 +12,10 @@ import {
 } from "./subtitle-generator.js";
 
 import {
+  translateEpisodeSubtitles
+} from "./subtitle-translation-generator.js";
+
+import {
   validateSubtitleQuality
 } from "./subtitle-quality-validator.js";
 
@@ -101,6 +105,7 @@ async function loadCompletedScreenplay({
 
 export async function createSubtitlesFromCompletedScreenplay({
   db,
+  env,
   task
 } = {}) {
   if (!db || typeof db.prepare !== "function") {
@@ -115,8 +120,13 @@ export async function createSubtitlesFromCompletedScreenplay({
     );
   }
 
+  const allowedSubtitleTaskTypes = [
+    "episode_subtitles_create",
+    "episode_subtitle_translation_create"
+  ];
+
   if (
-    task.taskType !== "episode_subtitles_create" ||
+    !allowedSubtitleTaskTypes.includes(task.taskType) ||
     task.agentId !== "localization_manager"
   ) {
     throw new Error(
@@ -129,13 +139,29 @@ export async function createSubtitlesFromCompletedScreenplay({
     task
   });
 
-  const targetLanguage =
-    task.inputData.targetLanguage;
+  let subtitles;
 
-  const subtitles = createEpisodeSubtitles({
-    screenplay,
-    targetLanguage
-  });
+  if (task.taskType === "episode_subtitle_translation_create") {
+    const sourceSubtitles = createEpisodeSubtitles({
+      screenplay,
+      targetLanguage: screenplay.language
+    });
+
+    subtitles = await translateEpisodeSubtitles({
+      env: {
+        ...env,
+        DB: db
+      },
+      task,
+      subtitles: sourceSubtitles,
+      targetLanguage: task.inputData.targetLanguage
+    });
+  } else {
+    subtitles = createEpisodeSubtitles({
+      screenplay,
+      targetLanguage: task.inputData.targetLanguage
+    });
+  }
 
   const qualityReport = validateSubtitleQuality({
     subtitles
