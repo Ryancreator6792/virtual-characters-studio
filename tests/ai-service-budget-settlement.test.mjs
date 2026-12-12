@@ -46,9 +46,7 @@ function createDatabase({
             values: this.values
           });
 
-          return {
-            results: budgets
-          };
+          return { results: budgets };
         },
 
         async run() {
@@ -83,9 +81,7 @@ function createDatabase({
           }
 
           return {
-            meta: {
-              changes: 1
-            }
+            meta: { changes: 1 }
           };
         }
       };
@@ -100,9 +96,7 @@ function createDatabase({
       });
 
       return statements.map(() => ({
-        meta: {
-          changes: 1
-        }
+        meta: { changes: 1 }
       }));
     }
   };
@@ -128,7 +122,22 @@ const mockAdapter = {
   }
 };
 
+const cloudflareAdapter = {
+  async generate() {
+    return {
+      provider: "cloudflare",
+      model: "@cf/zai-org/glm-4.7-flash",
+      output: {
+        text: "Cloudflare response without usage metrics"
+      },
+      usage: {},
+      status: "completed"
+    };
+  }
+};
+
 registerAdapter("mock", mockAdapter);
+registerAdapter("cloudflare", cloudflareAdapter);
 
 function twoBudgets() {
   return [
@@ -159,11 +168,16 @@ function threeBudgets() {
   ];
 }
 
-async function runAIRequest(db, characterId = null) {
+async function runAIRequest(
+  db,
+  characterId = null,
+  provider = "mock",
+  model = "mock-model-v1"
+) {
   return generateWithAI(
     {
-      provider: "mock",
-      model: "mock-model-v1",
+      provider,
+      model,
       task: "budget_settlement_test",
       input: {
         prompt: "Test budget settlement"
@@ -173,9 +187,7 @@ async function runAIRequest(db, characterId = null) {
       }
     },
     {
-      env: {
-        DB: db
-      },
+      env: { DB: db },
       projectId: 10,
       ...(characterId ? { characterId } : {})
     }
@@ -194,14 +206,8 @@ test(
 
     assert.equal(result.output.text, "Mock AI response");
     assert.equal(result.budget_record.settled, true);
-    assert.equal(
-      result.budget_record.expectedSettlements,
-      2
-    );
-    assert.equal(
-      result.budget_record.settlement.updated,
-      2
-    );
+    assert.equal(result.budget_record.expectedSettlements, 2);
+    assert.equal(result.budget_record.settlement.updated, 2);
 
     const batchCall = db.calls.find(
       call => call.type === "batch"
@@ -223,14 +229,8 @@ test(
 
     assert.equal(result.output.text, "Mock AI response");
     assert.equal(result.budget_record.settled, true);
-    assert.equal(
-      result.budget_record.expectedSettlements,
-      3
-    );
-    assert.equal(
-      result.budget_record.settlement.updated,
-      3
-    );
+    assert.equal(result.budget_record.expectedSettlements, 3);
+    assert.equal(result.budget_record.settlement.updated, 3);
 
     const batchCall = db.calls.find(
       call => call.type === "batch"
@@ -303,8 +303,51 @@ test(
   }
 );
 
+test(
+  "blocks success when Cloudflare usage and actual cost are unavailable",
+  async () => {
+    const db = createDatabase({
+      budgets: twoBudgets(),
+      settlementChanges: 2
+    });
+
+    await assert.rejects(
+      () => runAIRequest(
+        db,
+        null,
+        "cloudflare",
+        "@cf/zai-org/glm-4.7-flash"
+      ),
+      /actual cost is unavailable/
+    );
+
+    const usageInsert = db.calls.find(
+      call =>
+        call.type === "run" &&
+        call.sql.includes("INSERT INTO ai_usage")
+    );
+
+    assert.ok(usageInsert);
+
+    const settlementCall = db.calls.find(
+      call =>
+        call.type === "run" &&
+        call.sql.includes("status = 'completed'")
+    );
+
+    assert.equal(settlementCall, undefined);
+
+    const reservationCall = db.calls.find(
+      call => call.type === "batch"
+    );
+
+    assert.equal(reservationCall.count, 2);
+  }
+);
+
 test.after(() => {
   removeAdapter("mock");
+  removeAdapter("cloudflare");
 });
 
 console.log(
