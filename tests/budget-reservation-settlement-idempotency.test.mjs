@@ -38,34 +38,41 @@ function createDatabase() {
             sql.includes("status = 'released'");
 
           if (!isSettlement && !isRelease) {
-            return {
-              meta: { changes: 0 }
-            };
+            return { meta: { changes: 0 } };
           }
 
           const [firstValue, secondValue] = this.values;
+
+          const actualCostUsd = isSettlement
+            ? firstValue
+            : null;
 
           const requestKey = isSettlement
             ? secondValue
             : firstValue;
 
-          const reservation = reservations.get(requestKey);
+          const matchingReservations =
+            reservations.get(requestKey) ?? [];
 
-          if (!reservation || reservation.status !== "reserved") {
-            return {
-              meta: { changes: 0 }
-            };
-          }
+          let changes = 0;
 
-          if (isSettlement) {
-            reservation.actualCostUsd = firstValue;
-            reservation.status = "completed";
-          } else {
-            reservation.status = "released";
+          for (const reservation of matchingReservations) {
+            if (reservation.status !== "reserved") {
+              continue;
+            }
+
+            if (isSettlement) {
+              reservation.actualCostUsd = actualCostUsd;
+              reservation.status = "completed";
+            } else {
+              reservation.status = "released";
+            }
+
+            changes += 1;
           }
 
           return {
-            meta: { changes: 1 }
+            meta: { changes }
           };
         }
       };
@@ -81,15 +88,33 @@ function createDatabase() {
   return db;
 }
 
+function addReservation(
+  db,
+  requestKey,
+  budgetId,
+  status = "reserved"
+) {
+  if (!db.reservations.has(requestKey)) {
+    db.reservations.set(requestKey, []);
+  }
+
+  db.reservations.get(requestKey).push({
+    budgetId,
+    status,
+    actualCostUsd: null
+  });
+}
+
 test(
   "allows a reservation to be settled only once",
   async () => {
     const db = createDatabase();
 
-    db.reservations.set("settlement-once-001", {
-      status: "reserved",
-      actualCostUsd: null
-    });
+    addReservation(
+      db,
+      "settlement-once-001",
+      1
+    );
 
     const first = await completeAIBudgetReservation({
       db,
@@ -109,15 +134,11 @@ test(
     assert.equal(second.settled, false);
     assert.equal(second.updated, 0);
 
-    assert.equal(
-      db.reservations.get("settlement-once-001").actualCostUsd,
-      0.04
-    );
+    const reservation =
+      db.reservations.get("settlement-once-001")[0];
 
-    assert.equal(
-      db.reservations.get("settlement-once-001").status,
-      "completed"
-    );
+    assert.equal(reservation.actualCostUsd, 0.04);
+    assert.equal(reservation.status, "completed");
   }
 );
 
@@ -126,10 +147,11 @@ test(
   async () => {
     const db = createDatabase();
 
-    db.reservations.set("settlement-release-001", {
-      status: "reserved",
-      actualCostUsd: null
-    });
+    addReservation(
+      db,
+      "settlement-release-001",
+      1
+    );
 
     const settlement = await completeAIBudgetReservation({
       db,
@@ -146,15 +168,11 @@ test(
     assert.equal(release.success, false);
     assert.equal(release.released, 0);
 
-    assert.equal(
-      db.reservations.get("settlement-release-001").status,
-      "completed"
-    );
+    const reservation =
+      db.reservations.get("settlement-release-001")[0];
 
-    assert.equal(
-      db.reservations.get("settlement-release-001").actualCostUsd,
-      0.025
-    );
+    assert.equal(reservation.status, "completed");
+    assert.equal(reservation.actualCostUsd, 0.025);
   }
 );
 
@@ -163,10 +181,12 @@ test(
   async () => {
     const db = createDatabase();
 
-    db.reservations.set("released-settlement-001", {
-      status: "released",
-      actualCostUsd: null
-    });
+    addReservation(
+      db,
+      "released-settlement-001",
+      1,
+      "released"
+    );
 
     const result = await completeAIBudgetReservation({
       db,
@@ -177,15 +197,69 @@ test(
     assert.equal(result.settled, false);
     assert.equal(result.updated, 0);
 
-    assert.equal(
-      db.reservations.get("released-settlement-001").status,
-      "released"
+    const reservation =
+      db.reservations.get("released-settlement-001")[0];
+
+    assert.equal(reservation.status, "released");
+    assert.equal(reservation.actualCostUsd, null);
+  }
+);
+
+test(
+  "settles all budget reservations belonging to the same request",
+  async () => {
+    const db = createDatabase();
+
+    const requestKey = "multi-budget-settlement-001";
+
+    addReservation(db, requestKey, 1);
+    addReservation(db, requestKey, 2);
+    addReservation(db, requestKey, 3);
+
+    addReservation(
+      db,
+      "unrelated-request-001",
+      4
     );
 
-    assert.equal(
-      db.reservations.get("released-settlement-001").actualCostUsd,
-      null
-    );
+    const result = await completeAIBudgetReservation({
+      db,
+      requestKey,
+      actualCostUsd: 0.075
+    });
+
+    assert.equal(result.settled, true);
+    assert.equal(result.updated, 3);
+    assert.equal(result.actualCostUsd, 0.075);
+
+    const matchingReservations =
+      db.reservations.get(requestKey);
+
+    assert.equal(matchingReservations.length, 3);
+
+    for (const reservation of matchingReservations) {
+      assert.equal(reservation.status, "completed");
+      assert.equal(reservation.actualCostUsd, 0.075);
+    }
+
+    const unrelatedReservation =
+      db.reservations.get("unrelated-request-001")[0];
+
+    assert.equal(unrelatedReservation.status, "reserved");
+    assert.equal(unrelatedReservation.actualCostUsd, null);
+
+    const secondAttempt = await completeAIBudgetReservation({
+      db,
+      requestKey,
+      actualCostUsd: 0.12
+    });
+
+    assert.equal(secondAttempt.settled, false);
+    assert.equal(secondAttempt.updated, 0);
+
+    for (const reservation of matchingReservations) {
+      assert.equal(reservation.actualCostUsd, 0.075);
+    }
   }
 );
 
