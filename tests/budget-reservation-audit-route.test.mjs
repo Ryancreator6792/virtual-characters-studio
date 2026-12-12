@@ -89,7 +89,7 @@ function createEnvironment({
   };
 }
 
-function sampleReservation() {
+function sampleReservation(overrides = {}) {
   return {
     reservation_id: 1,
     budget_id: 10,
@@ -98,10 +98,13 @@ function sampleReservation() {
     task_status: "queued",
     project_id: 5,
     character_id: 7,
-    reserved_amount_usd: 0.05,
+    reserved_amount_usd: 0.08,
+    actual_cost_usd: 0.0325,
+    usage_estimated_cost_usd: 0.031,
     created_at: "2026-12-12 10:00:00",
     updated_at: "2026-12-12 10:05:00",
-    usage_record_count: 0
+    usage_record_count: 3,
+    ...overrides
   };
 }
 
@@ -257,9 +260,41 @@ test("returns a read-only audit report to an authorized administrator", async ()
 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].type, "all");
+
   assert.deepEqual(
     calls[0].values,
     ["-45 minutes", 20]
+  );
+});
+
+test("preserves actual and estimated usage costs in the API response", async () => {
+  const { env } = createEnvironment({
+    results: [
+      sampleReservation({
+        task_status: "completed"
+      })
+    ]
+  });
+
+  const response = await handleBudgetReservationAuditRoute(
+    makeRequest(),
+    env
+  );
+
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+
+  const reservation = body.reservations[0];
+
+  assert.equal(reservation.reservedAmountUsd, 0.08);
+  assert.equal(reservation.actualCostUsd, 0.0325);
+  assert.equal(reservation.usageEstimatedCostUsd, 0.031);
+  assert.equal(reservation.usageRecordCount, 3);
+
+  assert.equal(
+    reservation.classification,
+    "terminal_task_review_required"
   );
 });
 
@@ -371,8 +406,7 @@ test("does not expose the admin token in the response", async () => {
   );
 });
 
-console.log("Budget reservation audit route security tests passed.");
-console.log("Unauthorized requests are rejected.");
-console.log("Invalid parameters are rejected before database access.");
-console.log("Audit route is read-only.");
-console.log("No AI calls, paid services or reservation changes.");
+console.log("Budget reservation audit route tests passed.");
+console.log("Actual and estimated usage costs are verified in the API response.");
+console.log("Unauthorized requests and invalid parameters are rejected.");
+console.log("No database writes, AI calls or paid services are used.");
