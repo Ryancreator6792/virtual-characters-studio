@@ -90,6 +90,77 @@ function createConcurrentDatabase() {
   return db;
 }
 
+function createVerificationFailureDatabase() {
+  const calls = [];
+  let firstCallCount = 0;
+
+  const db = {
+    calls,
+
+    prepare(sql) {
+      const statement = {
+        sql,
+        values: [],
+
+        bind(...values) {
+          this.values = values;
+          return this;
+        },
+
+        async first() {
+          firstCallCount++;
+
+          calls.push({
+            type: "first",
+            callNumber: firstCallCount,
+            values: this.values
+          });
+
+          if (firstCallCount === 1) {
+            return null;
+          }
+
+          throw new Error(
+            "Simulated duplicate verification failure"
+          );
+        },
+
+        async all() {
+          calls.push({
+            type: "all",
+            values: this.values
+          });
+
+          return {
+            results: [
+              {
+                id: 1,
+                scope_type: "global",
+                scope_id: 0
+              }
+            ]
+          };
+        }
+      };
+
+      return statement;
+    },
+
+    async batch(statements) {
+      calls.push({
+        type: "batch",
+        count: statements.length
+      });
+
+      throw new Error(
+        "UNIQUE constraint failed: budget_id, request_key"
+      );
+    }
+  };
+
+  return db;
+}
+
 test(
   "returns a duplicate request result when concurrent requests use the same key",
   async () => {
@@ -130,6 +201,53 @@ test(
         call => call.type === "batch"
       ).length,
       2
+    );
+  }
+);
+
+test(
+  "preserves the original transaction error when duplicate verification also fails",
+  async () => {
+    const db = createVerificationFailureDatabase();
+
+    await assert.rejects(
+      reserveAIBudget({
+        db,
+        requestKey: "verification-failure-001",
+        estimatedCostUsd: 0.05
+      }),
+      error => {
+        assert.match(
+          error.message,
+          /Budget reservation transaction failed/
+        );
+
+        assert.match(
+          error.message,
+          /UNIQUE constraint failed: budget_id, request_key/
+        );
+
+        assert.doesNotMatch(
+          error.message,
+          /Simulated duplicate verification failure/
+        );
+
+        return true;
+      }
+    );
+
+    assert.equal(
+      db.calls.filter(
+        call => call.type === "first"
+      ).length,
+      2
+    );
+
+    assert.equal(
+      db.calls.filter(
+        call => call.type === "batch"
+      ).length,
+      1
     );
   }
 );
