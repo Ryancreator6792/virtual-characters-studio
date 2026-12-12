@@ -335,7 +335,7 @@ function createEnv(DB, { budgetApproved = false } = {}) {
   };
 
   if (budgetApproved) {
-    env.SCREENPLAY_MAX_COST_USD = "0.01";
+    env.SCREENPLAY_MAX_COST_USD = "0.02";
   }
 
   return {
@@ -714,7 +714,7 @@ test("Worker completes the full screenplay to visual execution workflow", async 
   const reservation = [...reservations.values()][0];
 
   assert.equal(reservation.status, "completed");
-  assert.equal(reservation.reserved_amount_usd, 0.01);
+  assert.equal(reservation.reserved_amount_usd, 0.02);
   assert.ok(reservation.actual_cost_usd >= 0);
 
   assert.equal(
