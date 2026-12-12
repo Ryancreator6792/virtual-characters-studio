@@ -50,6 +50,32 @@ function createBudgetLimitDatabase() {
               }
             ]
           };
+        },
+
+        async run() {
+          calls.push({
+            type: "run",
+            values: this.values
+          });
+
+          const requestKey = this.values[0];
+          let changes = 0;
+
+          for (const reservation of reservations) {
+            if (
+              reservation.requestKey === requestKey &&
+              reservation.status === "reserved"
+            ) {
+              reservation.status = "released";
+              changes++;
+            }
+          }
+
+          return {
+            meta: {
+              changes
+            }
+          };
         }
       };
 
@@ -70,8 +96,15 @@ function createBudgetLimitDatabase() {
       const amount = values[5];
 
       const currentUsage = reservations
-        .filter(item => item.budgetId === budgetId)
-        .reduce((total, item) => total + item.amount, 0);
+        .filter(
+          item =>
+            item.budgetId === budgetId &&
+            item.status === "reserved"
+        )
+        .reduce(
+          (total, item) => total + item.amount,
+          0
+        );
 
       if (currentUsage + amount > 1) {
         return statements.map(() => ({
@@ -84,7 +117,8 @@ function createBudgetLimitDatabase() {
       reservations.push({
         budgetId,
         requestKey,
-        amount
+        amount,
+        status: "reserved"
       });
 
       return statements.map(() => ({
@@ -130,13 +164,22 @@ test(
     assert.equal(allowed.length, 1);
     assert.equal(rejected.length, 1);
 
-    const totalReserved = db.reservations.reduce(
+    assert.notEqual(
+      rejected[0].cleanupFailed,
+      true
+    );
+
+    const activeReservations = db.reservations.filter(
+      item => item.status === "reserved"
+    );
+
+    const totalReserved = activeReservations.reduce(
       (total, item) => total + item.amount,
       0
     );
 
+    assert.equal(activeReservations.length, 1);
     assert.ok(totalReserved <= 1);
-    assert.equal(db.reservations.length, 1);
   }
 );
 
