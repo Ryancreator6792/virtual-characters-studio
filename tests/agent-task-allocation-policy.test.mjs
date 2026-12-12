@@ -131,6 +131,31 @@ test("blocks subtitle tasks assigned to the wrong agent", () => {
   );
 });
 
+test("requires owner approval for subtitle translation", () => {
+  const report = planAgentTaskAllocations({
+    tasks: [{
+      taskId: 22,
+      taskType: "episode_subtitle_translation_create",
+      agentId: "localization_manager"
+    }]
+  });
+
+  const decision = report.decisions[0];
+
+  assert.equal(
+    decision.recommendedAgentId,
+    "localization_manager"
+  );
+  assert.equal(decision.decision, "approval_required");
+  assert.equal(decision.eligible, false);
+  assert.equal(decision.requiresOwnerApproval, true);
+  assert.equal(decision.risk, "potential_ai_cost");
+  assert.equal(
+    decision.reason,
+    "owner_approval_and_budget_gate_required"
+  );
+});
+
 test("verifies the recommended agent capability, tool and permission", () => {
   const report = planAgentTaskAllocations({
     tasks: [{
@@ -379,6 +404,17 @@ test("returns complete and valid allocation rules", () => {
     )
   );
 
+  assert.ok(
+    rules.some(
+      rule =>
+        rule.taskType === "episode_subtitle_translation_create" &&
+        rule.agentId === "localization_manager" &&
+        rule.capability === "translation" &&
+        rule.requiresOwnerApproval &&
+        rule.risk === "potential_ai_cost"
+    )
+  );
+
   for (const rule of rules) {
     assert.equal(typeof rule.taskType, "string");
     assert.equal(typeof rule.agentId, "string");
@@ -400,6 +436,6 @@ test("returns a valid generation timestamp", () => {
 });
 
 console.log("Agent Task Allocation Policy tests passed.");
-console.log("Subtitle task routing and role restrictions verified.");
-console.log("Capability, tool, permission and approval checks completed.");
+console.log("Subtitle creation and translation routing verified.");
+console.log("Owner approval and budget restrictions verified.");
 console.log("No database writes or AI calls were performed.");
