@@ -12,7 +12,8 @@ import {
 function createDatabase({
   budgets,
   settlementChanges,
-  settlementError = null
+  settlementError = null,
+  usageInsertError = null
 }) {
   const calls = [];
 
@@ -57,6 +58,10 @@ function createDatabase({
           });
 
           if (sql.includes("INSERT INTO ai_usage")) {
+            if (usageInsertError) {
+              throw usageInsertError;
+            }
+
             return {
               meta: {
                 changes: 1,
@@ -342,6 +347,55 @@ test(
     );
 
     assert.equal(reservationCall.count, 2);
+  }
+);
+
+test(
+  "blocks success and keeps reservations active when usage logging fails",
+  async () => {
+    const db = createDatabase({
+      budgets: twoBudgets(),
+      settlementChanges: 2,
+      usageInsertError: new Error(
+        "Simulated AI usage database failure"
+      )
+    });
+
+    await assert.rejects(
+      () => runAIRequest(db),
+      /usage record was not saved/
+    );
+
+    const usageInsert = db.calls.find(
+      call =>
+        call.type === "run" &&
+        call.sql.includes("INSERT INTO ai_usage")
+    );
+
+    assert.ok(usageInsert);
+
+    const reservationCall = db.calls.find(
+      call => call.type === "batch"
+    );
+
+    assert.ok(reservationCall);
+    assert.equal(reservationCall.count, 2);
+
+    const settlementCall = db.calls.find(
+      call =>
+        call.type === "run" &&
+        call.sql.includes("status = 'completed'")
+    );
+
+    assert.equal(settlementCall, undefined);
+
+    const releaseCall = db.calls.find(
+      call =>
+        call.type === "run" &&
+        call.sql.includes("status = 'released'")
+    );
+
+    assert.equal(releaseCall, undefined);
   }
 );
 
