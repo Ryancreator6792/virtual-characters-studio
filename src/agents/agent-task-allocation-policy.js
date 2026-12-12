@@ -56,6 +56,14 @@ const TASK_ALLOCATION_RULES = Object.freeze({
     tool: "content_draft",
     permission: "create_draft"
   },
+  episode_subtitle_translation_create: {
+    agentId: "localization_manager",
+    capability: "translation",
+    tool: "content_draft",
+    permission: "create_draft",
+    requiresOwnerApproval: true,
+    risk: "potential_ai_cost"
+  },
   episode_visual_pack_create: {
     agentId: "visual_director",
     capability: "visual_design",
