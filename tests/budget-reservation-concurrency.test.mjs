@@ -7,7 +7,7 @@ import {
 } from "../src/ai/budget-manager.js";
 
 function createConcurrentDatabase() {
-  let committedRequestKeys = new Set();
+  const committedRequestKeys = new Set();
   const calls = [];
 
   const db = {
@@ -28,6 +28,16 @@ function createConcurrentDatabase() {
             type: "first",
             values: this.values
           });
+
+          const requestKey = this.values[0];
+
+          if (committedRequestKeys.has(requestKey)) {
+            return {
+              id: 1,
+              budget_id: 1,
+              status: "reserved"
+            };
+          }
 
           return null;
         },
@@ -81,7 +91,7 @@ function createConcurrentDatabase() {
 }
 
 test(
-  "prevents duplicate reservations when concurrent requests use the same key",
+  "returns a duplicate request result when concurrent requests use the same key",
   async () => {
     const db = createConcurrentDatabase();
 
@@ -91,27 +101,28 @@ test(
       estimatedCostUsd: 0.05
     };
 
-    const results = await Promise.allSettled([
+    const results = await Promise.all([
       reserveAIBudget(request),
       reserveAIBudget(request)
     ]);
 
     const successful = results.filter(
-      result =>
-        result.status === "fulfilled" &&
-        result.value.allowed === true
+      result => result.allowed === true
     );
 
-    const rejected = results.filter(
-      result => result.status === "rejected"
+    const duplicates = results.filter(
+      result =>
+        result.allowed === false &&
+        result.reserved === false &&
+        result.reason === "duplicate_request_key"
     );
 
     assert.equal(successful.length, 1);
-    assert.equal(rejected.length, 1);
+    assert.equal(duplicates.length, 1);
 
-    assert.match(
-      rejected[0].reason.message,
-      /Budget reservation transaction failed/
+    assert.equal(
+      results.some(result => result === undefined),
+      false
     );
 
     assert.equal(
