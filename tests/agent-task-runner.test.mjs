@@ -10,6 +10,10 @@ import {
   runAgentTask
 } from "../src/agents/agent-task-runner.js";
 
+import {
+  authorizeAgentTaskExecution
+} from "../src/agents/agent-task-runtime-authorization.js";
+
 function createDatabase() {
   const rows = new Map();
   let nextId = 1;
@@ -300,6 +304,38 @@ test("rejects a missing database", async () => {
   );
 });
 
+test("blocks subtitle translation when owner approval is absent", () => {
+  const result = authorizeAgentTaskExecution({
+    taskType: "episode_subtitle_translation_create",
+    agentId: "localization_manager"
+  });
+
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, "owner_approval_required");
+  assert.equal(result.requiresOwnerApproval, true);
+  assert.equal(result.risk, "potential_ai_cost");
+});
+
+test("accepts subtitle translation authorization only with explicit approval", () => {
+  const result = authorizeAgentTaskExecution({
+    taskType: "episode_subtitle_translation_create",
+    agentId: "localization_manager",
+    ownerApproved: true
+  });
+
+  assert.equal(result.allowed, true);
+  assert.equal(
+    result.taskType,
+    "episode_subtitle_translation_create"
+  );
+  assert.equal(
+    result.agentId,
+    "localization_manager"
+  );
+  assert.equal(result.requiresOwnerApproval, true);
+});
+
 console.log("Agent Task Runner tests passed.");
-console.log("Authorization and duplicate execution checks completed.");
+console.log("Runtime owner approval checks completed.");
+console.log("Subtitle translation remains blocked without approval.");
 console.log("No paid AI services were used.");
