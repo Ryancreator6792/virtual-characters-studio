@@ -267,6 +267,40 @@ test("does not compare when usage cost estimates are unavailable", async () => {
   assert.equal(result.summary.estimateUnavailable, 1);
 });
 
+test("does not compare incomplete usage cost estimates", async () => {
+  const db = createDatabase({
+    results: [
+      reservationRow({
+        taskStatus: "completed",
+        reservedAmountUsd: 0.05,
+        usageRecordCount: 3,
+        usageCostRecordCount: 2,
+        usageEstimatedCostUsd: 0.05
+      })
+    ]
+  });
+
+  const result = await listStaleAIBudgetReservations({ db });
+  const reservation = result.reservations[0];
+
+  assert.equal(reservation.usageRecordCount, 3);
+  assert.equal(reservation.usageCostRecordCount, 2);
+
+  assert.equal(
+    reservation.reservationEstimateStatus,
+    "usage_cost_incomplete"
+  );
+
+  assert.equal(
+    reservation.reservationEstimateDifferenceUsd,
+    null
+  );
+
+  assert.equal(result.summary.estimateIncomplete, 1);
+  assert.equal(result.summary.estimateMatches, 0);
+  assert.equal(result.summary.estimateMismatches, 0);
+});
+
 test("keeps actual cost separate from reservation estimate comparison", async () => {
   const db = createDatabase({
     results: [
