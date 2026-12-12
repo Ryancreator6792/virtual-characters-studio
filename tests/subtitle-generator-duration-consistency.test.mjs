@@ -119,8 +119,15 @@ test("keeps every cue inside the total episode timeline", () => {
 
 test("keeps cue order stable across dialogue and silent scenes", () => {
   const subtitles = createEpisodeSubtitles({
-    screenplay: createScreenplay([20, 10, 30, 10, 20])
+    screenplay: createScreenplay([15, 10, 15, 10, 10])
   });
+
+  assert.equal(
+    subtitles.totalEstimatedDurationSeconds,
+    60
+  );
+
+  assert.equal(subtitles.cueCount, 3);
 
   for (
     let index = 1;
