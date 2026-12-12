@@ -95,10 +95,10 @@ function classifyReservation(taskStatus, taskId) {
   return "manual_review_unknown_task_status";
 }
 
-function reviewCosts({
+function reviewReservationEstimate({
   taskStatus,
   taskId,
-  actualCostUsd,
+  reservedAmountUsd,
   usageRecordCount,
   usageCostRecordCount,
   usageEstimatedCostUsd
@@ -108,42 +108,35 @@ function reviewCosts({
     (taskStatus !== "completed" && taskStatus !== "failed")
   ) {
     return {
-      costReviewStatus: "not_compared",
-      costDifferenceUsd: null
+      reservationEstimateStatus: "not_compared",
+      reservationEstimateDifferenceUsd: null
     };
   }
 
   if (usageRecordCount === 0) {
     return {
-      costReviewStatus: "no_usage_records",
-      costDifferenceUsd: null
+      reservationEstimateStatus: "no_usage_records",
+      reservationEstimateDifferenceUsd: null
     };
   }
 
   if (usageCostRecordCount === 0) {
     return {
-      costReviewStatus: "usage_cost_unavailable",
-      costDifferenceUsd: null
-    };
-  }
-
-  if (actualCostUsd === null) {
-    return {
-      costReviewStatus: "actual_cost_missing",
-      costDifferenceUsd: null
+      reservationEstimateStatus: "usage_cost_unavailable",
+      reservationEstimateDifferenceUsd: null
     };
   }
 
   const difference = Number(
-    (actualCostUsd - usageEstimatedCostUsd).toFixed(10)
+    (reservedAmountUsd - usageEstimatedCostUsd).toFixed(10)
   );
 
   return {
-    costReviewStatus:
+    reservationEstimateStatus:
       Math.abs(difference) <= COST_MATCH_TOLERANCE_USD
-        ? "costs_match"
-        : "cost_mismatch",
-    costDifferenceUsd: difference
+        ? "reservation_matches_usage_estimate"
+        : "reservation_differs_from_usage_estimate",
+    reservationEstimateDifferenceUsd: difference
   };
 }
 
@@ -251,23 +244,31 @@ export async function listStaleAIBudgetReservations({
   const reservations = result.results.map(row => {
     const taskId = normalizeOptionalId(row.task_id);
     const taskStatus = normalizeText(row.task_status, 50);
+
     const actualCostUsd = normalizeOptionalMoney(
       row.actual_cost_usd
     );
+
+    const reservedAmountUsd = normalizeMoney(
+      row.reserved_amount_usd
+    );
+
     const usageRecordCount = normalizeCount(
       row.usage_record_count
     );
+
     const usageCostRecordCount = normalizeCount(
       row.usage_cost_record_count
     );
+
     const usageEstimatedCostUsd = normalizeMoney(
       row.usage_estimated_cost_usd
     );
 
-    const costReview = reviewCosts({
+    const estimateReview = reviewReservationEstimate({
       taskStatus,
       taskId,
-      actualCostUsd,
+      reservedAmountUsd,
       usageRecordCount,
       usageCostRecordCount,
       usageEstimatedCostUsd
@@ -283,21 +284,28 @@ export async function listStaleAIBudgetReservations({
       taskStatus,
       projectId: normalizeOptionalId(row.project_id),
       characterId: normalizeOptionalId(row.character_id),
-      reservedAmountUsd: normalizeMoney(
-        row.reserved_amount_usd
-      ),
+
+      reservedAmountUsd,
       actualCostUsd,
       usageEstimatedCostUsd,
+
       createdAt: normalizeText(row.created_at, 64),
       updatedAt: normalizeText(row.updated_at, 64),
+
       usageRecordCount,
       usageCostRecordCount,
+
       classification: classifyReservation(
         taskStatus,
         taskId
       ),
-      costReviewStatus: costReview.costReviewStatus,
-      costDifferenceUsd: costReview.costDifferenceUsd,
+
+      reservationEstimateStatus:
+        estimateReview.reservationEstimateStatus,
+
+      reservationEstimateDifferenceUsd:
+        estimateReview.reservationEstimateDifferenceUsd,
+
       automaticReleaseAllowed: false
     };
   }).filter(item =>
@@ -313,7 +321,12 @@ export async function listStaleAIBudgetReservations({
     activeTasks: 0,
     terminalTasks: 0,
     missingTasks: 0,
-    unknownTaskStates: 0
+    unknownTaskStates: 0,
+    estimateMatches: 0,
+    estimateMismatches: 0,
+    estimateUnavailable: 0,
+    noUsageRecords: 0,
+    notCompared: 0
   };
 
   for (const reservation of reservations) {
@@ -332,6 +345,27 @@ export async function listStaleAIBudgetReservations({
 
       default:
         summary.unknownTaskStates += 1;
+    }
+
+    switch (reservation.reservationEstimateStatus) {
+      case "reservation_matches_usage_estimate":
+        summary.estimateMatches += 1;
+        break;
+
+      case "reservation_differs_from_usage_estimate":
+        summary.estimateMismatches += 1;
+        break;
+
+      case "usage_cost_unavailable":
+        summary.estimateUnavailable += 1;
+        break;
+
+      case "no_usage_records":
+        summary.noUsageRecords += 1;
+        break;
+
+      default:
+        summary.notCompared += 1;
     }
   }
 
