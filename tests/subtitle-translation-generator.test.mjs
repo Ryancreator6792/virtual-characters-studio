@@ -71,7 +71,7 @@ function createNoBudgetDatabase() {
   let queryCount = 0;
 
   const db = {
-    prepare(sql) {
+    prepare() {
       queryCount += 1;
 
       return {
@@ -110,12 +110,18 @@ function createNoBudgetDatabase() {
   };
 }
 
-function createEnvironment({
-  costCeiling = "0.25",
-  db = createNoBudgetDatabase().db
-} = {}) {
+function createEnvironment(options = {}) {
+  const database = options.db ?? createNoBudgetDatabase().db;
+
+  const costCeiling = Object.prototype.hasOwnProperty.call(
+    options,
+    "costCeiling"
+  )
+    ? options.costCeiling
+    : "0.25";
+
   return {
-    DB: db,
+    DB: database,
     SUBTITLE_TRANSLATION_MAX_COST_USD: costCeiling
   };
 }
@@ -168,6 +174,25 @@ test("blocks translation when the owner cost ceiling is missing", async () => {
     () => translateEpisodeSubtitles({
       env: createEnvironment({
         costCeiling: undefined,
+        db: database.db
+      }),
+      task: createTask(),
+      subtitles: createSourceSubtitles(),
+      targetLanguage: "German"
+    }),
+    /explicit SUBTITLE_TRANSLATION_MAX_COST_USD approval is required/
+  );
+
+  assert.equal(database.getQueryCount(), 0);
+});
+
+test("blocks translation when the owner cost ceiling is null", async () => {
+  const database = createNoBudgetDatabase();
+
+  await assert.rejects(
+    () => translateEpisodeSubtitles({
+      env: createEnvironment({
+        costCeiling: null,
         db: database.db
       }),
       task: createTask(),
