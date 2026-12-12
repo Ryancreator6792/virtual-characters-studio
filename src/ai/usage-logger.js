@@ -2,16 +2,59 @@
 import { calculateEstimatedCost } from "./cost-calculator.js";
 
 function safeNumber(value) {
-  const number = Number(value ?? 0);
+  if (
+    value === null ||
+    value === undefined ||
+    value === ""
+  ) {
+    return null;
+  }
+
+  const number = Number(value);
+
   return Number.isFinite(number) && number >= 0
     ? number
-    : 0;
+    : null;
 }
 
 function safeId(value) {
   return Number.isInteger(value) && value > 0
     ? value
     : null;
+}
+
+function getUsageMetrics(usage) {
+  const source =
+    usage &&
+    typeof usage === "object" &&
+    !Array.isArray(usage)
+      ? usage
+      : {};
+
+  const promptTokens = safeNumber(
+    source.prompt_tokens ?? source.input_tokens
+  );
+
+  const completionTokens = safeNumber(
+    source.completion_tokens ?? source.output_tokens
+  );
+
+  const totalTokens = safeNumber(source.total_tokens) ??
+    (
+      promptTokens !== null &&
+      completionTokens !== null
+        ? promptTokens + completionTokens
+        : null
+    );
+
+  const neurons = safeNumber(source.neurons);
+
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    neurons
+  };
 }
 
 export async function logAIUsage({
@@ -21,7 +64,7 @@ export async function logAIUsage({
   projectId = null,
   characterId = null
 }) {
-  if (!db) {
+  if (!db || typeof db.prepare !== "function") {
     return {
       saved: false,
       reason: "Database binding unavailable"
@@ -46,24 +89,18 @@ export async function logAIUsage({
     );
   }
 
-  const usage = result.usage ?? {};
+  const usage =
+    result.usage &&
+    typeof result.usage === "object" &&
+    !Array.isArray(result.usage)
+      ? result.usage
+      : {};
 
-  const promptTokens = safeNumber(
-    usage.prompt_tokens ?? usage.input_tokens
-  );
-
-  const completionTokens = safeNumber(
-    usage.completion_tokens ?? usage.output_tokens
-  );
-
-  const totalTokens = safeNumber(
-    usage.total_tokens ?? promptTokens + completionTokens
-  );
-
-  const neurons = safeNumber(usage.neurons);
+  const metrics = getUsageMetrics(usage);
 
   const cost = calculateEstimatedCost({
     provider,
+    model,
     usage
   });
 
@@ -90,15 +127,20 @@ export async function logAIUsage({
       safeId(characterId),
       provider.trim(),
       model.trim(),
-      promptTokens,
-      completionTokens,
-      totalTokens,
-      neurons,
+      metrics.promptTokens,
+      metrics.completionTokens,
+      metrics.totalTokens,
+      metrics.neurons,
       cost.estimatedCostUsd,
       result.status ?? "completed",
       JSON.stringify({
         ...usage,
-        cost_calculation: cost
+        cost_calculation: cost,
+        usage_metrics_complete:
+          metrics.promptTokens !== null &&
+          metrics.completionTokens !== null,
+        usage_available:
+          Object.keys(usage).length > 0
       })
     ).run();
 
@@ -106,12 +148,18 @@ export async function logAIUsage({
       saved: true,
       id: saved.meta?.last_row_id ?? null,
       estimated_cost_usd: cost.estimatedCostUsd,
-      currency: cost.currency
+      currency: cost.currency,
+      usage_complete:
+        metrics.promptTokens !== null &&
+        metrics.completionTokens !== null,
+      cost_calculation: cost
     };
   } catch (error) {
     return {
       saved: false,
-      error: error.message
+      error: error instanceof Error
+        ? error.message
+        : String(error)
     };
   }
 }
@@ -125,7 +173,7 @@ export async function logAIUsageFailure({
   projectId = null,
   characterId = null
 }) {
-  if (!db) {
+  if (!db || typeof db.prepare !== "function") {
     return {
       saved: false,
       reason: "Database binding unavailable"
@@ -172,10 +220,10 @@ export async function logAIUsageFailure({
       typeof model === "string" && model.trim() !== ""
         ? model.trim()
         : "unknown",
-      0,
-      0,
-      0,
-      0,
+      null,
+      null,
+      null,
+      null,
       null,
       "failed",
       JSON.stringify({
@@ -191,7 +239,9 @@ export async function logAIUsageFailure({
   } catch (saveError) {
     return {
       saved: false,
-      error: saveError.message
+      error: saveError instanceof Error
+        ? saveError.message
+        : String(saveError)
     };
   }
 }
