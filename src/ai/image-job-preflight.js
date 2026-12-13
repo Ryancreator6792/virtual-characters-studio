@@ -49,6 +49,17 @@ export function inspectImageJobReadiness({ env, job }) {
     );
   }
 
+  if (
+    !env?.IMAGE_STORAGE ||
+    typeof env.IMAGE_STORAGE.put !== "function"
+  ) {
+    addReason(
+      reasons,
+      "storage_unavailable",
+      "Image output storage is not configured."
+    );
+  }
+
   const providerId = job.providerId;
 
   if (
