@@ -75,7 +75,7 @@ async function checkReadiness(){
     const raw=await response.text();
     let data;
     try{data=JSON.parse(raw)}catch{data={rawResponse:raw}}
-    result.textContent="HTTP Status: "+response.status+"\n\n"+JSON.stringify(data,null,2);
+    result.textContent="HTTP Status: "+response.status+"\\n\\n"+JSON.stringify(data,null,2);
   }catch(error){
     result.textContent="Request failed: "+error.message;
   }finally{
