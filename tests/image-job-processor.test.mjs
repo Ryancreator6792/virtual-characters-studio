@@ -462,6 +462,40 @@ test("does not call the adapter when readiness checks fail", async () => {
   assert.equal(job.status, "queued");
 });
 
+
+test("forwards the stored identity-aware prompt to the image adapter unchanged", async () => {
+  const identityPrompt = [
+    "CHARACTER IDENTITY REFERENCE",
+    "Name: Ragnar",
+    "Appearance: Silver hair, amber eyes and a distinctive scar.",
+    "Backstory: Guardian of the northern realms.",
+    "IDENTITY CONSISTENCY RULES"
+  ].join("\\n");
+  const job = createJob({ prompt: identityPrompt });
+  let receivedPrompt = null;
+
+  const processor = createImageJobProcessor(
+    createSuccessfulDependencies(job, {
+      executeImageAdapter: async ({ prompt }) => {
+        receivedPrompt = prompt;
+
+        return {
+          image: new Uint8Array([1, 2, 3, 4]),
+          contentType: "image/png"
+        };
+      }
+    })
+  );
+
+  const result = await processor({
+    env: createEnvironment(),
+    jobId: job.id
+  });
+
+  assert.equal(result.status, "succeeded");
+  assert.equal(receivedPrompt, identityPrompt);
+});
+
 console.log("Image job processor tests passed.");
 console.log("All provider and storage dependencies were mocked.");
 console.log("No real image model was executed.");
