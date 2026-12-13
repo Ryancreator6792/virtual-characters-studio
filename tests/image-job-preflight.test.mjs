@@ -1,4 +1,3 @@
-
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -20,6 +19,11 @@ function validJob(overrides = {}) {
 function validEnv(overrides = {}) {
   return {
     IMAGE_GENERATION_ENABLED: "true",
+    IMAGE_JOB_PROCESSOR_ENABLED: "true",
+    IMAGE_MAX_COST_USD: "0.015",
+    IMAGE_STORAGE: {
+      put() {}
+    },
     AI: {
       async run() {
         throw new Error("The AI binding must not be called by preflight.");
@@ -96,6 +100,38 @@ test("rejects generation when the owner-controlled flag is not true", () => {
 
   assert.equal(result.ready, false);
   assert.ok(reasonCodes(result).includes("generation_disabled"));
+});
+
+test("rejects processing when the processor flag is not true", () => {
+  const result = inspectImageJobReadiness({
+    env: validEnv({ IMAGE_JOB_PROCESSOR_ENABLED: "false" }),
+    job: validJob()
+  });
+
+  assert.equal(result.ready, false);
+  assert.ok(reasonCodes(result).includes("processor_disabled"));
+});
+
+test("reports a missing image cost ceiling", () => {
+  const result = inspectImageJobReadiness({
+    env: validEnv({ IMAGE_MAX_COST_USD: undefined }),
+    job: validJob()
+  });
+
+  assert.equal(result.ready, false);
+  assert.ok(reasonCodes(result).includes("image_cost_ceiling_missing"));
+});
+
+test("rejects a non-positive or invalid image cost ceiling", () => {
+  for (const amount of ["0", "-0.01", "not-a-number"]) {
+    const result = inspectImageJobReadiness({
+      env: validEnv({ IMAGE_MAX_COST_USD: amount }),
+      job: validJob()
+    });
+
+    assert.equal(result.ready, false);
+    assert.ok(reasonCodes(result).includes("image_cost_ceiling_invalid"));
+  }
 });
 
 test("rejects a missing provider ID", () => {
