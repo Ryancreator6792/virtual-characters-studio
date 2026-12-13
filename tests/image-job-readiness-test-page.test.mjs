@@ -30,10 +30,10 @@ test("serves a no-store mobile-friendly read-only readiness page", async () => {
   assert.match(html, /does not process the job/);
   assert.doesNotMatch(html, /\/process/);
 
-  const script = html.match(/<script>([\\s\\S]*?)<\\/script>/)?.[1];
+  const script = html.split("<script>")[1]?.split("</script>")[0];
   assert.ok(script, "readiness page must include its browser script");
   assert.doesNotThrow(() => new vm.Script(script), "browser script must be valid JavaScript");
-  assert.match(script, /response\\.status\\+"\\\\n\\\\n"/);
+  assert.ok(script.includes(String.raw`+"\n\n"+`), "response output must preserve escaped line breaks");
 });
 
 test("rejects non-GET methods", async () => {
