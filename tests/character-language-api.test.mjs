@@ -162,6 +162,15 @@ function createEnv(DB) {
   };
 }
 
+function validCharacterFields(name) {
+  return {
+    project_id: 1,
+    name,
+    character_type: "AI storyteller",
+    description: "A character created for language persistence testing."
+  };
+}
+
 test("All ten supported content languages can be saved and retrieved", async () => {
   const DB = createMockDatabase();
 
@@ -170,8 +179,7 @@ test("All ten supported content languages can be saved and retrieved", async () 
       makeRequest("/api/characters", {
         method: "POST",
         body: {
-          project_id: 1,
-          name: `Character ${language}`,
+          ...validCharacterFields(`Character ${language}`),
           status: "draft",
           profile: { language }
         }
@@ -185,15 +193,11 @@ test("All ten supported content languages can be saved and retrieved", async () 
     assert.equal(
       response.status,
       201,
-      `Creation failed for ${language}`
+      `Creation failed for ${language}: ${JSON.stringify(result)}`
     );
 
     assert.equal(result.success, true);
-    assert.equal(
-      result.character.language,
-      language,
-      `Saved language mismatch for ${language}`
-    );
+    assert.equal(result.character.language, language);
   }
 
   const listResponse = await worker.fetch(
@@ -225,8 +229,7 @@ test("Character language can be updated and retrieved", async () => {
     makeRequest("/api/characters", {
       method: "POST",
       body: {
-        project_id: 1,
-        name: "Language Test",
+        ...validCharacterFields("Language Test"),
         profile: {
           language: "English"
         }
@@ -237,6 +240,9 @@ test("Character language can be updated and retrieved", async () => {
   );
 
   const createdResult = await created.json();
+
+  assert.equal(created.status, 201);
+
   const characterId = createdResult.character.id;
 
   const updated = await worker.fetch(
@@ -266,8 +272,7 @@ test("Rejects non-string content language values", async () => {
     makeRequest("/api/characters", {
       method: "POST",
       body: {
-        project_id: 1,
-        name: "Invalid Language",
+        ...validCharacterFields("Invalid Language"),
         profile: {
           language: 123
         }
@@ -280,7 +285,7 @@ test("Rejects non-string content language values", async () => {
   const result = await response.json();
 
   assert.equal(response.status, 400);
-  assert.match(result.error, /profile\.language/);
+  assert.match(result.error, /language must be a string/);
 });
 
 test("Character creation still requires admin authorization", async () => {
@@ -291,8 +296,7 @@ test("Character creation still requires admin authorization", async () => {
       method: "POST",
       token: null,
       body: {
-        project_id: 1,
-        name: "Unauthorized Character",
+        ...validCharacterFields("Unauthorized Character"),
         profile: {
           language: "English"
         }
