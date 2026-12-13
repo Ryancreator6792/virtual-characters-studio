@@ -4,6 +4,7 @@ import { handleCharacterPortrait } from "./ai/image-route.js";
 import { handleImageProviders } from "./ai/image-provider-route.js";
 import { handleImageJobRoutes } from "./ai/image-job-route.js";
 import { handleImageJobReadinessRoute } from "./ai/image-job-readiness-route.js";
+import { handleImageJobReadinessTestPageRoute } from "./ai/image-job-readiness-test-page.js";
 import { handleImageOutputRoute } from "./ai/image-output-route.js";
 import { handleR2StorageDiagnosticRoute } from "./ai/r2-storage-diagnostic-route.js";
 import { handleBudgetReservationAuditRoute } from "./ai/budget-reservation-audit-route.js";
@@ -463,6 +464,13 @@ export default {
 
     if (url.pathname === "/api/image-providers") {
       return handleImageProviders(request);
+    }
+
+    const imageJobReadinessTestPageResponse =
+      await handleImageJobReadinessTestPageRoute(request);
+
+    if (imageJobReadinessTestPageResponse) {
+      return imageJobReadinessTestPageResponse;
     }
 
     const readinessResponse =
