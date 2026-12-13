@@ -7,6 +7,7 @@ import {
 import { mockAdapter } from "./ai/adapters/mock-adapter.js";
 import { cloudflareAdapter } from "./ai/adapters/cloudflare-adapter.js";
 import { generateWithAI } from "./ai/ai-service.js";
+import { prepareCharacterCreation } from "./characters/character-identity-service.js";
 
 if (!hasAdapter("mock")) registerAdapter("mock", mockAdapter);
 if (!hasAdapter("cloudflare")) registerAdapter("cloudflare", cloudflareAdapter);
@@ -445,16 +446,16 @@ async function testToken(){
           }
         }
 
-        const status = body.status ?? "draft";
+        let prepared;
 
-        if (!["draft", "active", "paused", "archived"].includes(status)) {
-          return errorResponse("Invalid character status.");
+        try {
+          prepared = prepareCharacterCreation(body);
+        } catch (error) {
+          return errorResponse(error.message);
         }
 
-        if (body.profile !== undefined && body.profile !== null) {
-          const profileError = validateProfile(body.profile);
-          if (profileError) return errorResponse(profileError);
-        }
+        const characterData = prepared.character;
+        const profileData = prepared.profile;
 
         const project = await env.DB
           .prepare("SELECT id FROM projects WHERE id = ?")
@@ -472,10 +473,10 @@ async function testToken(){
           VALUES (?, ?, ?, ?, ?)
         `).bind(
           projectId,
-          body.name.trim(),
-          body.character_type ?? null,
-          body.description ?? null,
-          status
+          characterData.name,
+          characterData.character_type,
+          characterData.description,
+          characterData.status
         ).run();
 
         const characterId = inserted.meta?.last_row_id;
@@ -494,12 +495,12 @@ async function testToken(){
               VALUES (?, ?, ?, ?, ?, ?, ?)
             `).bind(
               characterId,
-              body.profile.personality ?? null,
-              body.profile.backstory ?? null,
-              body.profile.appearance ?? null,
-              body.profile.voice_description ?? null,
-              body.profile.language ?? null,
-              body.profile.target_audience ?? null
+              profileData.personality,
+              profileData.backstory,
+              profileData.appearance,
+              profileData.voice_description,
+              profileData.language,
+              profileData.target_audience
             ).run();
           } catch (error) {
             await env.DB.prepare(
@@ -700,31 +701,3 @@ async function testToken(){
             error: error.message
           }, { status: 500 });
         }
-      }
-
-      // CLOUDFLARE AI TEST
-      if (path === "/api/ai/cloudflare-test") {
-        const result = await generateWithAI({
-          provider: "cloudflare",
-          task: "system_test",
-          input: {
-            message: "Reply with: Virtual Characters Studio AI is working."
-          }
-        }, { env });
-
-        return Response.json({
-          test: "successful",
-          result
-        });
-      }
-
-      return errorResponse("Not found.", 404);
-
-    } catch (error) {
-      return Response.json({
-        error: "Internal server error.",
-        message: error.message
-      }, { status: 500 });
-    }
-  }
-};
