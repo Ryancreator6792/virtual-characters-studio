@@ -37,7 +37,7 @@ test("Character language is saved in the database profile", () => {
 
   assert.match(
     source,
-    /body\.profile\.language\s*\?\?\s*null/
+    /profileData\.voice_description,\s*profileData\.language,\s*profileData\.target_audience/
   );
 });
 
