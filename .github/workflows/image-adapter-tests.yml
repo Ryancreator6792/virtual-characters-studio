@@ -62,6 +62,9 @@ jobs:
       - name: Run image job route tests
         run: node --experimental-default-type=module tests/image-job-route.test.mjs
 
+      - name: Run legacy portrait job route tests
+        run: node --experimental-default-type=module tests/image-route.test.mjs
+
       - name: Run image job route security tests
         run: node --experimental-default-type=module tests/image-job-route-security.test.mjs
 
