@@ -101,7 +101,8 @@ function createEnv(db, extra = {}) {
 }
 
 test("legacy portrait endpoint creates a queued identity-aware Image Job only", async () => {
-  const { db, insertedJob } = createMockDatabase();
+  const mock = createMockDatabase();
+  const { db } = mock;
   let aiCalls = 0;
   const env = createEnv(db, {
     AI: {
@@ -123,7 +124,7 @@ test("legacy portrait endpoint creates a queued identity-aware Image Job only", 
   assert.match(body.job.prompt, /Ragnar/);
   assert.match(body.job.prompt, /ancient northern kingdom/);
   assert.match(body.job.prompt, /IDENTITY CONSISTENCY RULES/);
-  assert.equal(insertedJob.status, "queued");
+  assert.equal(mock.insertedJob.status, "queued");
   assert.equal(aiCalls, 0);
 });
 
