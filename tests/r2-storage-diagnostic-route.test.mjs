@@ -65,6 +65,22 @@ function createEnv(storage, overrides = {}) {
   };
 }
 
+test("serves a no-store diagnostic page without exposing storage data", async () => {
+  const response = await handleR2StorageDiagnosticRoute(
+    makeRequest("/r2-storage-test", "GET"),
+    createEnv(createStorage())
+  );
+
+  const body = await response.text();
+
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("Content-Type"), /text\/html/);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.match(body, /Run R2 storage test/);
+  assert.match(body, /ADMIN_API_TOKEN/);
+  assert.match(body, /api\/admin\/r2-diagnostic/);
+});
+
 test("returns null for unrelated routes", async () => {
   const response = await handleR2StorageDiagnosticRoute(
     makeRequest("/health"),
