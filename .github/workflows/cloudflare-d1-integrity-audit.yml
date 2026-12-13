@@ -1,0 +1,100 @@
+
+name: Cloudflare D1 Integrity Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-d1-integrity-audit
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Check D1 integrity and foreign keys
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Run read-only integrity checks
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_ID: 5ca631c3-ce1e-4b7d-82d5-1d64b18c113a
+        run: |
+          node <<'NODE'
+          const base = "https://api.cloudflare.com/client/v4";
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const account = process.env.ACCOUNT_ID;
+          const database = process.env.DATABASE_ID;
+
+          if (!token || !account || !database) {
+            throw new Error("Required Cloudflare settings are missing.");
+          }
+
+          const endpoint =
+            `${base}/accounts/${account}/d1/database/${database}/query`;
+
+          async function query(sql, label) {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({ sql })
+            });
+
+            const body = await response.json();
+
+            if (!response.ok || body.success !== true) {
+              const errors = (body.errors || [])
+                .map(item => item.message)
+                .join("; ");
+
+              throw new Error(
+                `${label} failed: ${errors || response.status}`
+              );
+            }
+
+            const result = body.result?.[0];
+
+            if (!result || result.success === false) {
+              throw new Error(`${label} returned no successful result.`);
+            }
+
+            return result.results || [];
+          }
+
+          const integrity = await query(
+            "PRAGMA integrity_check",
+            "Integrity check"
+          );
+
+          const integrityOk =
+            integrity.length === 1 &&
+            integrity[0].integrity_check === "ok";
+
+          console.log("INTEGRITY_RESULT=" + JSON.stringify(integrity));
+          console.log("INTEGRITY_OK=" + integrityOk);
+
+          const foreignKeys = await query(
+            "PRAGMA foreign_key_check",
+            "Foreign key check"
+          );
+
+          console.log("FOREIGN_KEY_VIOLATIONS=" + foreignKeys.length);
+
+          for (const violation of foreignKeys) {
+            console.log("FOREIGN_KEY_VIOLATION=" + JSON.stringify(violation));
+          }
+
+          if (!integrityOk || foreignKeys.length > 0) {
+            throw new Error("D1 integrity audit found a problem.");
+          }
+
+          console.log("D1_INTEGRITY_AUDIT=success");
+          console.log("DATABASE_DATA_CHANGED=false");
+          NODE
