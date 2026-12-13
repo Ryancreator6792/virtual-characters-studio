@@ -25,7 +25,7 @@ const MESSAGES = {
     invalidId: "Enter a valid character ID.",
     missingToken: "Enter the security token.",
     sending: "Sending secure request...",
-    expected: "Expected: HTTP 503 - Image generation is disabled.",
+    expected: "Expected: HTTP 201 - Portrait job queued; no image generated.",
     connectionError: "Connection error: {message}"
   },
   es: {
@@ -40,7 +40,7 @@ const MESSAGES = {
     invalidId: "Introduce un ID de personaje válido.",
     missingToken: "Introduce el token de seguridad.",
     sending: "Enviando solicitud segura...",
-    expected: "Esperado: HTTP 503 - La generación de imágenes está desactivada.",
+    expected: "Esperado: HTTP 201 - Trabajo de retrato en cola; no se generó ninguna imagen.",
     connectionError: "Error de conexión: {message}"
   },
   "pt-BR": {
@@ -55,7 +55,7 @@ const MESSAGES = {
     invalidId: "Digite um ID de personagem válido.",
     missingToken: "Digite o token de segurança.",
     sending: "Enviando solicitação segura...",
-    expected: "Esperado: HTTP 503 - A geração de imagens está desativada.",
+    expected: "Esperado: HTTP 201 - Trabalho de retrato na fila; nenhuma imagem foi gerada.",
     connectionError: "Erro de conexão: {message}"
   },
   de: {
@@ -70,7 +70,7 @@ const MESSAGES = {
     invalidId: "Bitte eine gültige Charakter-ID eingeben.",
     missingToken: "Bitte den Sicherheitstoken eingeben.",
     sending: "Sichere Anfrage wird gesendet...",
-    expected: "Erwartet: HTTP 503 - Die Bildgenerierung ist deaktiviert.",
+    expected: "Erwartet: HTTP 201 - Porträtauftrag eingereiht; kein Bild wurde erstellt.",
     connectionError: "Verbindungsfehler: {message}"
   },
   fr: {
@@ -85,7 +85,7 @@ const MESSAGES = {
     invalidId: "Saisissez un ID de personnage valide.",
     missingToken: "Saisissez le jeton de sécurité.",
     sending: "Envoi de la requête sécurisée...",
-    expected: "Attendu : HTTP 503 - La génération d’images est désactivée.",
+    expected: "Attendu : HTTP 201 - Tâche de portrait mise en file ; aucune image générée.",
     connectionError: "Erreur de connexion : {message}"
   },
   ru: {
@@ -100,7 +100,7 @@ const MESSAGES = {
     invalidId: "Введите правильный ID персонажа.",
     missingToken: "Введите токен безопасности.",
     sending: "Отправка безопасного запроса...",
-    expected: "Ожидается: HTTP 503 — генерация изображений отключена.",
+    expected: "Ожидается: HTTP 201 — задача портрета поставлена в очередь; изображение не создано.",
     connectionError: "Ошибка соединения: {message}"
   },
   fa: {
@@ -115,7 +115,7 @@ const MESSAGES = {
     invalidId: "یک شناسه درست برای کاراکتر وارد کنید.",
     missingToken: "توکن امنیتی را وارد کنید.",
     sending: "درخواست امن در حال فرستادن است...",
-    expected: "پاسخ مورد انتظار: HTTP 503 - ساخت تصویر خاموش است.",
+    expected: "پاسخ مورد انتظار: HTTP 201 - درخواست پرتره در صف قرار می‌گیرد؛ تصویری ساخته نمی‌شود.",
     connectionError: "خطای پیوند: {message}"
   },
   ar: {
@@ -130,7 +130,7 @@ const MESSAGES = {
     invalidId: "أدخل معرّف شخصية صالحاً.",
     missingToken: "أدخل رمز الأمان.",
     sending: "جارٍ إرسال الطلب الآمن...",
-    expected: "المتوقع: HTTP 503 - إنشاء الصور معطّل.",
+    expected: "المتوقع: HTTP 201 - تمت إضافة مهمة الصورة إلى قائمة الانتظار؛ لم يتم إنشاء صورة.",
     connectionError: "خطأ في الاتصال: {message}"
   },
   tr: {
@@ -145,7 +145,7 @@ const MESSAGES = {
     invalidId: "Geçerli bir karakter kimliği girin.",
     missingToken: "Güvenlik belirtecini girin.",
     sending: "Güvenli istek gönderiliyor...",
-    expected: "Beklenen: HTTP 503 - Görsel oluşturma devre dışı.",
+    expected: "Beklenen: HTTP 201 - Portre işi sıraya alındı; görsel oluşturulmadı.",
     connectionError: "Bağlantı hatası: {message}"
   },
   "zh-CN": {
@@ -160,7 +160,7 @@ const MESSAGES = {
     invalidId: "请输入有效的角色编号。",
     missingToken: "请输入安全令牌。",
     sending: "正在发送安全请求...",
-    expected: "预期结果：HTTP 503 - 图像生成已禁用。",
+    expected: "预期结果：HTTP 201 - 肖像任务已排队；未生成图像。",
     connectionError: "连接错误：{message}"
   }
 };
