@@ -1,8 +1,27 @@
-
 import { getImageProvider } from "./image-provider-registry.js";
 
 function addReason(reasons, code, message) {
   reasons.push({ code, message });
+}
+
+function hasValidImageCostCeiling(env) {
+  const raw = env?.IMAGE_MAX_COST_USD;
+
+  if (
+    raw === null ||
+    raw === undefined ||
+    String(raw).trim() === ""
+  ) {
+    return "missing";
+  }
+
+  const amount = Number(raw);
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return "invalid";
+  }
+
+  return "valid";
 }
 
 export function inspectImageJobReadiness({ env, job }) {
@@ -46,6 +65,30 @@ export function inspectImageJobReadiness({ env, job }) {
       reasons,
       "generation_disabled",
       "Image generation requires explicit owner approval."
+    );
+  }
+
+  if (env?.IMAGE_JOB_PROCESSOR_ENABLED !== "true") {
+    addReason(
+      reasons,
+      "processor_disabled",
+      "The image job processor requires explicit owner approval."
+    );
+  }
+
+  const costCeilingStatus = hasValidImageCostCeiling(env);
+
+  if (costCeilingStatus === "missing") {
+    addReason(
+      reasons,
+      "image_cost_ceiling_missing",
+      "IMAGE_MAX_COST_USD must be configured before image processing."
+    );
+  } else if (costCeilingStatus === "invalid") {
+    addReason(
+      reasons,
+      "image_cost_ceiling_invalid",
+      "IMAGE_MAX_COST_USD must be a positive USD amount."
     );
   }
 
