@@ -183,15 +183,6 @@ export function createImageJobProcessor(overrides = {}) {
       });
     }
 
-    if (
-      !env.IMAGE_STORAGE ||
-      typeof env.IMAGE_STORAGE.put !== "function"
-    ) {
-      reasons.push({
-        code: "storage_unavailable",
-        message: "Image output storage is not configured."
-      });
-    }
 
     if (reasons.length > 0) {
       return blockedResult(job, reasons);
