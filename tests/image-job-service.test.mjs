@@ -12,9 +12,14 @@ import {
 function createMockDatabase(character = {
   id: 1,
   name: "Astra",
+  character_type: "Fantasy storyteller",
   description: "A cinematic fantasy heroine.",
   appearance: "Silver hair and luminous blue eyes.",
-  personality: "Brave, intelligent and charismatic."
+  personality: "Brave, intelligent and charismatic.",
+  backstory: "A guardian from an ancient star kingdom.",
+  voice_description: "Calm, resonant cinematic voice.",
+  language: "English",
+  target_audience: "Fantasy and science-fiction fans"
 }) {
   const jobs = new Map();
   let nextId = 1;
@@ -251,7 +256,8 @@ test("accepts null metadata", async () => {
 
   assert.equal(result.created, true);
   assert.equal(result.job.metadata.characterName, "Astra");
-  assert.equal(result.job.metadata.promptVersion, "portrait-v1");
+  assert.equal(result.job.metadata.promptVersion, "portrait-v2-identity-reference");
+  assert.equal(result.job.metadata.identitySchemaVersion, "1.0.0");
 });
 
 test("builds a prompt using character details", async () => {
@@ -268,7 +274,12 @@ test("builds a prompt using character details", async () => {
   assert.match(prompt, /cinematic fantasy heroine/);
   assert.match(prompt, /Silver hair and luminous blue eyes/);
   assert.match(prompt, /Brave, intelligent and charismatic/);
+  assert.match(prompt, /A guardian from an ancient star kingdom/);
+  assert.match(prompt, /Calm, resonant cinematic voice/);
+  assert.match(prompt, /Primary language:/);
+  assert.match(prompt, /English/);
   assert.match(prompt, /Hollywood fantasy and science-fiction/);
+  assert.match(prompt, /IDENTITY CONSISTENCY RULES/);
 });
 
 test("generated metadata overrides conflicting input fields", async () => {
@@ -286,7 +297,8 @@ test("generated metadata overrides conflicting input fields", async () => {
 
   assert.equal(result.job.metadata.campaign, "test");
   assert.equal(result.job.metadata.characterName, "Astra");
-  assert.equal(result.job.metadata.promptVersion, "portrait-v1");
+  assert.equal(result.job.metadata.promptVersion, "portrait-v2-identity-reference");
+  assert.equal(result.job.metadata.identitySchemaVersion, "1.0.0");
 });
 
 test("gets a portrait job by ID", async () => {
