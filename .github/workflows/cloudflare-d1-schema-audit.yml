@@ -1,0 +1,101 @@
+
+name: Cloudflare D1 Schema Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-d1-schema-audit
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Read D1 database schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Inspect tables and indexes without changing data
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_ID: 5ca631c3-ce1e-4b7d-82d5-1d64b18c113a
+        run: |
+          node <<'NODE'
+          const base = "https://api.cloudflare.com/client/v4";
+
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const account = process.env.ACCOUNT_ID;
+          const database = process.env.DATABASE_ID;
+
+          if (!token || !account || !database) {
+            throw new Error("Required Cloudflare settings are missing.");
+          }
+
+          const endpoint =
+            `${base}/accounts/${account}` +
+            `/d1/database/${database}/query`;
+
+          async function readSchema() {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                sql: `
+                  SELECT type, name, tbl_name, sql
+                  FROM sqlite_master
+                  WHERE type IN ('table', 'index')
+                    AND name NOT LIKE 'sqlite_%'
+                  ORDER BY type, tbl_name, name
+                `
+              })
+            });
+
+            const body = await response.json();
+
+            if (
+              !response.ok ||
+              body.success !== true ||
+              body.result?.some(item => item.success === false)
+            ) {
+              const errors = (body.errors || [])
+                .map(item => item.message)
+                .join("; ");
+
+              throw new Error(
+                "D1 schema read failed: " +
+                (errors || `HTTP ${response.status}`)
+              );
+            }
+
+            return body.result?.[0]?.results || [];
+          }
+
+          const schema = await readSchema();
+
+          const tables = schema.filter(item => item.type === "table");
+          const indexes = schema.filter(item => item.type === "index");
+
+          console.log("DATABASE=virtual-characters-db");
+          console.log("TABLE_COUNT=" + tables.length);
+          console.log("INDEX_COUNT=" + indexes.length);
+
+          for (const table of tables) {
+            console.log("TABLE=" + table.name);
+            console.log("TABLE_SQL=" + (table.sql || "unavailable"));
+          }
+
+          for (const index of indexes) {
+            console.log("INDEX=" + index.name);
+            console.log("INDEX_SQL=" + (index.sql || "unavailable"));
+          }
+
+          console.log("D1_SCHEMA_AUDIT=success");
+          console.log("DATABASE_DATA_CHANGED=false");
+          NODE
