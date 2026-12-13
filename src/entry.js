@@ -5,6 +5,7 @@ import { handleImageProviders } from "./ai/image-provider-route.js";
 import { handleImageJobRoutes } from "./ai/image-job-route.js";
 import { handleImageJobReadinessRoute } from "./ai/image-job-readiness-route.js";
 import { handleImageOutputRoute } from "./ai/image-output-route.js";
+import { handleR2StorageDiagnosticRoute } from "./ai/r2-storage-diagnostic-route.js";
 import { handleBudgetReservationAuditRoute } from "./ai/budget-reservation-audit-route.js";
 import { handleObserverRoute } from "./agents/observer-route.js";
 import { handleObserverDashboardPageRoute } from "./agents/observer-dashboard-page.js";
@@ -344,6 +345,13 @@ async function localizeStudioResponse(response) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    const r2StorageDiagnosticResponse =
+      await handleR2StorageDiagnosticRoute(request, env);
+
+    if (r2StorageDiagnosticResponse) {
+      return r2StorageDiagnosticResponse;
+    }
 
     const budgetReservationAuditResponse =
       await handleBudgetReservationAuditRoute(request, env);
