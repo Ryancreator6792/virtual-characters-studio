@@ -157,6 +157,31 @@ test("reports disabled generation and provider without executing a job", async (
   assert.equal(job.status, "queued");
 });
 
+test("reports missing R2 storage through the readiness API", async () => {
+  const job = createQueuedJob();
+  const db = createMockDatabase(job);
+
+  const response = await handleImageJobReadinessRoute(
+    makeRequest("/api/image-jobs/7/readiness"),
+    createEnv(db, {
+      IMAGE_GENERATION_ENABLED: "true",
+      IMAGE_STORAGE: undefined
+    })
+  );
+
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.readiness.ready, false);
+  assert.ok(
+    body.readiness.reasons.some(
+      reason => reason.code === "storage_unavailable"
+    )
+  );
+  assert.equal(job.status, "queued");
+});
+
 test("does not report readiness when the job is not queued", async () => {
   const job = {
     ...createQueuedJob(),
