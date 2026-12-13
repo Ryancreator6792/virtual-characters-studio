@@ -1,4 +1,3 @@
-
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "virtual-characters-studio",
@@ -12,6 +11,12 @@
       "binding": "DB",
       "database_name": "virtual-characters-db",
       "database_id": "5ca631c3-ce1e-4b7d-82d5-1d64b18c113a"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "IMAGE_STORAGE",
+      "bucket_name": "vcs-character-images"
     }
   ]
 }
