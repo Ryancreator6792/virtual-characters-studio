@@ -9,6 +9,10 @@ import {
   cancelImageJob
 } from "./image-job-lifecycle.js";
 
+import {
+  buildStoredCharacterIdentityReference
+} from "../characters/character-identity-reference.js";
+
 function validateDatabase(db) {
   if (!db || typeof db.prepare !== "function") {
     throw new Error("A valid Cloudflare D1 database is required.");
@@ -44,26 +48,13 @@ function validateMetadata(metadata) {
   return metadata;
 }
 
-function buildPortraitPrompt(character) {
-  const name = character.name || "Original fictional character";
-  const description = character.description || "";
-  const appearance = character.appearance ||
-    "Create a distinctive and visually memorable appearance.";
-  const personality = character.personality ||
-    "Confident, expressive and charismatic.";
-
+function buildPortraitPrompt(identityReference) {
   return `
+${identityReference.prompt}
+
+PORTRAIT GENERATION DIRECTION:
 Create an exceptionally beautiful, premium-quality cinematic portrait
-of an original fictional character named ${name}.
-
-CHARACTER DESCRIPTION:
-${description}
-
-PHYSICAL APPEARANCE:
-${appearance}
-
-PERSONALITY:
-${personality}
+of the exact original fictional character defined above.
 
 VISUAL DIRECTION:
 High-end Hollywood fantasy and science-fiction character concept art.
@@ -75,8 +66,10 @@ Natural facial proportions, anatomically correct features.
 Shoulders-up portrait, face clearly visible and centered.
 Premium film production quality, photorealistic artistic finish.
 
-IMPORTANT:
-The character must have a recognizable and consistent appearance.
+IDENTITY CONSISTENCY RULES:
+Preserve the character name, core appearance, personality and backstory.
+Do not redesign the face, hair, wardrobe identity or defining visual traits.
+Do not introduce details that conflict with the identity reference.
 Create an original fictional design.
 No text, no letters, no logos, no watermark.
 `.trim();
@@ -99,9 +92,14 @@ export async function createCharacterPortraitJob({
     SELECT
       c.id,
       c.name,
+      c.character_type,
       c.description,
+      p.personality,
+      p.backstory,
       p.appearance,
-      p.personality
+      p.voice_description,
+      p.language,
+      p.target_audience
     FROM characters c
     LEFT JOIN character_profiles p
       ON p.character_id = c.id
@@ -113,12 +111,18 @@ export async function createCharacterPortraitJob({
     throw new Error("Character not found.");
   }
 
-  const prompt = buildPortraitPrompt(character);
+  const identityReference = buildStoredCharacterIdentityReference({
+    ...character,
+    character_type: character.character_type || "Original fictional character"
+  });
+  const prompt = buildPortraitPrompt(identityReference);
 
   const safeMetadata = {
     ...safeInputMetadata,
     characterName: character.name || null,
-    promptVersion: "portrait-v1"
+    promptVersion: "portrait-v2-identity-reference",
+    identitySchemaVersion: identityReference.schema_version,
+    identityCompleteness: identityReference.completeness
   };
 
   return createImageJob({
