@@ -76,6 +76,18 @@ test("rejects missing and too-short prompts", () => {
   }
 });
 
+test("reports unavailable image output storage", () => {
+  for (const storage of [undefined, {}, { get() {} }]) {
+    const result = inspectImageJobReadiness({
+      env: validEnv({ IMAGE_STORAGE: storage }),
+      job: validJob()
+    });
+
+    assert.equal(result.ready, false);
+    assert.ok(reasonCodes(result).includes("storage_unavailable"));
+  }
+});
+
 test("rejects generation when the owner-controlled flag is not true", () => {
   const result = inspectImageJobReadiness({
     env: validEnv({ IMAGE_GENERATION_ENABLED: "false" }),
