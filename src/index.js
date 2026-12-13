@@ -701,3 +701,31 @@ async function testToken(){
             error: error.message
           }, { status: 500 });
         }
+      }
+
+      // CLOUDFLARE AI TEST
+      if (path === "/api/ai/cloudflare-test") {
+        const result = await generateWithAI({
+          provider: "cloudflare",
+          task: "system_test",
+          input: {
+            message: "Reply with: Virtual Characters Studio AI is working."
+          }
+        }, { env });
+
+        return Response.json({
+          test: "successful",
+          result
+        });
+      }
+
+      return errorResponse("Not found.", 404);
+
+    } catch (error) {
+      return Response.json({
+        error: "Internal server error.",
+        message: error.message
+      }, { status: 500 });
+    }
+  }
+};
