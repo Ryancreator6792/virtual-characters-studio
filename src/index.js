@@ -8,6 +8,7 @@ import { mockAdapter } from "./ai/adapters/mock-adapter.js";
 import { cloudflareAdapter } from "./ai/adapters/cloudflare-adapter.js";
 import { generateWithAI } from "./ai/ai-service.js";
 import { prepareCharacterCreation } from "./characters/character-identity-service.js";
+import { handleCharacterIdentityReferenceRoute } from "./characters/character-identity-reference-route.js";
 
 if (!hasAdapter("mock")) registerAdapter("mock", mockAdapter);
 if (!hasAdapter("cloudflare")) registerAdapter("cloudflare", cloudflareAdapter);
@@ -310,6 +311,12 @@ export default {
     const path = url.pathname;
 
     try {
+    const identityReferenceResponse =
+      await handleCharacterIdentityReferenceRoute(request, env);
+
+    if (identityReferenceResponse) {
+      return identityReferenceResponse;
+    }
       if (path === "/") {
         return Response.json({
           name: "Virtual Characters Studio",
