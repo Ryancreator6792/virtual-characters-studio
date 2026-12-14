@@ -19,12 +19,24 @@ Context, permissions, data access, and language policy must remain separate betw
 
 ## 2. Language policy
 
+The platform supports exactly ten selectable AI conversation/content locales: English (en), Spanish (es), Brazilian Portuguese (pt-BR), German (de), French (fr), Russian (ru), Persian (fa), Arabic (ar), Turkish (tr), and Simplified Chinese (zh-CN). English is the global default except for the Owner Companion.
+
+| AI context | Default locale | Selection rule |
+|---|---|---|
+| Owner Companion on the management page | Persian (fa) | Owner may select any supported locale; this preference is isolated to the Owner Companion. |
+| Customer-facing Companion | English (en) | Uses the customer's own selected locale; falls back to English. |
+| Every platform AI agent, including all eleven existing agents | English (en) | Each agent's language preference is independent and may be changed to any supported locale. |
+| Every AI character created or provided by the platform | English (en) | Each character's language preference is independent and may be changed to any supported locale. |
+
+The Owner Companion's Persian preference must never cascade into agents, generated characters, customer-facing characters, or other users' sessions. A language setting is resolved only from the relevant context's own preference and its defined default; there is no implicit inheritance between contexts.
+
+Additional rules:
+
 - English is the canonical language for source code, internal identifiers, technical documentation, administration UI, system events, logs, diagnostics, and operational reports.
-- The existing ten supported customer locales remain: English, Spanish, Brazilian Portuguese, German, French, Russian, Persian, Arabic, Turkish, and Simplified Chinese.
-- Customer-facing guidance follows the user's selected supported locale.
-- The platform owner's Companion conversations use Persian by default, while technical identifiers, code, paths, logs, and exact error messages remain in English where precision requires it.
-- Locale selection must never change authorization, tool access, or system behavior.
-- English remains the fallback when a translation is missing.
+- Exact error text, file paths, identifiers, and code excerpts remain in English where required for technical precision, even when the Owner Companion explains them in Persian.
+- Locale selection must never change authorization, tool access, data scope, or system behavior.
+- Missing translations fall back to English; an unsupported locale falls back to the default for that specific context.
+- The same ten supported locales are available to Owner Companion, Customer Companion, platform agents, and platform AI characters.
 
 ## 3. Proactive behavior
 
