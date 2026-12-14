@@ -21,6 +21,7 @@ Use Cloudflare Access as the identity-aware entry layer for the Owner Companion.
 - The email is not returned to the browser, stored in D1, or included in the Companion session context.
 - Missing Access context, missing identity, provider errors, missing owner configuration, and identity mismatches fail closed.
 - The Owner Companion session endpoint is read-only. It does not read D1, invoke AI, write records, or execute tasks.
+- The Owner Companion overview endpoint reuses the existing read-only observer, task-queue, and AI-budget data sources. It requires the same verified Access owner identity and never writes to D1, invokes AI, executes tasks, or changes budgets.
 
 Cloudflare Access must be configured for the current Worker hostname and the path:
 
@@ -75,6 +76,7 @@ This phase does not remove or rotate `ADMIN_API_TOKEN`, change existing administ
 - No request header or request-body field can manufacture an Owner principal.
 - No identity email is returned in the session response.
 - The Owner Companion defaults to Persian and may select any of the ten supported locales.
+- The `/api/companion/owner/overview` endpoint returns read-only operational sections only to the verified owner identity.
 - The session is read-only and does not access D1, invoke AI, or execute agents.
 - Public homepage routes remain unchanged.
 - Customer identity and authorization remain separate and unimplemented.
