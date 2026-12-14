@@ -50,6 +50,9 @@ jobs:
       - name: Run admin read-route security tests
         run: node --experimental-default-type=module tests/admin-read-routes-security.test.mjs
 
+      - name: Run public homepage route tests
+        run: node --experimental-default-type=module tests/public-home-page.test.mjs
+
       - name: Run image adapter executor tests
         run: node --experimental-default-type=module tests/image-adapter-executor.test.mjs
 
