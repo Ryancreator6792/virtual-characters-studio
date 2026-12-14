@@ -6,6 +6,9 @@
   "ai": {
     "binding": "AI"
   },
+  "vars": {
+    "IMAGE_MAX_COST_USD": "0.015"
+  },
   "d1_databases": [
     {
       "binding": "DB",
