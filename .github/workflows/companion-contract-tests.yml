@@ -6,16 +6,20 @@ on:
       - main
     paths:
       - "src/companion/**"
+      - "src/i18n/ai-language-policy.js"
       - "tests/companion-contracts.test.mjs"
       - ".github/workflows/companion-contract-tests.yml"
+      - "docs/vcs-ai-companion-architecture.md"
 
   pull_request:
     branches:
       - main
     paths:
       - "src/companion/**"
+      - "src/i18n/ai-language-policy.js"
       - "tests/companion-contracts.test.mjs"
       - ".github/workflows/companion-contract-tests.yml"
+      - "docs/vcs-ai-companion-architecture.md"
 
   workflow_dispatch:
 
