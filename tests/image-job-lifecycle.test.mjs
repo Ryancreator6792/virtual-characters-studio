@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  createImageJob
+  createImageJob,
+  getImageJob
 } from "../src/ai/image-job-store.js";
 
 import {
@@ -253,19 +254,23 @@ test("cancels a queued job", async () => {
   assert.equal(result.job.attemptCount, 0);
 });
 
-test("cancels a processing job", async () => {
+test("does not cancel a job while image processing is active", async () => {
   const db = createMockD1();
   const job = await createQueuedJob(db);
 
   await markImageJobProcessing({ db, jobId: job.id });
 
-  const result = await cancelImageJob({
-    db,
-    jobId: job.id
-  });
+  await assert.rejects(
+    () => cancelImageJob({
+      db,
+      jobId: job.id
+    }),
+    /Invalid image job transition from "processing"/
+  );
 
-  assert.equal(result.job.status, "cancelled");
-  assert.equal(result.job.attemptCount, 1);
+  const current = await getImageJob({ db, jobId: job.id });
+  assert.equal(current.status, "processing");
+  assert.equal(current.attemptCount, 1);
 });
 
 test("rejects processing a job more than once", async () => {
