@@ -1,3 +1,6 @@
+import { resolveAiLanguagePreference } from "../i18n/ai-language-policy.js";
+import { AI_SUPPORTED_LOCALES } from "../i18n/ai-language-policy.js";
+
 /**
  * VCS AI Companion — Phase A contracts.
  *
@@ -7,18 +10,7 @@
  * authentication layer; never construct one from request-body fields.
  */
 
-export const COMPANION_SUPPORTED_LOCALES = Object.freeze([
-  "en",
-  "es",
-  "pt-BR",
-  "de",
-  "fr",
-  "ru",
-  "fa",
-  "ar",
-  "tr",
-  "zh-CN"
-]);
+export const COMPANION_SUPPORTED_LOCALES = AI_SUPPORTED_LOCALES;
 
 const OWNER_READ_CAPABILITIES = Object.freeze([
   "read_platform_health",
@@ -57,12 +49,6 @@ function cleanText(value, maxLength, fieldName) {
   return normalized.slice(0, maxLength);
 }
 
-function normalizeLocale(locale, fallback = "en") {
-  return COMPANION_SUPPORTED_LOCALES.includes(locale)
-    ? locale
-    : fallback;
-}
-
 /**
  * Build a scoped Companion context from a trusted, server-verified principal.
  * This is a contract validator, NOT an authentication mechanism.
@@ -90,10 +76,13 @@ export function createCompanionSessionContext({
   }
 
   const principalId = cleanText(principal.id, 160, "Principal id");
-  const selectedLocale = normalizeLocale(
-    locale || principal.locale,
-    principal.type === "owner" ? "fa" : "en"
-  );
+  const languageScope = principal.type === "owner"
+    ? "owner_companion"
+    : "customer_companion";
+  const selectedLocale = resolveAiLanguagePreference({
+    scope: languageScope,
+    locale: locale || principal.locale
+  }).locale;
 
   const voiceInputConsent = consent.voiceInput === true;
   const voiceOutputConsent = consent.voiceOutput === true;

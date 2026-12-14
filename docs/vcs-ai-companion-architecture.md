@@ -19,12 +19,24 @@ Context, permissions, data access, and language policy must remain separate betw
 
 ## 2. Language policy
 
+The platform supports exactly ten selectable AI conversation/content locales: English (en), Spanish (es), Brazilian Portuguese (pt-BR), German (de), French (fr), Russian (ru), Persian (fa), Arabic (ar), Turkish (tr), and Simplified Chinese (zh-CN). English is the global default except for the Owner Companion.
+
+| AI context | Default locale | Selection rule |
+|---|---|---|
+| Owner Companion on the management page | Persian (fa) | Owner may select any supported locale; this preference is isolated to the Owner Companion. |
+| Customer-facing Companion | English (en) | Uses the customer's own selected locale; falls back to English. |
+| Every platform AI agent, including all eleven existing agents | English (en) | Each agent's language preference is independent and may be changed to any supported locale. |
+| Every AI character created or provided by the platform | English (en) | Each character's language preference is independent and may be changed to any supported locale. |
+
+The Owner Companion's Persian preference must never cascade into agents, generated characters, customer-facing characters, or other users' sessions. A language setting is resolved only from the relevant context's own preference and its defined default; there is no implicit inheritance between contexts.
+
+Additional rules:
+
 - English is the canonical language for source code, internal identifiers, technical documentation, administration UI, system events, logs, diagnostics, and operational reports.
-- The existing ten supported customer locales remain: English, Spanish, Brazilian Portuguese, German, French, Russian, Persian, Arabic, Turkish, and Simplified Chinese.
-- Customer-facing guidance follows the user's selected supported locale.
-- The platform owner's Companion conversations use Persian by default, while technical identifiers, code, paths, logs, and exact error messages remain in English where precision requires it.
-- Locale selection must never change authorization, tool access, or system behavior.
-- English remains the fallback when a translation is missing.
+- Exact error text, file paths, identifiers, and code excerpts remain in English where required for technical precision, even when the Owner Companion explains them in Persian.
+- Locale selection must never change authorization, tool access, data scope, or system behavior.
+- Missing translations fall back to English; an unsupported locale falls back to the default for that specific context.
+- The same ten supported locales are available to Owner Companion, Customer Companion, platform agents, and platform AI characters.
 
 ## 3. Proactive behavior
 
@@ -105,7 +117,7 @@ Approval must be specific to the action, target, and material parameters. A gene
 
 The Companion is the user-facing coordinator and guide, not a substitute for specialist agents.
 
-It should delegate bounded tasks to existing agents through their established task and permission systems. It must preserve each agent's autonomy level, allowed tools, permissions, and approval requirements.
+It should delegate bounded tasks to existing agents through their established task and permission systems. It must preserve each agent's autonomy level, allowed tools, permissions, and approval requirements. Each agent's language preference is a separate setting and defaults to English.
 
 The existing System Observer and Technology Operator remain read-only specialist sources for operational monitoring and technical recommendations. The Companion may summarize their verified findings and prepare a handoff for the human technical lead.
 
@@ -144,7 +156,8 @@ The Companion must call existing domain services through explicit interfaces rat
 
 ### Phase A — Foundations
 - Finalize owner/customer context separation.
-- Define identity, session, locale, consent, and permission contracts.
+- Define trusted identity, session, locale, consent, and permission contracts.
+- Define independent language defaults for Owner Companion, Customer Companion, platform agents, and platform AI characters.
 - Define structured status and incident-report schemas.
 - Inventory existing health, observer, agent, task, budget, and deployment sources.
 - Keep all behavior read-only.
@@ -181,7 +194,7 @@ The Companion must call existing domain services through explicit interfaces rat
 - Secure by default; server-side authorization on every tool call.
 - Strict separation of owner and customer data.
 - English canonical operational records and identifiers.
-- Ten-locale customer experience with safe English fallback.
+- Ten-locale AI language selection with independent per-context preferences and safe English fallback except for the Owner Companion default.
 - Provider-independent voice and character interfaces.
 - No paid generation or third-party provider activation without explicit approval.
 - Accessible keyboard, screen-reader, caption, and text alternatives.
@@ -196,7 +209,9 @@ The first implementation milestone is complete only when:
 
 - The owner can open a protected Companion panel without exposing it publicly.
 - Owner-facing conversation defaults to Persian while administration UI and technical records remain English.
-- Customer guidance follows the selected supported locale.
+- Customer guidance follows the customer's selected supported locale, with English fallback.
+- Every platform AI agent and AI character defaults to English and can independently select any of the ten supported locales.
+- Changing the Owner Companion locale does not alter any agent, character, or customer locale.
 - The Companion can produce a verified, read-only operational briefing from existing sources.
 - It can create a structured incident handoff without changing production state.
 - It can initiate a deduplicated proactive notification from a verified event.
@@ -204,4 +219,4 @@ The first implementation milestone is complete only when:
 - All sensitive actions are denied unless a specific approval flow authorizes them.
 - Existing eleven agents and their permission rules remain unchanged.
 
-**Current implementation status:** This document records the approved direction only. No Companion runtime, voice provider, avatar service, paid integration, or new production permission is enabled by this decision.
+**Current implementation status:** Language defaults and session-language contracts are being formalized as pure, testable policy. No Companion runtime, voice provider, avatar service, paid integration, or new production permission is enabled by this decision.
