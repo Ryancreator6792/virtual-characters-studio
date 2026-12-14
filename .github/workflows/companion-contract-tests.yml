@@ -20,9 +20,12 @@ on:
     paths:
       - "src/companion/**"
       - "src/i18n/ai-language-policy.js"
+      - "src/entry.js"
       - "tests/companion-contracts.test.mjs"
+      - "tests/owner-companion-session-route.test.mjs"
       - ".github/workflows/companion-contract-tests.yml"
       - "docs/vcs-ai-companion-architecture.md"
+      - "docs/companion-authentication-architecture.md"
 
   workflow_dispatch:
 
