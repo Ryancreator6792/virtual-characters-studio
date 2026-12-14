@@ -1,5 +1,5 @@
 function renderPublicHomePage() {
-  return \`<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
@@ -167,7 +167,7 @@ a:focus-visible{outline:2px solid var(--gold-light);outline-offset:5px}
 </main>
 <footer class="shell site-footer"><span class="footer-mark">Virtual Characters Studio</span><span>Original worlds. Limitless stories.</span><span>© 2026 VCS</span></footer>
 </body>
-</html>\`;
+</html>`;
 }
 
 export function handlePublicHomePageRoute(request) {
