@@ -496,6 +496,46 @@ test("forwards the stored identity-aware prompt to the image adapter unchanged",
   assert.equal(receivedPrompt, identityPrompt);
 });
 
+
+test("does not re-run a job that is already processing", async () => {
+  const job = createJob({
+    status: "processing",
+    attemptCount: 1
+  });
+  let adapterCalls = 0;
+  let reservationReleaseCalls = 0;
+
+  const processor = createImageJobProcessor(
+    createSuccessfulDependencies(job, {
+      markImageJobProcessing: async () => {
+        throw new Error('Invalid image job transition from "processing".');
+      },
+
+      executeImageAdapter: async () => {
+        adapterCalls++;
+        throw new Error("The provider must not be called.");
+      },
+
+      releaseImageJobBudget: async () => {
+        reservationReleaseCalls++;
+        return { released: true };
+      }
+    })
+  );
+
+  const result = await processor({
+    env: createEnvironment(),
+    jobId: job.id
+  });
+
+  assert.equal(result.processed, false);
+  assert.equal(result.status, "conflict");
+  assert.equal(result.job.status, "processing");
+  assert.equal(adapterCalls, 0);
+  assert.equal(reservationReleaseCalls, 1);
+  assert.equal(job.attemptCount, 1);
+});
+
 console.log("Image job processor tests passed.");
 console.log("All provider and storage dependencies were mocked.");
 console.log("No real image model was executed.");
