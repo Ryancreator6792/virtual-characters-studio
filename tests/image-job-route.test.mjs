@@ -456,3 +456,66 @@ test("rejects a non-numeric image job list limit", async () => {
     "limit must be a positive integer."
   );
 });
+
+
+test("requires admin authorization for reconciliation inspection", async () => {
+  const { db } = createMockDatabase();
+
+  const response = await handleImageJobRoutes(
+    makeRequest("/api/admin/image-jobs/reconciliation", {
+      token: null
+    }),
+    createEnv(db)
+  );
+
+  assert.equal(response.status, 401);
+});
+
+test("rejects invalid stale age thresholds", async () => {
+  const { db } = createMockDatabase();
+
+  const response = await handleImageJobRoutes(
+    makeRequest("/api/admin/image-jobs/reconciliation?staleAfterMinutes=0"),
+    createEnv(db)
+  );
+
+  assert.equal(response.status, 400);
+});
+
+test("reports stale processing jobs without changing or exposing prompts", async () => {
+  const { db, jobs } = createMockDatabase();
+
+  const created = await handleImageJobRoutes(
+    makeRequest("/api/image-jobs", {
+      method: "POST",
+      body: { characterId: 1 }
+    }),
+    createEnv(db)
+  );
+  const createdBody = await responseJson(created);
+  const row = jobs.get(createdBody.job.id);
+
+  row.status = "processing";
+  row.attempt_count = 1;
+  row.started_at = "2020-01-01T00:00:00.000Z";
+  row.updated_at = "2020-01-01T00:00:00.000Z";
+
+  const response = await handleImageJobRoutes(
+    makeRequest("/api/admin/image-jobs/reconciliation?staleAfterMinutes=15"),
+    createEnv(db)
+  );
+  const body = await responseJson(response);
+
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.mode, "read_only");
+  assert.equal(body.automaticRecovery, false);
+  assert.equal(body.providerExecution, false);
+  assert.equal(body.processingJobsScanned, 1);
+  assert.equal(body.staleCount, 1);
+  assert.equal(body.jobs[0].id, createdBody.job.id);
+  assert.equal(body.jobs[0].status, "processing");
+  assert.equal(body.jobs[0].stale, true);
+  assert.equal(Object.hasOwn(body.jobs[0], "prompt"), false);
+  assert.equal(row.status, "processing");
+});
