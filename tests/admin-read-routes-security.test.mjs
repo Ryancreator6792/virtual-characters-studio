@@ -187,7 +187,7 @@ test("identity reference route returns stored identity to an authorized admin", 
 });
 
 test("identity reference route fails closed when the admin token is missing", async () => {
-  const state = makeEnv({ token: undefined });
+  const state = makeEnv({ token: null });
 
   const response = await handleCharacterIdentityReferenceRoute(
     request("/api/characters/1/identity-reference"),
