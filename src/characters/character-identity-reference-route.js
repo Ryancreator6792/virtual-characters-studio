@@ -35,6 +35,23 @@ export async function handleCharacterIdentityReferenceRoute(
     );
   }
 
+  if (!env.ADMIN_API_TOKEN) {
+    return Response.json(
+      { error: "Admin API token is not configured." },
+      { status: 503 }
+    );
+  }
+
+  if (
+    request.headers.get("Authorization") !==
+    `Bearer ${env.ADMIN_API_TOKEN}`
+  ) {
+    return Response.json(
+      { error: "Unauthorized." },
+      { status: 401 }
+    );
+  }
+
   if (!env.DB) {
     return Response.json(
       { error: "Database is not configured." },

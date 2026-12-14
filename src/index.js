@@ -405,6 +405,13 @@ async function testToken(){
       }
 
       if (path === "/api/db-check") {
+        if (method !== "GET") {
+          return errorResponse("Method not allowed.", 405);
+        }
+
+        const authError = await authorize(request, env);
+        if (authError) return authError;
+
         const result = await env.DB
           .prepare("SELECT COUNT(*) AS total FROM projects")
           .first();
@@ -417,6 +424,9 @@ async function testToken(){
 
       // LIST CHARACTERS
       if (path === "/api/characters" && method === "GET") {
+        const authError = await authorize(request, env);
+        if (authError) return authError;
+
         const characters = await listCharacters(env.DB);
 
         return Response.json({
@@ -535,6 +545,9 @@ async function testToken(){
         }
 
         if (method === "GET") {
+          const authError = await authorize(request, env);
+          if (authError) return authError;
+
           const character = await getCharacter(env.DB, id);
 
           if (!character) {
@@ -669,6 +682,13 @@ async function testToken(){
 
       // MOCK AI TEST
       if (path === "/api/ai/mock-test") {
+        if (method !== "POST") {
+          return errorResponse("Method not allowed.", 405);
+        }
+
+        const authError = await authorize(request, env);
+        if (authError) return authError;
+
         const result = await generateWithAI({
           provider: "mock",
           task: "system_test",
@@ -685,6 +705,13 @@ async function testToken(){
 
       // AI FAILURE TEST
       if (path === "/api/ai/failure-test") {
+        if (method !== "POST") {
+          return errorResponse("Method not allowed.", 405);
+        }
+
+        const authError = await authorize(request, env);
+        if (authError) return authError;
+
         try {
           await generateWithAI({
             provider: "mock",
@@ -712,6 +739,13 @@ async function testToken(){
 
       // CLOUDFLARE AI TEST
       if (path === "/api/ai/cloudflare-test") {
+        if (method !== "POST") {
+          return errorResponse("Method not allowed.", 405);
+        }
+
+        const authError = await authorize(request, env);
+        if (authError) return authError;
+
         const result = await generateWithAI({
           provider: "cloudflare",
           task: "system_test",

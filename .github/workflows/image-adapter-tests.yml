@@ -47,6 +47,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Run admin read-route security tests
+        run: node --experimental-default-type=module tests/admin-read-routes-security.test.mjs
+
       - name: Run image adapter executor tests
         run: node --experimental-default-type=module tests/image-adapter-executor.test.mjs
 
