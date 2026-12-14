@@ -185,6 +185,84 @@ export async function handleImageJobRoutes(request, env) {
     }, 414);
   }
 
+  const reconciliationPath = "/api/admin/image-jobs/reconciliation";
+
+  if (path === reconciliationPath) {
+    if (method !== "GET") {
+      return jsonResponse({ error: "Method not allowed." }, 405);
+    }
+
+    if (!isAuthorized(request, env)) {
+      return jsonResponse({ error: "Unauthorized." }, 401);
+    }
+
+    if (!env?.DB || typeof env.DB.prepare !== "function") {
+      return jsonResponse({ error: "Database is unavailable." }, 503);
+    }
+
+    const rawMinutes = url.searchParams.get("staleAfterMinutes") ?? "15";
+    const staleAfterMinutes = Number(rawMinutes);
+
+    if (
+      !Number.isSafeInteger(staleAfterMinutes) ||
+      staleAfterMinutes < 1 ||
+      staleAfterMinutes > 10080
+    ) {
+      return jsonResponse({
+        error: "staleAfterMinutes must be an integer between 1 and 10080."
+      }, 400);
+    }
+
+    try {
+      const processingJobs = await listCharacterPortraitJobs({
+        db: env.DB,
+        status: "processing",
+        limit: 100
+      });
+
+      const now = Date.now();
+      const thresholdMs = staleAfterMinutes * 60 * 1000;
+      const staleJobs = processingJobs
+        .map(job => {
+          const startedAtMs = Date.parse(job.startedAt || "");
+          const ageMs = Number.isFinite(startedAtMs)
+            ? Math.max(0, now - startedAtMs)
+            : null;
+
+          return {
+            id: job.id,
+            characterId: job.characterId,
+            providerId: job.providerId,
+            status: job.status,
+            attemptCount: job.attemptCount,
+            startedAt: job.startedAt,
+            updatedAt: job.updatedAt,
+            ageMinutes: ageMs === null
+              ? null
+              : Math.floor(ageMs / 60000),
+            stale: ageMs === null || ageMs >= thresholdMs
+          };
+        })
+        .filter(job => job.stale);
+
+      return jsonResponse({
+        success: true,
+        mode: "read_only",
+        automaticRecovery: false,
+        providerExecution: false,
+        staleAfterMinutes,
+        processingJobsScanned: processingJobs.length,
+        staleCount: staleJobs.length,
+        jobs: staleJobs,
+        note: "This endpoint only identifies potentially stale jobs. It does not retry, cancel, alter budgets, or change job status. Review provider, storage, and budget records before any manual decision."
+      });
+    } catch {
+      return jsonResponse({
+        error: "Image job reconciliation inspection failed."
+      }, 500);
+    }
+  }
+
   const collectionPath = "/api/image-jobs";
   const collectionMatch = path === collectionPath;
 
