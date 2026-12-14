@@ -19,10 +19,13 @@ function createDatabase({
     { id: 3, scope_type: "character", scope_id: 7 }
   ],
   existingReservation = null,
+  existingReservations = null,
   batchChanges = 1,
   updateChanges = 1
 } = {}) {
   const calls = [];
+  const reservationRows = existingReservations ??
+    (existingReservation ? [existingReservation] : []);
 
   const db = {
     calls,
@@ -49,7 +52,7 @@ function createDatabase({
           }
 
           if (sql.includes("FROM ai_budget_reservations")) {
-            return existingReservation;
+            return reservationRows[0] ?? null;
           }
 
           return null;
@@ -61,6 +64,12 @@ function createDatabase({
             sql,
             values: this.values
           });
+
+          if (sql.includes("FROM ai_budget_reservations r")) {
+            return {
+              results: reservationRows
+            };
+          }
 
           return {
             results: budgets
@@ -150,6 +159,80 @@ test("reserves image budget across global, project and character scopes", async 
 
   assert.ok(batch);
   assert.equal(batch.statements, 3);
+});
+
+test("recovers a complete active reservation after a duplicate request key", async () => {
+  const budgets = [
+    { id: 1, scope_type: "global", scope_id: 0, enabled: 1 },
+    { id: 2, scope_type: "project", scope_id: 3, enabled: 1 },
+    { id: 3, scope_type: "character", scope_id: 7, enabled: 1 }
+  ];
+
+  const existingReservations = budgets.map(budget => ({
+    budget_id: budget.id,
+    project_id: 3,
+    character_id: 7,
+    reserved_amount_usd: 0.05,
+    status: "reserved",
+    enabled: 1
+  }));
+
+  const db = createDatabase({
+    budgets,
+    existingReservations
+  });
+
+  const result = await reserveImageJobBudget({
+    env: createEnvironment({ DB: db }),
+    job: createJob(),
+    attempt: 1
+  });
+
+  assert.equal(result.allowed, true);
+  assert.equal(result.reserved, true);
+  assert.equal(result.reused, true);
+  assert.equal(result.reservedAmountUsd, 0.05);
+  assert.equal(result.budgetsReserved, 3);
+  assert.equal(
+    db.calls.some(call => call.type === "batch"),
+    false
+  );
+});
+
+test("does not reuse a duplicate reservation if any scope is no longer reserved", async () => {
+  const budgets = [
+    { id: 1, scope_type: "global", scope_id: 0, enabled: 1 },
+    { id: 2, scope_type: "project", scope_id: 3, enabled: 1 },
+    { id: 3, scope_type: "character", scope_id: 7, enabled: 1 }
+  ];
+
+  const existingReservations = budgets.map((budget, index) => ({
+    budget_id: budget.id,
+    project_id: 3,
+    character_id: 7,
+    reserved_amount_usd: 0.05,
+    status: index === 2 ? "completed" : "reserved",
+    enabled: 1
+  }));
+
+  const db = createDatabase({
+    budgets,
+    existingReservations
+  });
+
+  const result = await reserveImageJobBudget({
+    env: createEnvironment({ DB: db }),
+    job: createJob(),
+    attempt: 1
+  });
+
+  assert.equal(result.allowed, false);
+  assert.equal(result.reserved, false);
+  assert.equal(result.reason, "duplicate_request_key");
+  assert.equal(
+    db.calls.some(call => call.type === "batch"),
+    false
+  );
 });
 
 test("uses a different request key for each attempt", async () => {
