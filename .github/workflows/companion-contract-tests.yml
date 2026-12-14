@@ -9,6 +9,8 @@ on:
       - "src/entry.js"
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
+      - "tests/owner-permission-contracts.test.mjs"
+      - "docs/owner-companion-permission-model.md"
       - "docs/companion-authentication-architecture.md"
       - "src/i18n/ai-language-policy.js"
       - "tests/companion-contracts.test.mjs"
@@ -25,6 +27,8 @@ on:
       - "tests/companion-contracts.test.mjs"
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
+      - "tests/owner-permission-contracts.test.mjs"
+      - "docs/owner-companion-permission-model.md"
       - ".github/workflows/companion-contract-tests.yml"
       - "docs/vcs-ai-companion-architecture.md"
       - "docs/companion-authentication-architecture.md"
@@ -56,3 +60,6 @@ jobs:
 
       - name: Run Owner Companion read-only overview tests
         run: node --experimental-default-type=module tests/owner-companion-overview-route.test.mjs
+
+      - name: Run Owner Companion permission contract tests
+        run: node --experimental-default-type=module tests/owner-permission-contracts.test.mjs
