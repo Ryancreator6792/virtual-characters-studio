@@ -156,6 +156,26 @@ test("rejects an unknown provider", () => {
   assert.ok(reasonCodes(result).includes("unknown_provider"));
 });
 
+test("enables the registered provider only with its dedicated runtime flag", () => {
+  const disabled = inspectImageJobReadiness({
+    env: validEnv(),
+    job: validJob()
+  });
+
+  assert.ok(reasonCodes(disabled).includes("provider_disabled"));
+
+  const enabled = inspectImageJobReadiness({
+    env: validEnv({
+      IMAGE_PROVIDER_CLOUDFLARE_FLUX_ENABLED: "true"
+    }),
+    job: validJob()
+  });
+
+  assert.equal(enabled.ready, true);
+  assert.deepEqual(enabled.reasons, []);
+  assert.equal(enabled.provider.id, "cloudflare_flux");
+});
+
 test("rejects the registered provider while it is explicitly disabled", () => {
   const result = inspectImageJobReadiness({
     env: validEnv(),
