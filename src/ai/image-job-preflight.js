@@ -122,7 +122,7 @@ export function inspectImageJobReadiness({ env, job }) {
     };
   }
 
-  const provider = getImageProvider(providerId);
+  const provider = getImageProvider(providerId, env);
 
   if (!provider) {
     addReason(
