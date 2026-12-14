@@ -6,6 +6,9 @@ on:
       - main
     paths:
       - "src/companion/**"
+      - "src/entry.js"
+      - "tests/owner-companion-session-route.test.mjs"
+      - "docs/companion-authentication-architecture.md"
       - "src/i18n/ai-language-policy.js"
       - "tests/companion-contracts.test.mjs"
       - ".github/workflows/companion-contract-tests.yml"
@@ -17,9 +20,12 @@ on:
     paths:
       - "src/companion/**"
       - "src/i18n/ai-language-policy.js"
+      - "src/entry.js"
       - "tests/companion-contracts.test.mjs"
+      - "tests/owner-companion-session-route.test.mjs"
       - ".github/workflows/companion-contract-tests.yml"
       - "docs/vcs-ai-companion-architecture.md"
+      - "docs/companion-authentication-architecture.md"
 
   workflow_dispatch:
 
@@ -42,3 +48,6 @@ jobs:
 
       - name: Run Companion contract tests
         run: node --experimental-default-type=module tests/companion-contracts.test.mjs
+
+      - name: Run Owner Companion Access identity tests
+        run: node --experimental-default-type=module tests/owner-companion-session-route.test.mjs

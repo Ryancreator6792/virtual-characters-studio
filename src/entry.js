@@ -26,6 +26,7 @@ import { handleVisualExecutionPlanListRoute } from "./agents/visual-execution-pl
 import { handleAgentTaskTestPageRoute } from "./agents/agent-task-test-page.js";
 import { serializeBrowserI18nData } from "./i18n/browser.js";
 import { localizePortraitTestPageHtml } from "./i18n/portrait-test-page.js";
+import { handleOwnerCompanionSessionRoute } from "./companion/owner-companion-session-route.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -349,6 +350,15 @@ async function localizeStudioResponse(response) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    const ownerCompanionSessionResponse = await handleOwnerCompanionSessionRoute(
+      request,
+      env,
+      ctx?.access
+    );
+    if (ownerCompanionSessionResponse) {
+      return ownerCompanionSessionResponse;
+    }
 
     const publicHomePageResponse = handlePublicHomePageRoute(request);
     if (publicHomePageResponse) {
