@@ -11,6 +11,8 @@ import { handleR2StorageDiagnosticRoute } from "./ai/r2-storage-diagnostic-route
 import { handleBudgetReservationAuditRoute } from "./ai/budget-reservation-audit-route.js";
 import { handleObserverRoute } from "./agents/observer-route.js";
 import { handleObserverDashboardPageRoute } from "./agents/observer-dashboard-page.js";
+import { handleOwnerOperationsDashboardPageRoute } from "./agents/owner-operations-dashboard-page.js";
+import { handleOwnerOperationsDashboardRoute } from "./agents/owner-operations-dashboard-route.js";
 import { handleAgentTaskQueueDashboardPageRoute } from "./agents/agent-task-queue-dashboard-page.js";
 import { handleAgentTaskAllocationDashboardPageRoute } from "./agents/agent-task-allocation-dashboard-page.js";
 import { handleAgentTaskHistoryDashboardPageRoute } from "./agents/agent-task-history-dashboard-page.js";
@@ -374,6 +376,13 @@ export default {
       return agentTaskTestPageResponse;
     }
 
+    const ownerOperationsDashboardPageResponse =
+      await handleOwnerOperationsDashboardPageRoute(request);
+
+    if (ownerOperationsDashboardPageResponse) {
+      return ownerOperationsDashboardPageResponse;
+    }
+
     const observerDashboardResponse =
       await handleObserverDashboardPageRoute(request);
 
@@ -407,6 +416,13 @@ export default {
 
     if (visualReviewDashboardResponse) {
       return visualReviewDashboardResponse;
+    }
+
+    const ownerOperationsDashboardResponse =
+      await handleOwnerOperationsDashboardRoute(request, env);
+
+    if (ownerOperationsDashboardResponse) {
+      return ownerOperationsDashboardResponse;
     }
 
     const observerResponse = await handleObserverRoute(request, env);
