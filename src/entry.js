@@ -1,5 +1,6 @@
 
 import originalWorker from "./index.js";
+import { handlePublicHomePageRoute } from "./public/public-home-page.js";
 import { handleCharacterPortrait } from "./ai/image-route.js";
 import { handleImageProviders } from "./ai/image-provider-route.js";
 import { handleImageJobRoutes } from "./ai/image-job-route.js";
@@ -346,6 +347,11 @@ async function localizeStudioResponse(response) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    const publicHomePageResponse = handlePublicHomePageRoute(request);
+    if (publicHomePageResponse) {
+      return publicHomePageResponse;
+    }
 
     const r2StorageDiagnosticResponse =
       await handleR2StorageDiagnosticRoute(request, env);
