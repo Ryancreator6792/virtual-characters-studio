@@ -97,8 +97,8 @@ function createMockDatabase(character = {
           }
 
           if (sql.includes("UPDATE image_jobs")) {
-            const id = Number(bindings.at(-3));
-            const allowedStatuses = bindings.slice(-2);
+            const id = Number(bindings.at(-2));
+            const allowedStatuses = bindings.slice(-1);
             const job = jobs.get(id);
 
             if (
