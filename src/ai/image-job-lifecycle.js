@@ -161,7 +161,7 @@ export async function cancelImageJob({ db, jobId }) {
   return transitionJob({
     db,
     jobId,
-    allowedCurrentStatuses: ["queued", "processing"],
+    allowedCurrentStatuses: ["queued"],
     updateSql: `
       status = 'cancelled',
       completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
