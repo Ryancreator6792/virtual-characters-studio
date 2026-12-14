@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import worker from "../src/entry.js";
 
 function makeRequest(path = "/", method = "GET") {
-  return new Request(\`https://example.com\${path}\`, { method });
+  return new Request("https://example.com" + path, { method });
 }
 
 test("root route serves the public English fantasy homepage", async () => {
@@ -34,9 +34,9 @@ test("fantasy homepage artwork is self-contained and requests no external assets
   assert.match(html, /class="moon"/);
   assert.match(html, /class="floating-island"/);
   assert.match(html, /class="world-art realm"/);
-  assert.doesNotMatch(html, /<img\\b/i);
-  assert.doesNotMatch(html, /<script\\b/i);
-  assert.doesNotMatch(html, /https?:\\/\\//i);
+  assert.doesNotMatch(html, /<img\b/i);
+  assert.doesNotMatch(html, /<script\b/i);
+  assert.doesNotMatch(html, /https?:\/\//i);
 });
 
 test("public homepage applies browser security headers", async () => {
@@ -47,7 +47,7 @@ test("public homepage applies browser security headers", async () => {
   assert.equal(response.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin");
   assert.match(response.headers.get("Content-Security-Policy"), /default-src 'none'/);
   assert.match(response.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
-  assert.match(response.headers.get("Permissions-Policy"), /camera=\\(\\)/);
+  assert.match(response.headers.get("Permissions-Policy"), /camera=\(\)/);
 });
 
 test("public homepage does not call D1 or Workers AI", async () => {
@@ -72,7 +72,7 @@ test("root route supports HEAD without returning an HTML body", async () => {
 
   assert.equal(response.status, 200);
   assert.equal(body, "");
-  assert.match(response.headers.get("Content-Type"), /text\\/html/);
+  assert.match(response.headers.get("Content-Type"), /text\/html/);
 });
 
 test("root route rejects unsupported methods", async () => {
