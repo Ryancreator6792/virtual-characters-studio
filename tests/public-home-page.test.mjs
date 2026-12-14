@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import worker from "../src/entry.js";
 
 function makeRequest(path = "/", method = "GET") {
-  return new Request(`https://example.com${path}`, { method });
+  return new Request(\`https://example.com\${path}\`, { method });
 }
 
-test("root route serves the public English homepage", async () => {
+test("root route serves the public English fantasy homepage", async () => {
   const response = await worker.fetch(makeRequest(), {}, {});
   const html = await response.text();
 
@@ -15,10 +15,28 @@ test("root route serves the public English homepage", async () => {
   assert.match(response.headers.get("Content-Type"), /text\/html/);
   assert.match(html, /Create beyond/);
   assert.match(html, /A new era of storytelling/);
+  assert.match(html, /moonlit fantasy castle/);
+  assert.match(html, /Explore the worlds waiting to be imagined/);
+  assert.match(html, /Worlds of wonder/);
+  assert.match(html, /Icons in the making/);
+  assert.match(html, /Stories beyond limits/);
   assert.match(html, /Characters with depth/);
   assert.match(html, /One connected studio/);
   assert.match(html, /lang="en"/);
   assert.match(html, /dir="ltr"/);
+});
+
+test("fantasy homepage artwork is self-contained and requests no external assets", async () => {
+  const response = await worker.fetch(makeRequest(), {}, {});
+  const html = await response.text();
+
+  assert.match(html, /class="castle"/);
+  assert.match(html, /class="moon"/);
+  assert.match(html, /class="floating-island"/);
+  assert.match(html, /class="world-art realm"/);
+  assert.doesNotMatch(html, /<img\\b/i);
+  assert.doesNotMatch(html, /<script\\b/i);
+  assert.doesNotMatch(html, /https?:\\/\\//i);
 });
 
 test("public homepage applies browser security headers", async () => {
@@ -29,7 +47,7 @@ test("public homepage applies browser security headers", async () => {
   assert.equal(response.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin");
   assert.match(response.headers.get("Content-Security-Policy"), /default-src 'none'/);
   assert.match(response.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
-  assert.match(response.headers.get("Permissions-Policy"), /camera=\(\)/);
+  assert.match(response.headers.get("Permissions-Policy"), /camera=\\(\\)/);
 });
 
 test("public homepage does not call D1 or Workers AI", async () => {
@@ -37,18 +55,8 @@ test("public homepage does not call D1 or Workers AI", async () => {
   let aiCalls = 0;
 
   const env = {
-    DB: {
-      prepare() {
-        databaseCalls += 1;
-        throw new Error("Public homepage must not query D1.");
-      }
-    },
-    AI: {
-      async run() {
-        aiCalls += 1;
-        throw new Error("Public homepage must not invoke Workers AI.");
-      }
-    }
+    DB: { prepare() { databaseCalls += 1; throw new Error("Public homepage must not query D1."); } },
+    AI: { async run() { aiCalls += 1; throw new Error("Public homepage must not invoke Workers AI."); } }
   };
 
   const response = await worker.fetch(makeRequest(), env, {});
@@ -64,7 +72,7 @@ test("root route supports HEAD without returning an HTML body", async () => {
 
   assert.equal(response.status, 200);
   assert.equal(body, "");
-  assert.match(response.headers.get("Content-Type"), /text\/html/);
+  assert.match(response.headers.get("Content-Type"), /text\\/html/);
 });
 
 test("root route rejects unsupported methods", async () => {
@@ -90,4 +98,4 @@ test("internal Character Studio route remains separate", async () => {
   assert.doesNotMatch(html, /Create beyond/);
 });
 
-console.log("Public homepage route and security tests passed.");
+console.log("Public fantasy homepage route and security tests passed.");
