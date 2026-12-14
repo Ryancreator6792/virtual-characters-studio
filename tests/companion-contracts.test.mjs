@@ -138,7 +138,7 @@ test("incident report validates fields and produces a structured read-only hando
 });
 
 test("incident report rejects missing evidence and invalid timestamps", () => {
-  assert.throws(() => createCompanionIncidentReport({}), /Incident title/);
+  assert.throws(() => createCompanionIncidentReport({}), /Observed timestamp/);
   assert.throws(() => createCompanionIncidentReport({
     title: "Failure",
     component: "worker",
