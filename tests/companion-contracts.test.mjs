@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  AI_LANGUAGE_DEFAULTS,
+  resolveAiLanguagePreference
+} from "../src/i18n/ai-language-policy.js";
+import {
   COMPANION_SUPPORTED_LOCALES,
   createCompanionIncidentReport,
   createCompanionSessionContext
@@ -24,6 +28,23 @@ test("supported locale contract contains the ten approved locales", () => {
   assert.deepEqual(COMPANION_SUPPORTED_LOCALES, [
     "en", "es", "pt-BR", "de", "fr", "ru", "fa", "ar", "tr", "zh-CN"
   ]);
+});
+
+test("language defaults are independent for each AI context", () => {
+  assert.deepEqual(AI_LANGUAGE_DEFAULTS, {
+    owner_companion: "fa",
+    customer_companion: "en",
+    platform_agent: "en",
+    platform_character: "en"
+  });
+
+  assert.equal(resolveAiLanguagePreference({ scope: "platform_agent" }).locale, "en");
+  assert.equal(resolveAiLanguagePreference({ scope: "platform_character" }).locale, "en");
+  assert.equal(resolveAiLanguagePreference({ scope: "owner_companion" }).locale, "fa");
+  assert.equal(resolveAiLanguagePreference({ scope: "platform_agent", locale: "fa" }).locale, "fa");
+  assert.equal(resolveAiLanguagePreference({ scope: "platform_character", locale: "ru" }).locale, "ru");
+  assert.equal(resolveAiLanguagePreference({ scope: "customer_companion" }).locale, "en");
+  assert.throws(() => resolveAiLanguagePreference({ scope: "unknown" }), /Unsupported AI language scope/);
 });
 
 test("owner context defaults to Persian and is read-only", () => {
