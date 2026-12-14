@@ -17,23 +17,40 @@ const IMAGE_PROVIDERS = {
   }
 };
 
-export function getImageProvider(providerId) {
-  return IMAGE_PROVIDERS[providerId] ?? null;
+function isProviderEnabled(provider, env) {
+  if (provider.id === "cloudflare_flux") {
+    return env?.IMAGE_PROVIDER_CLOUDFLARE_FLUX_ENABLED === "true";
+  }
+
+  return provider.enabled === true;
 }
 
-export function listImageProviders() {
+export function getImageProvider(providerId, env = {}) {
+  const provider = IMAGE_PROVIDERS[providerId];
+
+  if (!provider) {
+    return null;
+  }
+
+  return {
+    ...provider,
+    enabled: isProviderEnabled(provider, env)
+  };
+}
+
+export function listImageProviders(env = {}) {
   return Object.values(IMAGE_PROVIDERS).map(provider => ({
     id: provider.id,
     name: provider.name,
     adapter: provider.adapter,
-    enabled: provider.enabled,
+    enabled: isProviderEnabled(provider, env),
     billingType: provider.billingType,
     capabilities: provider.capabilities
   }));
 }
 
 export function resolveImageProvider(env, providerId) {
-  const provider = getImageProvider(providerId);
+  const provider = getImageProvider(providerId, env);
 
   if (!provider) {
     throw new Error(`Unknown image provider: ${providerId}`);
