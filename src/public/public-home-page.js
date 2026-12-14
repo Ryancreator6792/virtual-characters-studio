@@ -85,7 +85,7 @@ a:focus-visible{outline:2px solid var(--gold-bright);outline-offset:5px}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}}
 </style>
 </head>
-<body>
+<body id="top">
 <header class="shell site-header">
   <a class="brand" href="/" aria-label="Virtual Characters Studio home">
     <span class="brand-mark" aria-hidden="true">V</span>
