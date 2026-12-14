@@ -147,7 +147,7 @@ test("admin read routes remain available with a valid token", async () => {
 });
 
 test("admin read routes fail closed when the admin token is not configured", async () => {
-  const state = makeEnv({ token: undefined });
+  const state = makeEnv({ token: null });
 
   const response = await worker.fetch(
     request("/api/characters"),
