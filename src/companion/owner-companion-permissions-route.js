@@ -128,6 +128,7 @@ async function handleRead(env, access) {
       readOnly: true,
       databaseWrites: false,
       permissionChanges: false,
+      permissionWritesEnabled: env?.OWNER_COMPANION_PERMISSION_WRITES_ENABLED === "true",
       actionExecution: false
     }
   });
