@@ -93,14 +93,14 @@ test("real local D1 batch commits grant and audit together and rolls both back o
     await DB.batch(migrationStatements.map(statement => DB.prepare(statement)));
 
     // Case 1: the audit insert itself fails. The preceding grant insert must roll back.
-    await DB.exec(`
+    await DB.prepare(`
       CREATE TRIGGER fail_owner_companion_audit_insert
       BEFORE INSERT ON owner_companion_audit_log
       WHEN NEW.event_type IN ('permission_changed', 'permission_revoked')
       BEGIN
         SELECT RAISE(ABORT, 'forced audit insert failure');
       END;
-    `);
+    `).run();
 
     let response = await submitPermissionChange(DB, {
       enabled: true,
@@ -114,7 +114,7 @@ test("real local D1 batch commits grant and audit together and rolls both back o
 
     // Case 2: the conditional audit SELECT returns no row. The NOT NULL guard
     // must fail and force the entire D1 batch to roll back.
-    await DB.exec(`
+    await DB.prepare(`
       CREATE TRIGGER mismatch_grant_timestamp_after_insert
       AFTER INSERT ON owner_companion_permission_grants
       BEGIN
@@ -122,7 +122,7 @@ test("real local D1 batch commits grant and audit together and rolls both back o
         SET updated_at = 'deliberately-mismatched'
         WHERE owner_id = NEW.owner_id AND capability = NEW.capability;
       END;
-    `);
+    `).run();
 
     response = await submitPermissionChange(DB, {
       enabled: true,
@@ -160,14 +160,14 @@ test("real local D1 batch commits grant and audit together and rolls both back o
 
     // Case 4: an audit failure while updating an existing grant must preserve
     // the previous enabled state and revision.
-    await DB.exec(`
+    await DB.prepare(`
       CREATE TRIGGER fail_owner_companion_audit_update
       BEFORE INSERT ON owner_companion_audit_log
       WHEN NEW.event_type = 'permission_revoked'
       BEGIN
         SELECT RAISE(ABORT, 'forced audit update failure');
       END;
-    `);
+    `).run();
 
     response = await submitPermissionChange(DB, {
       enabled: false,
