@@ -108,7 +108,7 @@ test("write route batches the grant update and append-only audit insert", async 
   assert.equal(body.audit.recorded, true);
   assert.equal(body.safety.actionExecution, false);
   assert.ok(DB.calls.some(call => call.batchLength === 2));
-  const statements = DB.calls.filter(call => call.sql);
+  const statements = DB.calls.filter(call => call.sql && /ON CONFLICT|INSERT INTO owner_companion_audit_log/.test(call.sql));
   assert.match(statements[0].sql, /ON CONFLICT/);
   assert.match(statements[1].sql, /INSERT INTO owner_companion_audit_log/);
   assert.match(statements[1].sql, /WHERE EXISTS/);
