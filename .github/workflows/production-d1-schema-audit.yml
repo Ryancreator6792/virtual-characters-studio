@@ -1,0 +1,119 @@
+name: VCS Production D1 Read-only Schema Audit
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/production-d1-schema-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-production-d1-readonly-schema-audit
+  cancel-in-progress: false
+
+jobs:
+  validate-workflow:
+    if: github.event_name == 'pull_request'
+    name: Validate fixed read-only audit definition
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Verify fixed Production identity and SELECT-only query
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const workflow = fs.readFileSync(".github/workflows/production-d1-schema-audit.yml", "utf8");
+          assert.match(workflow, /5ca631c3-ce1e-4b7d-82d5-1d64b18c113a/);
+          assert.match(workflow, /virtual-characters-db/);
+          assert.match(workflow, /CLOUDFLARE_D1_READ_TOKEN/);
+          assert.match(workflow, /SELECT type, name, tbl_name, sql FROM sqlite_schema/);
+          assert.doesNotMatch(workflow, /INSERT INTO|UPDATE\s+\w+|DELETE FROM|DROP TABLE|ALTER TABLE|CREATE TABLE/i);
+          console.log("Fixed Production identity and SELECT-only schema audit definition validated.");
+          NODE
+
+  production-readonly-audit:
+    if: github.event_name == 'workflow_dispatch'
+    name: Read Production D1 schema catalog without changing data
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_ACCOUNT_ID: b13bdf6258abca0765d2376a1414a9f6
+      D1_DATABASE_ID: 5ca631c3-ce1e-4b7d-82d5-1d64b18c113a
+      EXPECTED_DATABASE_NAME: virtual-characters-db
+      CLOUDFLARE_D1_READ_TOKEN: ${{ secrets.CLOUDFLARE_D1_READ_TOKEN }}
+    steps:
+      - name: Verify read-only token is present
+        shell: bash
+        run: |
+          if [ -z "${CLOUDFLARE_D1_READ_TOKEN}" ]; then
+            echo "::error::CLOUDFLARE_D1_READ_TOKEN is missing. No database request was made."
+            exit 1
+          fi
+
+      - name: Verify exact Production database identity and read schema catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+
+          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const databaseId = process.env.D1_DATABASE_ID;
+          const expectedName = process.env.EXPECTED_DATABASE_NAME;
+          const token = process.env.CLOUDFLARE_D1_READ_TOKEN;
+          const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}`;
+          const headers = {
+            "Authorization": `Bearer ${token}`,
+            "Content-Type": "application/json"
+          };
+
+          const identityResponse = await fetch(base, { method: "GET", headers });
+          const identity = await identityResponse.json();
+          assert.equal(identityResponse.status, 200, "Cloudflare database identity request failed.");
+          assert.equal(identity.success, true, "Cloudflare did not confirm database identity.");
+          assert.equal(identity.result?.name, expectedName, "Production database name mismatch.");
+          assert.equal(identity.result?.uuid, databaseId, "Production database ID mismatch.");
+          console.log("Verified exact Production D1 identity before SQL access.");
+
+          const sql = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE type IN ('table', 'index', 'trigger') AND name NOT LIKE 'sqlite_%' ORDER BY type, name";
+          assert.match(sql, /^SELECT\\b/i, "Audit query must be SELECT-only.");
+          const queryResponse = await fetch(`${base}/query`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ sql })
+          });
+          const queryPayload = await queryResponse.json();
+          assert.equal(queryResponse.status, 200, "Production schema query failed.");
+          assert.equal(queryPayload.success, true, "Cloudflare D1 query did not report success.");
+          const queryResult = queryPayload.result?.[0];
+          assert.equal(queryResult?.success, true, "D1 query result did not report success.");
+          assert.ok(Array.isArray(queryResult?.results), "Schema catalog result is missing.");
+          if (queryResult.meta?.rows_written !== undefined) {
+            assert.equal(queryResult.meta.rows_written, 0, "Read-only audit unexpectedly reports written rows.");
+          }
+
+          const objects = queryResult.results;
+          const counts = Object.fromEntries(["table", "index", "trigger"].map(type => [
+            type, objects.filter(object => object.type === type).length
+          ]));
+          const migrationLedger = objects.some(object => object.type === "table" && object.name === "d1_migrations");
+          console.log("READ-ONLY PRODUCTION SCHEMA AUDIT RESULT");
+          console.log(JSON.stringify({
+            database: expectedName,
+            databaseId,
+            queryType: "SELECT",
+            rowsWritten: queryResult.meta?.rows_written ?? 0,
+            schemaObjectCounts: counts,
+            d1MigrationsTablePresent: migrationLedger,
+            schemaObjects: objects
+          }, null, 2));
+          console.log("No INSERT, UPDATE, DELETE, DDL, migration, or schema mutation was issued.");
+          NODE
