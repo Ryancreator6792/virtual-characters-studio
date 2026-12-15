@@ -41,6 +41,7 @@ jobs:
         run: npx wrangler deploy --dry-run --config wrangler.nonprod-test.jsonc --outdir /tmp/vcs-nonprod-d1-dry-run
 
   remote-nonprod-d1-test:
+    if: github.event_name == 'workflow_dispatch'
     name: Apply migration and verify remote D1 batch atomicity
     runs-on: ubuntu-latest
     timeout-minutes: 10
