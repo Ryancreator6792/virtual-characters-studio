@@ -26,6 +26,29 @@ function makeAccess() {
   };
 }
 
+function splitMigrationStatements(sql) {
+  const statements = [];
+  let lines = [];
+  let inTrigger = false;
+
+  for (const line of sql.split(/\\r?\\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("--")) continue;
+
+    if (trimmed.startsWith("CREATE TRIGGER")) inTrigger = true;
+    lines.push(line);
+
+    if (inTrigger ? trimmed === "END;" : trimmed.endsWith(";")) {
+      statements.push(lines.join("\\n").trim().replace(/;$/, ""));
+      lines = [];
+      inTrigger = false;
+    }
+  }
+
+  assert.equal(lines.length, 0, "Migration parser found an incomplete SQL statement.");
+  return statements;
+}
+
 async function submitPermissionChange(DB, { enabled, expectedRevision }) {
   return handleOwnerCompanionPermissionsRoute(
     makeRequest({ enabled, expectedRevision }),
@@ -65,7 +88,9 @@ test("real local D1 batch commits grant and audit together and rolls both back o
       new URL("../migrations/0005_owner_companion_permission_storage.sql", import.meta.url),
       "utf8"
     );
-    await DB.exec(migration);
+    const migrationStatements = splitMigrationStatements(migration);
+    assert.ok(migrationStatements.length >= 8, "Expected the full permission storage migration.");
+    await DB.batch(migrationStatements.map(statement => DB.prepare(statement)));
 
     // Case 1: the audit insert itself fails. The preceding grant insert must roll back.
     await DB.exec(`
