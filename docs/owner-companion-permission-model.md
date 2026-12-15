@@ -1,6 +1,6 @@
 # Owner Companion Permission Model
 
-**Status:** Permission catalog and production storage are in place. Authenticated read-only status API, owner-only read-only settings page, and paginated owner-only audit history API are implemented. The single-capability write API remains feature-disabled unless the Worker environment explicitly sets `OWNER_COMPANION_PERMISSION_WRITES_ENABLED=true`. No production permission grants are enabled.
+**Status:** Permission catalog and production storage are in place. Authenticated read-only status API, owner-only read-only settings page, paginated owner-only audit history API, and owner-only read-only audit history dashboard are implemented. The single-capability write API remains feature-disabled unless the Worker environment explicitly sets `OWNER_COMPANION_PERMISSION_WRITES_ENABLED=true`. No production permission grants are enabled.
 **Scope:** Owner Companion only. Customer permissions and specialist-agent autonomy remain separate.
 
 ## 1. Security defaults
@@ -43,6 +43,7 @@ A permission grant never authorizes paid spending, publishing, security changes,
 - `GET /api/companion/owner/permissions` returns the catalog and persisted grant state.
 - `PUT /api/companion/owner/permissions` changes exactly one known capability.
 - `GET /api/companion/owner/audit` returns a paginated, sanitized audit history; it never mutates audit records.
+- `GET /api/companion/owner/audit-history` serves the protected read-only dashboard. It fetches the audit API using GET only; filters are explicitly limited to the currently loaded page.
 - PUT requires `capability`, boolean `enabled`, and `expectedRevision`; unknown fields and capability names are rejected.
 - Revision checks prevent stale updates and lost concurrent writes.
 - The grant update and append-only audit insert are submitted together using D1 `batch()`; the audit insert is conditional on the exact revision and timestamp written by that request.
@@ -76,6 +77,7 @@ Each permission change records event ID, UTC timestamp, stable internal owner ac
 
 ### Stage 3 — Protected settings interface
 - [x] Owner-only settings page; show scope, risk, default state, and approval policy.
+- [x] Owner-only read-only audit history dashboard with safe event rendering, page navigation, and current-page filters.
 - [ ] Explicit save confirmation and immediate revoke; deliberately not present in the read-only first release.
 - [x] No unauthenticated settings exposure; page is served under the existing Cloudflare Access-protected owner path.
 
