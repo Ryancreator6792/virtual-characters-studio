@@ -58,7 +58,7 @@ test("settings page rejects non-owner identity", async () => {
   assert.equal(response.status, 403);
 });
 
-test("settings page authenticates owner and serves read-only interface without D1 access", async () => {
+test("settings page renders owner-confirmed controls but never accesses D1 directly", async () => {
   let databaseCalls = 0;
   const response = await handleOwnerCompanionSettingsPageRoute(
     makeRequest(),
@@ -78,19 +78,20 @@ test("settings page authenticates owner and serves read-only interface without D
   assert.equal(response.status, 200);
   assert.match(html, /Owner Companion Settings/);
   assert.match(html, /Permission catalog/);
-  assert.match(html, /Read-only setup stage/);
-  assert.match(html, /api\/companion\/owner\/permissions/);
-  assert.match(html, /method:"GET"/);
-  assert.doesNotMatch(html, /method:"PUT"/);
-  assert.doesNotMatch(html, /type="checkbox"/);
-  assert.doesNotMatch(html, /<button\b/i);
+  assert.match(html, /Confirm permission change/);
+  assert.match(html, /expectedRevision/);
+  assert.match(html, /method:"PUT"/);
+  assert.match(html, /permissionWritesEnabled===true/);
+  assert.match(html, /dialog\.showModal\(\)/);
+  assert.match(html, /audit-history/);
+  assert.match(html, /textContent/);
   assert.equal(databaseCalls, 0);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal(response.headers.get("X-Frame-Options"), "DENY");
   assert.match(response.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
 });
 
-test("main Worker serves the settings page through the existing protected owner route", async () => {
+test("main Worker serves the authenticated settings page", async () => {
   const response = await worker.fetch(
     makeRequest(),
     { OWNER_ACCESS_EMAIL: OWNER_EMAIL },
@@ -100,6 +101,8 @@ test("main Worker serves the settings page through the existing protected owner 
 
   assert.equal(response.status, 200);
   assert.match(html, /Owner Companion Settings/);
+  assert.match(html, /Enable permission/);
+  assert.match(html, /Revoke permission/);
 });
 
-console.log("Owner Companion read-only settings page tests passed.");
+console.log("Owner Companion settings controls tests passed.");
