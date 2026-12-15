@@ -31,7 +31,7 @@ function splitMigrationStatements(sql) {
   let lines = [];
   let inTrigger = false;
 
-  for (const line of sql.split(/\\r?\\n/)) {
+  for (const line of sql.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("--")) continue;
 
@@ -39,7 +39,7 @@ function splitMigrationStatements(sql) {
     lines.push(line);
 
     if (inTrigger ? trimmed === "END;" : trimmed.endsWith(";")) {
-      statements.push(lines.join("\\n").trim().replace(/;$/, ""));
+      statements.push(lines.join("\n").trim().replace(/;$/, ""));
       lines = [];
       inTrigger = false;
     }
