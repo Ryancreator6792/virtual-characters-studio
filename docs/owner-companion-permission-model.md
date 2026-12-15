@@ -1,6 +1,6 @@
 # Owner Companion Permission Model
 
-**Status:** Permission contract defined; production D1 storage objects manually applied and verified; Wrangler migration-ledger reconciliation is pending; the authenticated read-only permission-status API is being added. Permission writes, runtime enforcement, and settings UI are not enabled.
+**Status:** Permission contract defined; production D1 storage objects manually applied and verified; Wrangler migration-ledger reconciliation is pending; the authenticated read-only permission-status API is implemented in the current review branch. Permission writes, runtime enforcement, and settings UI are not enabled.
 **Scope:** Owner Companion only. Customer permissions and specialist-agent autonomy remain separate.
 
 ## 1. Security defaults

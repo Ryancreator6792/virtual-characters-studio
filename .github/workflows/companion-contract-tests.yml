@@ -31,6 +31,7 @@ on:
       - "tests/companion-contracts.test.mjs"
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
+      - "tests/owner-companion-permissions-route.test.mjs"
       - "tests/owner-permission-contracts.test.mjs"
       - "tests/owner-permission-storage-migration.test.mjs"
       - "docs/owner-companion-permission-model.md"
