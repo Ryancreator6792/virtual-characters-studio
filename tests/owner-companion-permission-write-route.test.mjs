@@ -112,6 +112,7 @@ test("write route batches the grant update and append-only audit insert", async 
   assert.match(statements[0].sql, /ON CONFLICT/);
   assert.match(statements[1].sql, /INSERT INTO owner_companion_audit_log/);
   assert.match(statements[1].sql, /WHERE EXISTS/);
+  assert.equal(body.permission.updatedAt, statements[0].values[2]);
 });
 
 test("write route fails closed if the audit insert reports no committed row", async () => {
