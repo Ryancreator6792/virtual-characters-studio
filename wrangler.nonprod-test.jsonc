@@ -2,7 +2,12 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "vcs-owner-companion-d1-test",
   "main": "tests/remote-nonprod-d1-test-worker.js",
-  "compatibility_date": "2026-12-16",
+  "compatibility_date": "2026-12-15",
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true }
+  },
   "d1_databases": [
     {
       "binding": "TEST_DB",
