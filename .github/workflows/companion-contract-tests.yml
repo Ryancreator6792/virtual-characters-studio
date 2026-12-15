@@ -7,9 +7,11 @@ on:
     paths:
       - "src/companion/**"
       - "src/entry.js"
+      - "migrations/0005_owner_companion_permission_storage.sql"
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
       - "tests/owner-permission-contracts.test.mjs"
+      - "tests/owner-permission-storage-migration.test.mjs"
       - "docs/owner-companion-permission-model.md"
       - "docs/companion-authentication-architecture.md"
       - "src/i18n/ai-language-policy.js"
@@ -24,10 +26,12 @@ on:
       - "src/companion/**"
       - "src/i18n/ai-language-policy.js"
       - "src/entry.js"
+      - "migrations/0005_owner_companion_permission_storage.sql"
       - "tests/companion-contracts.test.mjs"
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
       - "tests/owner-permission-contracts.test.mjs"
+      - "tests/owner-permission-storage-migration.test.mjs"
       - "docs/owner-companion-permission-model.md"
       - ".github/workflows/companion-contract-tests.yml"
       - "docs/vcs-ai-companion-architecture.md"
@@ -63,3 +67,6 @@ jobs:
 
       - name: Run Owner Companion permission contract tests
         run: node --experimental-default-type=module tests/owner-permission-contracts.test.mjs
+
+      - name: Run Owner Companion permission storage migration tests
+        run: node --experimental-default-type=module tests/owner-permission-storage-migration.test.mjs
