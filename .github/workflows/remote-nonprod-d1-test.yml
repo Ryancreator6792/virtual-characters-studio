@@ -158,3 +158,9 @@ jobs:
           console.log("Remote non-production D1 migration and atomicity suite passed.");
           console.log(JSON.stringify(payload.result, null, 2));
           NODE
+
+      - name: Remove temporary test runner secret
+        if: always()
+        shell: bash
+        run: |
+          printf 'y\\n' | npx wrangler secret delete D1_TEST_RUNNER_TOKEN --config wrangler.nonprod-test.jsonc || true
