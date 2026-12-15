@@ -163,4 +163,4 @@ jobs:
         if: always()
         shell: bash
         run: |
-          printf 'y\\n' | npx wrangler secret delete D1_TEST_RUNNER_TOKEN --config wrangler.nonprod-test.jsonc || true
+          printf 'y\n' | npx wrangler secret delete D1_TEST_RUNNER_TOKEN --config wrangler.nonprod-test.jsonc || true
