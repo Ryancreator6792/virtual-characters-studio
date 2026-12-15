@@ -1,6 +1,6 @@
 # Owner Companion Permission Model
 
-**Status:** Permission catalog and production storage are in place. Authenticated read-only status is live. The single-capability write API is under review and remains feature-disabled unless the Worker environment explicitly sets `OWNER_COMPANION_PERMISSION_WRITES_ENABLED=true`. No production permission grants are enabled.
+**Status:** Permission catalog and production storage are in place. Authenticated read-only status API and owner-only read-only settings page are implemented. The single-capability write API remains feature-disabled unless the Worker environment explicitly sets `OWNER_COMPANION_PERMISSION_WRITES_ENABLED=true`. No production permission grants are enabled.
 **Scope:** Owner Companion only. Customer permissions and specialist-agent autonomy remain separate.
 
 ## 1. Security defaults
@@ -66,9 +66,9 @@ Each permission change records event ID, UTC timestamp, stable internal owner ac
 - [ ] Validate D1 batch behavior against non-production D1 before enabling the feature flag.
 
 ### Stage 3 — Protected settings interface
-- [ ] Owner-only settings page; show scope, risk, default, and approval policy.
-- [ ] Explicit save confirmation and immediate revoke.
-- [ ] No unauthenticated settings exposure.
+- [x] Owner-only settings page; show scope, risk, default state, and approval policy.
+- [ ] Explicit save confirmation and immediate revoke; deliberately not present in the read-only first release.
+- [x] No unauthenticated settings exposure; page is served under the existing Cloudflare Access-protected owner path.
 
 ### Stage 4 — Server-side enforcement
 - [ ] Integrate checks into one low-risk operation at a time.
