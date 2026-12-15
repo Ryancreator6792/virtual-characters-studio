@@ -1,6 +1,6 @@
 # Owner Companion Permission Model
 
-**Status:** Permission contract defined; D1 storage migration prepared but not applied; runtime enforcement and settings UI are not enabled.
+**Status:** Permission contract defined; production D1 storage objects manually applied and verified; Wrangler migration-ledger reconciliation is pending; the authenticated read-only permission-status API is being added. Permission writes, runtime enforcement, and settings UI are not enabled.
 **Scope:** Owner Companion only. Customer permissions and specialist-agent autonomy remain separate.
 
 ## 1. Security defaults
@@ -70,8 +70,10 @@ Never write access tokens, secrets, raw credentials, or full sensitive customer 
 ### Stage 2 — Persistent owner settings and audit log
 - [x] Add D1 migration for owner permission state and append-only audit events (`0005_owner_companion_permission_storage.sql`).
 - [x] Add migration contract tests and run them in the Companion workflow.
-- [ ] Apply the migration to the production D1 database only after the PR is reviewed and merged and the owner explicitly confirms the database operation.
-- [ ] Implement parameterized, transactional permission reads/writes and append-only audit event insertion.
+- [x] Apply the migration SQL to production D1 after PR merge and explicit owner approval; tables, indexes, and append-only triggers were verified in the Cloudflare D1 Console.
+- [ ] Reconcile the Wrangler D1 migration ledger from a trusted local or CI environment; do not create or edit `d1_migrations` manually.
+- [ ] Implement transactional permission writes and append-only audit event insertion.
+- [x] Add an authenticated read-only endpoint that reports all grants and treats missing rows as disabled.
 - Do not store identity-provider email or credentials.
 - Read and write settings only after Cloudflare Access owner verification.
 
@@ -95,4 +97,4 @@ Never write access tokens, secrets, raw credentials, or full sensitive customer 
 
 ## 6. Current implementation boundary
 
-The permission catalog and pure policy resolver do not connect to D1, change any API, alter the Owner Companion session, or execute actions. The new migration defines disabled-by-default owner grant storage and an append-only audit table, but preparing the migration file does not apply it to D1. No runtime route reads or writes these tables yet. The migration must be reviewed, merged, and separately approved before any production D1 application.
+The permission catalog and pure policy resolver define the fixed allowlist and fail-closed policy. Production D1 now contains the migration's two tables, four indexes, and two append-only audit triggers; no grant rows exist, so all capabilities remain disabled. The authenticated permissions-status route only reads persisted grants and never writes defaults or changes permissions. Wrangler migration-ledger reconciliation remains pending. No runtime route writes grants or audit events, and no action-enforcement route consumes these grants yet.

@@ -28,6 +28,7 @@ import { serializeBrowserI18nData } from "./i18n/browser.js";
 import { localizePortraitTestPageHtml } from "./i18n/portrait-test-page.js";
 import { handleOwnerCompanionSessionRoute } from "./companion/owner-companion-session-route.js";
 import { handleOwnerCompanionOverviewRoute } from "./companion/owner-companion-overview-route.js";
+import { handleOwnerCompanionPermissionsRoute } from "./companion/owner-companion-permissions-route.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -368,6 +369,12 @@ export default {
     );
     if (ownerCompanionOverviewResponse) {
       return ownerCompanionOverviewResponse;
+    }
+
+    const ownerCompanionPermissionsResponse =
+      await handleOwnerCompanionPermissionsRoute(request, env, ctx?.access);
+    if (ownerCompanionPermissionsResponse) {
+      return ownerCompanionPermissionsResponse;
     }
 
     const publicHomePageResponse = handlePublicHomePageRoute(request);

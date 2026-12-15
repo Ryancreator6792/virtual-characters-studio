@@ -10,6 +10,7 @@ on:
       - "migrations/0005_owner_companion_permission_storage.sql"
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
+      - "tests/owner-companion-permissions-route.test.mjs"
       - "tests/owner-permission-contracts.test.mjs"
       - "tests/owner-permission-storage-migration.test.mjs"
       - "docs/owner-companion-permission-model.md"
@@ -64,6 +65,9 @@ jobs:
 
       - name: Run Owner Companion read-only overview tests
         run: node --experimental-default-type=module tests/owner-companion-overview-route.test.mjs
+
+      - name: Run Owner Companion read-only permission route tests
+        run: node --experimental-default-type=module tests/owner-companion-permissions-route.test.mjs
 
       - name: Run Owner Companion permission contract tests
         run: node --experimental-default-type=module tests/owner-permission-contracts.test.mjs
