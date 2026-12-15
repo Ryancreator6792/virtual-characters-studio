@@ -1,6 +1,13 @@
 name: VCS Remote Nonprod D1 Migration and Atomicity Test
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "tests/remote-nonprod-d1-test-worker.js"
+      - "wrangler.nonprod-test.jsonc"
+      - "migrations/0005_owner_companion_permission_storage.sql"
+      - ".github/workflows/remote-nonprod-d1-test.yml"
   workflow_dispatch:
 
 permissions:
@@ -11,6 +18,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-isolated-test-worker:
+    name: Validate isolated test Worker without Cloudflare credentials
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Wrangler
+        run: npm install --no-save --no-package-lock wrangler@4
+
+      - name: Validate Worker JavaScript syntax
+        run: node --experimental-default-type=module --check tests/remote-nonprod-d1-test-worker.js
+
+      - name: Validate isolated Worker bundle and configuration
+        run: npx wrangler deploy --dry-run --config wrangler.nonprod-test.jsonc --outdir /tmp/vcs-nonprod-d1-dry-run
+
   remote-nonprod-d1-test:
     name: Apply migration and verify remote D1 batch atomicity
     runs-on: ubuntu-latest
