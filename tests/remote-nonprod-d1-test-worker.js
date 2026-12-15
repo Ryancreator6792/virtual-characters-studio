@@ -1,6 +1,4 @@
 import migrationSql from "../migrations/0005_owner_companion_permission_storage.sql";
-import { handleOwnerCompanionPermissionsRoute } from "../src/companion/owner-companion-permissions-route.js";
-
 const RUN_PATH = "/__internal/nonprod-d1-test/run";
 const EXPECTED_DATABASE_NAME = "vcs-owner-companion-nonprod";
 
