@@ -53,8 +53,11 @@ async function getAuditCount(DB) {
 
 test("real local D1 batch commits grant and audit together and rolls both back on audit failures", async () => {
   const miniflare = new Miniflare({
-    compatibilityDate: "2026-12-15",
-    d1Databases: { DB: "owner-companion-permission-integration" }
+    workers: [{
+      name: "owner-companion-d1-test",
+      compatibilityDate: "2026-12-15",
+      d1Databases: { DB: "owner-companion-permission-integration" }
+    }]
   });
 
   try {
