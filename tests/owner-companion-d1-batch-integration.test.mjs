@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { Miniflare } from "miniflare";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 import {
   handleOwnerCompanionPermissionsRoute
@@ -52,13 +52,12 @@ async function getAuditCount(DB) {
 }
 
 test("real local D1 batch commits grant and audit together and rolls both back on audit failures", async () => {
-  const miniflare = new Miniflare({
-    workers: [{
-      name: "owner-companion-d1-test",
-      compatibilityDate: "2026-12-15",
-      d1Databases: { DB: "owner-companion-permission-integration" }
-    }]
-  });
+  const miniflare = new Miniflare(convertV4MiniflareOptions({
+    modules: true,
+    script: "",
+    compatibilityDate: "2026-12-15",
+    d1Databases: { DB: "owner-companion-permission-integration" }
+  }));
 
   try {
     const DB = await miniflare.getD1Database("DB");
