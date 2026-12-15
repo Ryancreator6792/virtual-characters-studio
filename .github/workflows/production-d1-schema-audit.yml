@@ -34,8 +34,10 @@ jobs:
           assert.match(workflow, /5ca631c3-ce1e-4b7d-82d5-1d64b18c113a/);
           assert.match(workflow, /virtual-characters-db/);
           assert.match(workflow, /CLOUDFLARE_D1_READ_TOKEN/);
-          assert.match(workflow, /SELECT type, name, tbl_name, sql FROM sqlite_schema/);
-          assert.doesNotMatch(workflow, /INSERT INTO|UPDATE\s+\w+|DELETE FROM|DROP TABLE|ALTER TABLE|CREATE TABLE/i);
+          const sqlLine = workflow.match(/const sql = "([^"]+)"/);
+          assert.ok(sqlLine, "Fixed schema query is missing.");
+          assert.match(sqlLine[1], /^SELECT\b/i);
+          assert.doesNotMatch(sqlLine[1], /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)\b/i);
           console.log("Fixed Production identity and SELECT-only schema audit definition validated.");
           NODE
 
@@ -84,7 +86,7 @@ jobs:
           console.log("Verified exact Production D1 identity before SQL access.");
 
           const sql = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE type IN ('table', 'index', 'trigger') AND name NOT LIKE 'sqlite_%' ORDER BY type, name";
-          assert.match(sql, /^SELECT\\b/i, "Audit query must be SELECT-only.");
+          assert.match(sql, /^SELECT\b/i, "Audit query must be SELECT-only.");
           const queryResponse = await fetch(`${base}/query`, {
             method: "POST",
             headers,
