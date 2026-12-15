@@ -1,6 +1,6 @@
 # Owner Companion Permission Model
 
-**Status:** Permission contract defined; runtime enforcement and settings UI are not enabled.
+**Status:** Permission contract defined; D1 storage migration prepared but not applied; runtime enforcement and settings UI are not enabled.
 **Scope:** Owner Companion only. Customer permissions and specialist-agent autonomy remain separate.
 
 ## 1. Security defaults
@@ -68,8 +68,10 @@ Never write access tokens, secrets, raw credentials, or full sensitive customer 
 - Add unit tests without changing runtime behavior.
 
 ### Stage 2 — Persistent owner settings and audit log
-- Add D1 migration for owner permission state and append-only audit events.
-- Use parameterized SQL and transactional/batched updates where supported.
+- [x] Add D1 migration for owner permission state and append-only audit events (`0005_owner_companion_permission_storage.sql`).
+- [x] Add migration contract tests and run them in the Companion workflow.
+- [ ] Apply the migration to the production D1 database only after the PR is reviewed and merged and the owner explicitly confirms the database operation.
+- [ ] Implement parameterized, transactional permission reads/writes and append-only audit event insertion.
 - Do not store identity-provider email or credentials.
 - Read and write settings only after Cloudflare Access owner verification.
 
@@ -93,4 +95,4 @@ Never write access tokens, secrets, raw credentials, or full sensitive customer 
 
 ## 6. Current implementation boundary
 
-The permission catalog and pure policy resolver do not connect to D1, change any API, alter the Owner Companion session, or execute actions. They are safe foundations for the persistent settings and enforcement stages.
+The permission catalog and pure policy resolver do not connect to D1, change any API, alter the Owner Companion session, or execute actions. The new migration defines disabled-by-default owner grant storage and an append-only audit table, but preparing the migration file does not apply it to D1. No runtime route reads or writes these tables yet. The migration must be reviewed, merged, and separately approved before any production D1 application.
