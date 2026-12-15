@@ -1,0 +1,65 @@
+name: VCS Nonprod D1 Token Connectivity
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-nonprod-d1-token-connectivity
+  cancel-in-progress: false
+
+jobs:
+  verify-nonprod-d1-token:
+    name: Verify token can read the designated non-production D1 database
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_ACCOUNT_ID: b13bdf6258abca0765d2376a1414a9f6
+      D1_DATABASE_ID: 043109a7-d4c3-496d-adf7-cd69e6ae46a4
+      EXPECTED_DATABASE_NAME: vcs-owner-companion-nonprod
+      CLOUDFLARE_D1_TEST_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
+    steps:
+      - name: Verify required secret is present
+        shell: bash
+        run: |
+          if [ -z "${CLOUDFLARE_D1_TEST_TOKEN}" ]; then
+            echo "::error::CLOUDFLARE_D1_TEST_TOKEN is missing or empty."
+            exit 1
+          fi
+
+      - name: Verify designated D1 database identity (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          http_status="$(curl --silent --show-error \
+            --output "$response_file" \
+            --write-out "%{http_code}" \
+            --request GET \
+            --header "Authorization: Bearer ${CLOUDFLARE_D1_TEST_TOKEN}" \
+            --header "Content-Type: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}")"
+
+          if [ "$http_status" != "200" ]; then
+            echo "::error::Cloudflare D1 identity check failed with HTTP $http_status."
+            node -e 'const fs=require("fs");const x=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));for(const e of (x.errors||[])) console.error(e.code, e.message);' "$response_file"
+            exit 1
+          fi
+
+          node --input-type=module - "$response_file" "$EXPECTED_DATABASE_NAME" "$D1_DATABASE_ID" <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+
+          const [file, expectedName, expectedId] = process.argv.slice(2);
+          const payload = JSON.parse(fs.readFileSync(file, "utf8"));
+          assert.equal(payload.success, true, "Cloudflare API did not report success.");
+          assert.equal(payload.result?.name, expectedName, "Returned D1 database name does not match the designated non-production database.");
+          assert.equal(payload.result?.uuid, expectedId, "Returned D1 database ID does not match the designated non-production database.");
+          console.log("Authenticated Cloudflare API access confirmed.");
+          console.log("Verified only the expected non-production D1 database identity.");
+          console.log("No SQL was executed and no database state was changed.");
+          NODE
