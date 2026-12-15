@@ -227,7 +227,7 @@ async function handleWrite(request, env, access) {
       capability: body.capability,
       enabled: body.enabled,
       revision: nextRevision,
-      updatedAt: baseTime
+      updatedAt: timestamp
     },
     audit: { eventId, eventType, outcome, recorded: true },
     safety: {
