@@ -3,6 +3,7 @@ import {
   OWNER_COMPANION_PERMISSION_SCHEMA_VERSION
 } from "./owner-permission-contracts.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
+import { handleOwnerCompanionSettingsPageRoute } from "./owner-companion-settings-page.js";
 
 const PERMISSION_ROWS_SQL = `
   SELECT capability, enabled, revision, updated_at
@@ -254,6 +255,8 @@ async function handleWrite(request, env, access) {
 
 export async function handleOwnerCompanionPermissionsRoute(request, env, access) {
   const url = new URL(request.url);
+  const settingsPage = await handleOwnerCompanionSettingsPageRoute(request, env, access);
+  if (settingsPage) return settingsPage;
   if (url.pathname !== "/api/companion/owner/permissions") return null;
   if (request.method === "GET") return handleRead(env, access);
   if (request.method === "PUT") return handleWrite(request, env, access);
