@@ -1,6 +1,6 @@
 # Owner Companion Permission Model
 
-**Status:** Permission catalog and production storage are in place. Authenticated read-only status API and owner-only read-only settings page are implemented. The single-capability write API remains feature-disabled unless the Worker environment explicitly sets `OWNER_COMPANION_PERMISSION_WRITES_ENABLED=true`. No production permission grants are enabled.
+**Status:** Permission catalog and production storage are in place. Authenticated read-only status API, owner-only read-only settings page, and paginated owner-only audit history API are implemented. The single-capability write API remains feature-disabled unless the Worker environment explicitly sets `OWNER_COMPANION_PERMISSION_WRITES_ENABLED=true`. No production permission grants are enabled.
 **Scope:** Owner Companion only. Customer permissions and specialist-agent autonomy remain separate.
 
 ## 1. Security defaults
@@ -42,6 +42,7 @@ A permission grant never authorizes paid spending, publishing, security changes,
 ## 4. Permission write API
 - `GET /api/companion/owner/permissions` returns the catalog and persisted grant state.
 - `PUT /api/companion/owner/permissions` changes exactly one known capability.
+- `GET /api/companion/owner/audit` returns a paginated, sanitized audit history; it never mutates audit records.
 - PUT requires `capability`, boolean `enabled`, and `expectedRevision`; unknown fields and capability names are rejected.
 - Revision checks prevent stale updates and lost concurrent writes.
 - The grant update and append-only audit insert are submitted together using D1 `batch()`; the audit insert is conditional on the exact revision and timestamp written by that request.
@@ -52,7 +53,14 @@ A permission grant never authorizes paid spending, publishing, security changes,
 ## 5. Audit requirements
 Each permission change records event ID, UTC timestamp, stable internal owner actor ID, event type, capability, previous and new grant state, outcome, correlation ID, and source route. Never store access tokens, secrets, raw credentials, or sensitive customer payloads.
 
-## 6. Delivery sequence
+## 6. Read-only audit history API
+- Owner identity is verified before any D1 query.
+- The endpoint uses keyset pagination ordered by `created_at` and `event_id`, with a maximum page size of 50.
+- Only operational audit fields are returned. Target identifiers, parameter summaries, approval IDs, credentials, and customer payloads are omitted.
+- Invalid cursors, malformed stored rows, and D1 failures fail closed; responses are never cached.
+- The route performs SELECT-only access and cannot update or delete append-only audit records.
+
+## 7. Delivery sequence
 ### Stage 1 — Pure permission contracts
 - [x] Fixed capability allowlist; all grants default false.
 - [x] Unknown capabilities and malformed grants rejected.
@@ -63,6 +71,7 @@ Each permission change records event ID, UTC timestamp, stable internal owner ac
 - [ ] Reconcile Wrangler migration ledger from a trusted local or CI environment; never create/edit `d1_migrations` manually.
 - [x] Authenticated read-only permission status API.
 - [x] Feature-gated single-capability write API with revision checks and paired audit insertion.
+- [x] Owner-authenticated, read-only, paginated audit history API.
 - [ ] Validate D1 batch behavior against non-production D1 before enabling the feature flag.
 
 ### Stage 3 — Protected settings interface
