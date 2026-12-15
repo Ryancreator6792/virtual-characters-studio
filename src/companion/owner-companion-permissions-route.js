@@ -25,6 +25,15 @@ const UPSERT_GRANT_SQL = `
     updated_at = excluded.updated_at
   WHERE owner_companion_permission_grants.revision = ?
 `;
+const ASSERT_AUDIT_SQL = `
+  INSERT INTO owner_companion_audit_log (
+    event_id, actor_id, event_type, outcome, created_at
+  )
+  SELECT NULL, 'owner', 'action_attempted', 'failed', ?
+  WHERE NOT EXISTS (
+    SELECT 1 FROM owner_companion_audit_log WHERE event_id = ?
+  )
+`;
 const INSERT_AUDIT_SQL = `
   INSERT INTO owner_companion_audit_log (
     event_id, actor_id, event_type, capability,
@@ -210,7 +219,10 @@ async function handleWrite(request, env, access) {
       "/api/companion/owner/permissions", baseTime,
       body.capability, nextRevision, timestamp
     );
-    const results = await env.DB.batch([grantStatement, auditStatement]);
+    const auditGuardStatement = env.DB.prepare(ASSERT_AUDIT_SQL).bind(baseTime, eventId);
+    // A missing audit row must raise a NOT NULL constraint error so D1 rolls
+    // the entire batch back instead of committing an unaudited permission change.
+    const results = await env.DB.batch([grantStatement, auditStatement, auditGuardStatement]);
     if (results?.[0]?.meta?.changes !== 1 || results?.[1]?.meta?.changes !== 1) {
       return jsonResponse({
         error: "Permission revision conflict.",
