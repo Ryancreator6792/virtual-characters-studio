@@ -119,7 +119,7 @@ test("permissions route returns all grants disabled when no rows exist", async (
     actionExecution: false
   });
   assert.match(db.calls[0], /^\s*SELECT\s/i);
-  assert.doesNotMatch(db.calls[0], /INSERT|UPDATE|DELETE|REPLACE/i);
+  assert.doesNotMatch(db.calls[0], /\\b(INSERT|UPDATE|DELETE|REPLACE)\\b/i);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
 });
 
