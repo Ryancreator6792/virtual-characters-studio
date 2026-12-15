@@ -1,6 +1,6 @@
 # Owner Companion Permission Model
 
-**Status:** Permission catalog and production storage are in place. Authenticated read-only status API, owner-only read-only settings page, paginated owner-only audit history API, and owner-only read-only audit history dashboard are implemented. The single-capability write API remains feature-disabled unless the Worker environment explicitly sets `OWNER_COMPANION_PERMISSION_WRITES_ENABLED=true`. No production permission grants are enabled.
+**Status:** Permission catalog and production storage are in place. The owner-only settings page now includes confirmation-gated per-capability controls and reports server-side write availability. The single-capability write API remains feature-disabled unless the Worker environment explicitly sets `OWNER_COMPANION_PERMISSION_WRITES_ENABLED=true`. No production permission grants are enabled.
 **Scope:** Owner Companion only. Customer permissions and specialist-agent autonomy remain separate.
 
 ## 1. Security defaults
