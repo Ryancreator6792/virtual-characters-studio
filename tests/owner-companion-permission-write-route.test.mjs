@@ -107,12 +107,14 @@ test("write route batches the grant update and append-only audit insert", async 
   assert.equal(body.permission.revision, 1);
   assert.equal(body.audit.recorded, true);
   assert.equal(body.safety.actionExecution, false);
-  assert.ok(DB.calls.some(call => call.batchLength === 2));
+  assert.ok(DB.calls.some(call => call.batchLength === 3));
   const statements = DB.calls.filter(call => call.sql && /ON CONFLICT|INSERT INTO owner_companion_audit_log/.test(call.sql));
   assert.match(statements[0].sql, /ON CONFLICT/);
   assert.match(statements[1].sql, /INSERT INTO owner_companion_audit_log/);
   assert.match(statements[1].sql, /WHERE EXISTS/);
   assert.equal(body.permission.updatedAt, statements[0].values[2]);
+  const guard = DB.calls.find(call => call.sql && /SELECT NULL, 'owner', 'action_attempted', 'failed'/.test(call.sql));
+  assert.ok(guard, "batch must include a rollback guard for a missing audit event");
 });
 
 test("write route fails closed if the audit insert reports no committed row", async () => {
