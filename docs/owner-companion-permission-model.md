@@ -73,7 +73,8 @@ Each permission change records event ID, UTC timestamp, stable internal owner ac
 - [x] Authenticated read-only permission status API.
 - [x] Feature-gated single-capability write API with revision checks and paired audit insertion.
 - [x] Owner-authenticated, read-only, paginated audit history API.
-- [ ] Validate D1 batch behavior against non-production D1 before enabling the feature flag.
+- [x] Validate grant-plus-audit batch commit and rollback behavior against local Miniflare D1, using the same SQLite engine as production.
+- [ ] Repeat the batch integration test against a dedicated non-production remote D1 database before enabling the production feature flag.
 
 ### Stage 3 — Protected settings interface
 - [x] Owner-only settings page; show scope, risk, default state, and approval policy.
