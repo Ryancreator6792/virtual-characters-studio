@@ -34,10 +34,12 @@ jobs:
           assert.match(workflow, /5ca631c3-ce1e-4b7d-82d5-1d64b18c113a/);
           assert.match(workflow, /virtual-characters-db/);
           assert.match(workflow, /CLOUDFLARE_D1_READ_TOKEN/);
-          const sqlLine = workflow.match(/const sql = "([^"]+)"/);
-          assert.ok(sqlLine, "Fixed schema query is missing.");
-          assert.match(sqlLine[1], /^SELECT\b/i);
-          assert.doesNotMatch(sqlLine[1], /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)\b/i);
+          const sqlLine = workflow.split("\n").find(line => line.trim().startsWith('const sql = "SELECT '));
+          assert.ok(sqlLine, "Fixed SELECT schema query is missing.");
+          const sql = sqlLine.trim().match(/^const sql = "([^"]+)";$/)?.[1];
+          assert.ok(sql, "Fixed schema query could not be parsed.");
+          assert.match(sql, /^SELECT\b/i);
+          assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)\b/i);
           console.log("Fixed Production identity and SELECT-only schema audit definition validated.");
           NODE
 
