@@ -2,8 +2,7 @@ name: VCS AI Companion Contract Tests
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "src/companion/**"
       - "src/entry.js"
@@ -11,6 +10,7 @@ on:
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
       - "tests/owner-companion-permissions-route.test.mjs"
+      - "tests/owner-companion-permission-write-route.test.mjs"
       - "tests/owner-permission-contracts.test.mjs"
       - "tests/owner-permission-storage-migration.test.mjs"
       - "docs/owner-companion-permission-model.md"
@@ -19,10 +19,8 @@ on:
       - "tests/companion-contracts.test.mjs"
       - ".github/workflows/companion-contract-tests.yml"
       - "docs/vcs-ai-companion-architecture.md"
-
   pull_request:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "src/companion/**"
       - "src/i18n/ai-language-policy.js"
@@ -32,13 +30,13 @@ on:
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
       - "tests/owner-companion-permissions-route.test.mjs"
+      - "tests/owner-companion-permission-write-route.test.mjs"
       - "tests/owner-permission-contracts.test.mjs"
       - "tests/owner-permission-storage-migration.test.mjs"
       - "docs/owner-companion-permission-model.md"
       - ".github/workflows/companion-contract-tests.yml"
       - "docs/vcs-ai-companion-architecture.md"
       - "docs/companion-authentication-architecture.md"
-
   workflow_dispatch:
 
 permissions:
@@ -46,32 +44,26 @@ permissions:
 
 jobs:
   companion-contract-tests:
-    name: Validate Companion Phase A contracts
+    name: Validate Companion contracts
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
       - name: Run Companion contract tests
         run: node --experimental-default-type=module tests/companion-contracts.test.mjs
-
       - name: Run Owner Companion Access identity tests
         run: node --experimental-default-type=module tests/owner-companion-session-route.test.mjs
-
-      - name: Run Owner Companion read-only overview tests
+      - name: Run Owner Companion overview tests
         run: node --experimental-default-type=module tests/owner-companion-overview-route.test.mjs
-
-      - name: Run Owner Companion read-only permission route tests
+      - name: Run Owner Companion permission status tests
         run: node --experimental-default-type=module tests/owner-companion-permissions-route.test.mjs
-
+      - name: Run Owner Companion permission write tests
+        run: node --experimental-default-type=module tests/owner-companion-permission-write-route.test.mjs
       - name: Run Owner Companion permission contract tests
         run: node --experimental-default-type=module tests/owner-permission-contracts.test.mjs
-
       - name: Run Owner Companion permission storage migration tests
         run: node --experimental-default-type=module tests/owner-permission-storage-migration.test.mjs
