@@ -116,6 +116,7 @@ test("permissions route returns all grants disabled when no rows exist", async (
     readOnly: true,
     databaseWrites: false,
     permissionChanges: false,
+    permissionWritesEnabled: false,
     actionExecution: false
   });
   assert.match(db.calls[0], /^\s*SELECT\s/i);
