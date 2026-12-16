@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document records the read-only Production schema audit and the validated Wrangler migration-ledger mechanics. It is a review record only. It does not authorize or perform schema changes, migration application, or migration-ledger insertion in Production.
+This document records the read-only Production schema audit, validated Wrangler migration-ledger mechanics, and the compatibility assessment between observed Production DDL and the current application code. It is a review record only. It does not authorize or perform schema changes, migration application, or migration-ledger insertion in Production.
 
 ## Audited Production database
 
@@ -71,11 +71,58 @@ The five filenames were `0001_create_image_jobs.sql`, `0002_create_ai_budget_tab
 
 This proves that Wrangler can record the migration filenames remotely without executing application schema SQL when the migration files are comment-only. It does not prove that the same baseline is safe for Production, and it does not authorize a Production ledger operation. The isolated test database is not bound to the Production Worker.
 
+## Production schema fingerprint preflight — 2026-12-16
+
+The manually dispatched read-only preflight completed successfully:
+
+- Workflow run: `49793773016`
+- Commit: `db32ffeffc885fe577abe0cff0fde0b43e1e4260`
+- Result: `PASS_SCHEMA_MATCH`
+- Database identity: exact match for `virtual-characters-db` and its expected UUID
+- Expected and actual counts: 13 tables, 22 indexes, 2 triggers
+- Missing objects: 0
+- Unexpected objects: 0
+- Changed definitions: 0
+- Rows written: 0
+- `d1_migrations`: absent
+
+This confirms that the live Production schema still matches the reviewed fingerprint captured by the earlier read-only audit. It does not establish the historical sequence or author of schema changes and does not authorize any Production write.
+
+## Application compatibility assessment of observed differences
+
+The following assessment compares the canonical migration SQL and current repository code. It is not proof of why the live schema differs or who introduced the differences.
+
+### `ai_budgets.enabled DEFAULT 0` versus canonical `DEFAULT 1`
+
+The current `setAIBudget` application function supplies an explicit `enabled` value in its INSERT and defaults that function argument to `true`. Therefore, the database default is not used by that code path. A database-side default of `0` is fail-closed for direct inserts that omit the column, while the canonical migration default of `1` is permissive. The live default is operationally safer for unreviewed direct inserts, but its historical intent remains unknown.
+
+### Reservation status CHECK includes `failed`
+
+The current reservation manager writes reservation statuses `reserved`, `completed`, and `released`. The stale-reservation audit checks the related `agent_tasks.status` for `failed`; it does not write `failed` to `ai_budget_reservations.status`. The extra live reservation status is not required by the inspected current code paths. It is an additional permitted value, but the reason for its presence is unknown and it must not be removed without further evidence.
+
+### Composite unique key column order
+
+Canonical migration 0003 defines `UNIQUE(budget_id, request_key)`; Production defines the same two-column unique pair in the reverse order. Both enforce uniqueness of the pair, so the logical pairwise constraint is equivalent. The order can affect index access paths, so it is not an identical physical definition. Current reservation code intentionally creates one row per applicable budget under a shared request key, and the live additional request-key index supports lookups by `request_key`. Do not replace the live constraint merely to match textual migration SQL.
+
+### Foreign key `ON DELETE RESTRICT`
+
+Canonical migration 0003 omits an explicit delete action; SQLite's default is `NO ACTION`. Production explicitly uses `RESTRICT`. Both prevent deleting a referenced budget while reservation rows remain, but SQLite documents different timing behavior for `RESTRICT` versus `NO ACTION`. Treat this as a real behavioral DDL difference, not as an exact match. No change is justified by the current evidence.
+
+### Timestamp declarations and defaults
+
+Production uses `DATETIME DEFAULT CURRENT_TIMESTAMP` where canonical migrations declare `TEXT` with a `strftime(...)` expression. SQLite's flexible typing and date functions allow the inspected application queries to consume the stored values, but the declarations and default expressions are not identical. Existing code explicitly writes `CURRENT_TIMESTAMP` during reservation updates and uses SQLite date/datetime functions in budget and audit queries. This supports current compatibility for the inspected paths; it does not prove every future consumer or external query is compatible.
+
+### Additional indexes
+
+Production has additional indexes on `ai_usage.created_at` and `ai_budget_reservations.request_key`. They do not alter table data or logical constraints. The request-key index is useful for current lookups and bulk status updates by request key. Do not drop these indexes as part of ledger reconciliation.
+
 ## Interpretation limits
 
-The Production schema catalog proves current DDL, not the historical sequence or author of changes. It does not establish whether each difference was intentional, introduced manually, or produced by an earlier deployment. No historical migration sequence should be inferred from the current schema alone.
+The Production schema catalog proves current DDL, not the historical sequence or author of changes. It does not establish whether each difference was intentional, introduced manually, or produced by an earlier deployment.
 
 The successful remote no-op test validates Wrangler mechanics only. It does not reconcile the observed Production DDL differences.
+
+The successful fingerprint preflight proves the live schema still matches the reviewed snapshot. It does not prove migration history or that the canonical migration SQL can safely be run against Production.
 
 ## Safety decision
 
@@ -91,8 +138,8 @@ Until the Production differences are reconciled and reviewed:
 
 ## Required work before any Production baseline
 
-1. Obtain a fresh read-only Production schema snapshot immediately before the proposed operation.
-2. Determine and document the intended definitions for the observed `ai_budgets`, `ai_budget_reservations`, and `ai_usage` differences, including whether the differences are intentional.
+1. Preserve the current read-only Production fingerprint as the reviewed pre-change baseline.
+2. Continue investigating the origin and intended semantics of the observed reservation and timestamp differences; do not infer intent from current DDL alone.
 3. Design a Production-only baseline process that cannot execute canonical application SQL and cannot modify application tables.
 4. Add automated assertions for exact Production database identity, expected pre-existing schema objects, and zero application-table writes.
 5. Test the exact proposed process against an isolated remote non-production D1 database.
