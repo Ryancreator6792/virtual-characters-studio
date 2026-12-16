@@ -167,7 +167,7 @@ export async function runProductionLedgerBaseline(env = process.env) {
       }]
     }, null, 2));
     fs.writeFileSync(path.join(root, "worker.js"),
-      'export default { fetch() { return new Response("baseline-only"); } };\\n');
+      'export default { fetch() { return new Response("baseline-only"); } };\n');
     validateCommentOnlyMigrations(migrationsDir);
 
     console.log("Starting the one-time Wrangler comment-only ledger operation.");
