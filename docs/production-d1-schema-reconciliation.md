@@ -1,8 +1,10 @@
 # Production D1 Schema Reconciliation
 
+> **Current status (2026-12-17):** The guarded Production migration-ledger baseline has been completed successfully. The historical pre-execution statements below are retained for audit context; the completed execution record at the end of this document supersedes statements that the ledger is absent or that Production execution is still pending. No application schema migration SQL was executed, and the pre-existing Production schema fingerprint remained unchanged.
+
 ## Purpose
 
-This document records the read-only Production schema audit, validated Wrangler migration-ledger mechanics, and the compatibility assessment between observed Production DDL and the current application code. It is a review record only. It does not authorize or perform schema changes, migration application, or migration-ledger insertion in Production.
+This document records the read-only Production schema audit, validated Wrangler migration-ledger mechanics, and the compatibility assessment between observed Production DDL and the current application code. It is a review and audit record. The one-time, separately approved comment-only ledger baseline is documented in the completion record below. This document does not authorize any further Production write or any application schema migration.
 
 ## Audited Production database
 
@@ -146,3 +148,44 @@ Until the Production differences are reconciled and reviewed:
 6. Review the complete plan and obtain separate explicit owner approval before any Production ledger write.
 
 No Production baseline operation is included in this change.
+
+
+## Completed Production migration-ledger baseline — 2026-12-17
+
+The separately reviewed and owner-approved one-time operation completed successfully.
+
+- Workflow: `VCS Guarded Production D1 Ledger Baseline`
+- Workflow run: `49910818938`
+- Workflow ID: `456485102`
+- Commit: `f1681bc580962afa4a090cd3178844712c5bf340`
+- Result: `PASS_PRODUCTION_LEDGER_BASELINE`
+- Target: exact Production database identity recorded above.
+- Both workflow jobs completed successfully: definition validation and the protected Production ledger operation.
+
+### Verified outcome
+
+1. The preflight verified the exact Production account/database identity and the reviewed schema fingerprint; `d1_migrations` was absent before execution.
+2. Wrangler applied exactly these five temporary comment-only migration files, in order:
+   - `0001_create_image_jobs.sql`
+   - `0002_create_ai_budget_tables.sql`
+   - `0003_fix_budget_reservation_keys.sql`
+   - `0004_create_visual_execution_plan_reviews.sql`
+   - `0005_owner_companion_permission_storage.sql`
+3. The postflight verified exactly the five expected migration names in the ledger, with no pending migrations.
+4. All pre-existing Production schema objects matched the reviewed baseline fingerprint after execution.
+5. The migration files contained comments only. No application schema migration SQL was executed; no application tables were created, altered, dropped, or populated by this operation.
+
+The intended Production write was creation/population of Wrangler's `d1_migrations` metadata. This was a Production database write; it must not be described as a zero-write operation.
+
+### Post-operation credential cleanup
+
+After successful verification, the owner reported revoking/deleting the temporary Cloudflare D1 Write API token and confirmed deleting the GitHub Environment secret `CLOUDFLARE_D1_PRODUCTION_BASELINE_TOKEN`. The workflow must remain archived from manual execution. The read-only token is separate and must not be confused with the temporary write token.
+
+### Ongoing safety constraints
+
+- Never rerun this one-time baseline workflow.
+- Never run the canonical migration directory against Production as a way to reconcile migration history.
+- In particular, do not run migration `0003_fix_budget_reservation_keys.sql` against Production; it rebuilds the reservation table and the live schema has reviewed differences.
+- Do not manually edit `d1_migrations`.
+- Keep all Owner Companion write permissions disabled unless separately reviewed and explicitly authorized.
+- Any future Production schema migration requires its own reviewed migration plan, tests, and explicit owner approval.
