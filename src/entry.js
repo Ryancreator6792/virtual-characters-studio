@@ -29,6 +29,7 @@ import { localizePortraitTestPageHtml } from "./i18n/portrait-test-page.js";
 import { handleOwnerCompanionSessionRoute } from "./companion/owner-companion-session-route.js";
 import { handleOwnerCompanionOverviewRoute } from "./companion/owner-companion-overview-route.js";
 import { handleOwnerCompanionPermissionsRoute } from "./companion/owner-companion-permissions-route.js";
+import { handleOwnerCompanionProjectMetadataRoute } from "./companion/owner-companion-project-metadata-route.js";
 import { handleOwnerCompanionAuditRoute } from "./companion/owner-companion-audit-route.js";
 import { handleOwnerCompanionAuditHistoryPageRoute } from "./companion/owner-companion-audit-history-page.js";
 
@@ -377,6 +378,12 @@ export default {
       await handleOwnerCompanionPermissionsRoute(request, env, ctx?.access);
     if (ownerCompanionPermissionsResponse) {
       return ownerCompanionPermissionsResponse;
+    }
+
+    const ownerCompanionProjectMetadataResponse =
+      await handleOwnerCompanionProjectMetadataRoute(request, env, ctx?.access);
+    if (ownerCompanionProjectMetadataResponse) {
+      return ownerCompanionProjectMetadataResponse;
     }
 
     const ownerCompanionAuditResponse =
