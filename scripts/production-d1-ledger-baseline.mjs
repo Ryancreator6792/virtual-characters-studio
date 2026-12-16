@@ -56,10 +56,12 @@ export function comparePreflightSchema(actual) {
 }
 
 export function comparePostflightSchema(actual) {
-  const withoutLedger = actual.filter(item =>
-    item.name !== "d1_migrations" && item.tbl_name !== "d1_migrations"
+  // Wrangler adds the ledger table itself. Do not exempt indexes or triggers
+  // merely because they reference d1_migrations; unexpected objects must fail closed.
+  const withoutLedgerTable = actual.filter(item =>
+    !(item.type === "table" && item.name === "d1_migrations")
   );
-  return compareSchemaObjects(manifest.schemaObjects, withoutLedger);
+  return compareSchemaObjects(manifest.schemaObjects, withoutLedgerTable);
 }
 
 export function validateLedgerNames(rows) {
