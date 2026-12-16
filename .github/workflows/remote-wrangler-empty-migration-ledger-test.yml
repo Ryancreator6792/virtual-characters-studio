@@ -1,6 +1,11 @@
 name: VCS Remote Wrangler Empty Migration Ledger Test
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "tests/remote-wrangler-empty-migration-ledger.test.mjs"
+      - ".github/workflows/remote-wrangler-empty-migration-ledger-test.yml"
   workflow_dispatch:
     inputs:
       database_id:
@@ -16,7 +21,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-test-definition:
+    if: github.event_name == 'pull_request'
+    name: Validate remote test definition without Cloudflare credentials
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate test JavaScript syntax
+        run: node --check tests/remote-wrangler-empty-migration-ledger.test.mjs
+      - name: Verify workflow is manually gated
+        shell: bash
+        run: |
+          grep -q "^  workflow_dispatch:" .github/workflows/remote-wrangler-empty-migration-ledger-test.yml
+          grep -q "if: github.event_name == 'workflow_dispatch'" .github/workflows/remote-wrangler-empty-migration-ledger-test.yml
+
   remote-empty-ledger-test:
+    if: github.event_name == 'workflow_dispatch'
     name: Verify no-op migration ledger on a dedicated remote non-production D1
     runs-on: ubuntu-latest
     timeout-minutes: 10
