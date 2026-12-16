@@ -1,4 +1,4 @@
-name: VCS Guarded Production D1 Ledger Baseline
+name: ARCHIVED - COMPLETED - VCS Production D1 Ledger Baseline
 
 on:
   pull_request:
@@ -8,7 +8,6 @@ on:
       - "tests/production-d1-ledger-baseline.test.mjs"
       - ".github/workflows/production-d1-ledger-baseline.yml"
       - "docs/production-d1-schema-baseline-manifest.json"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,7 +18,7 @@ concurrency:
 
 jobs:
   validate-definition:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -32,26 +31,3 @@ jobs:
       - name: Check baseline script syntax
         run: node --check scripts/production-d1-ledger-baseline.mjs
 
-  production-ledger-baseline:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: validate-definition
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment:
-      name: production-d1-ledger-baseline
-    env:
-      CLOUDFLARE_ACCOUNT_ID: b13bdf6258abca0765d2376a1414a9f6
-      D1_DATABASE_ID: 5ca631c3-ce1e-4b7d-82d5-1d64b18c113a
-      EXPECTED_DATABASE_NAME: virtual-characters-db
-      PRODUCTION_D1_LEDGER_BASELINE_CONFIRMATION: I_APPROVE_VCS_PRODUCTION_D1_LEDGER_BASELINE
-      CLOUDFLARE_D1_READ_TOKEN: ${{ secrets.CLOUDFLARE_D1_READ_TOKEN }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_PRODUCTION_BASELINE_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install Wrangler
-        run: npm install --no-save --no-package-lock wrangler@4
-      - name: Run one-time comment-only Production ledger baseline
-        run: node scripts/production-d1-ledger-baseline.mjs
