@@ -1,0 +1,32 @@
+name: VCS Wrangler Local Migration Ledger Baseline Test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "tests/wrangler-migration-ledger-baseline.test.mjs"
+      - ".github/workflows/wrangler-migration-ledger-baseline-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-ledger-baseline-test:
+    name: Verify empty migration baseline with isolated local D1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Wrangler
+        run: npm install --no-save --no-package-lock wrangler@4
+
+      - name: Run isolated local D1 ledger baseline test
+        run: node tests/wrangler-migration-ledger-baseline.test.mjs
