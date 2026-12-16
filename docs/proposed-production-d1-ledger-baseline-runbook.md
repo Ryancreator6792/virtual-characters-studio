@@ -1,8 +1,10 @@
-# Proposed Production D1 Migration Ledger Baseline Runbook
+# Production D1 Migration Ledger Baseline Runbook
 
 ## Status
 
-**Proposal only — not executable authorization.**
+**Completed one-time runbook — execution verified 2026-12-17.**
+
+The proposal below was implemented, isolated-tested, reviewed, and executed once with separate explicit owner approval. The execution record at the end supersedes the former future-tense and pending-approval statements retained in this historical runbook. This record is not authorization to rerun the operation.
 
 This document proposes a controlled method for creating Wrangler's `d1_migrations` ledger in the existing Production D1 database without running any application schema migration SQL. No workflow, script, secret, database, or Worker is changed by this proposal.
 
@@ -119,3 +121,29 @@ A failure after the ledger is partially written must not trigger automatic rerun
 Only after the implementation PR is reviewed, all automated checks pass, the isolated remote test succeeds, the protected GitHub Environment is configured, and the exact production write plan is presented may a separate explicit owner approval be requested.
 
 Until then, Production remains unchanged and `d1_migrations` remains absent.
+
+
+## Execution record — completed 2026-12-17
+
+- Production workflow run: `49910818938`
+- Workflow ID: `456485102`
+- Executed commit: `f1681bc580962afa4a090cd3178844712c5bf340`
+- Final result: `PASS_PRODUCTION_LEDGER_BASELINE`
+- Exact five canonical migration filenames were recorded in Wrangler's `d1_migrations` ledger.
+- Wrangler reported no pending migrations.
+- Preflight identity and schema fingerprint checks passed.
+- Postflight confirmed all pre-existing schema objects still matched the reviewed fingerprint.
+- All five temporary migration files were comment-only. No canonical application migration SQL was executed and no application table was changed by this operation.
+- The only intended Production write was Wrangler migration metadata in `d1_migrations`.
+
+### One-time operation closed
+
+Following successful verification, the owner reported deleting/revoking the temporary Cloudflare D1 Write token and confirmed deleting the GitHub Environment secret `CLOUDFLARE_D1_PRODUCTION_BASELINE_TOKEN`. The manual-dispatch capability is being removed from the workflow in a follow-up reviewed change. Do not recreate the write token or secret, and do not rerun this baseline.
+
+### Continuing restrictions
+
+- Do not execute the canonical migration directory against Production to reconcile history.
+- Do not run migration `0003_fix_budget_reservation_keys.sql` against Production.
+- Do not manually edit the migration ledger.
+- Keep Owner Companion write permissions disabled unless separately reviewed and explicitly authorized.
+- Treat any future Production schema change as a new operation requiring a new plan, tests, and explicit owner approval.
