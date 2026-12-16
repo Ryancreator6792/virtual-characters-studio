@@ -65,12 +65,22 @@ test("preflight accepts the reviewed schema and refuses an existing ledger", () 
   assert.equal(comparePreflightSchema(withLedger).ledgerPresent, true);
 });
 
-test("postflight ignores only the new Wrangler ledger objects", () => {
-  const withLedger = [...manifest.schemaObjects,
-    { type: "table", name: "d1_migrations", tbl_name: "d1_migrations", sql: "CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT)" },
+test("postflight excludes only the Wrangler ledger table and rejects extra ledger objects", () => {
+  const ledgerTableOnly = [...manifest.schemaObjects,
+    { type: "table", name: "d1_migrations", tbl_name: "d1_migrations", sql: "CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT)" }
+  ];
+  assert.equal(comparePostflightSchema(ledgerTableOnly).matches, true);
+
+  const withUnexpectedIndex = [...ledgerTableOnly,
     { type: "index", name: "idx_ledger_test", tbl_name: "d1_migrations", sql: "CREATE INDEX idx_ledger_test ON d1_migrations(name)" }
   ];
-  assert.equal(comparePostflightSchema(withLedger).matches, true);
+  assert.equal(comparePostflightSchema(withUnexpectedIndex).matches, false);
+
+  const withUnexpectedTrigger = [...ledgerTableOnly,
+    { type: "trigger", name: "trg_ledger_test", tbl_name: "d1_migrations", sql: "CREATE TRIGGER trg_ledger_test AFTER INSERT ON d1_migrations BEGIN SELECT 1; END" }
+  ];
+  assert.equal(comparePostflightSchema(withUnexpectedTrigger).matches, false);
+
   const drifted = manifest.schemaObjects.map(item => ({ ...item }));
   drifted[0] = { ...drifted[0], sql: "CREATE INDEX altered ON ai_budget_reservations(budget_id)" };
   assert.equal(comparePostflightSchema(drifted).matches, false);
