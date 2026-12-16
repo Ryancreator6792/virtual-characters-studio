@@ -1,4 +1,4 @@
-name: VCS Remote Wrangler Empty Migration Ledger Test
+name: ARCHIVED - DO NOT RUN - VCS Remote Wrangler Empty Migration Ledger Test
 
 on:
   pull_request:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       database_id:
-        description: "UUID of the freshly created vcs-ledger-baseline-nonprod D1 database"
+        description: "OLD test database only: vcs-ledger-baseline-nonprod. Do NOT use vcs-ledger-baseline-validation here."
         required: true
         type: string
 
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   validate-test-definition:
     if: github.event_name == 'pull_request'
-    name: Validate remote test definition without Cloudflare credentials
+    name: Validate archived remote test definition without Cloudflare credentials
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -43,7 +43,7 @@ jobs:
 
   remote-empty-ledger-test:
     if: github.event_name == 'workflow_dispatch'
-    name: Verify no-op migration ledger on a dedicated remote non-production D1
+    name: Archived test - vcs-ledger-baseline-nonprod only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
