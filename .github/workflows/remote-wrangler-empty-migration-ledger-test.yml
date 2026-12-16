@@ -1,0 +1,73 @@
+name: VCS Remote Wrangler Empty Migration Ledger Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      database_id:
+        description: "UUID of the freshly created vcs-ledger-baseline-nonprod D1 database"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-remote-wrangler-empty-ledger-test
+  cancel-in-progress: false
+
+jobs:
+  remote-empty-ledger-test:
+    name: Verify no-op migration ledger on a dedicated remote non-production D1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: b13bdf6258abca0765d2376a1414a9f6
+      D1_DATABASE_ID: ${{ inputs.database_id }}
+      EXPECTED_DATABASE_NAME: vcs-ledger-baseline-nonprod
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required secret and database ID format
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN}" || { echo "::error::CLOUDFLARE_D1_TEST_TOKEN is missing."; exit 1; }
+          [[ "${D1_DATABASE_ID}" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "::error::A valid D1 database UUID is required."; exit 1; }
+
+      - name: Verify exact dedicated non-production database identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+          status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
+            --request GET \
+            --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}")"
+          if [ "$status" != "200" ]; then
+            echo "::error::D1 identity verification failed (HTTP $status)."
+            exit 1
+          fi
+          node --input-type=module - "$response_file" "$EXPECTED_DATABASE_NAME" "$D1_DATABASE_ID" <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const [file, expectedName, expectedId] = process.argv.slice(2);
+          const payload = JSON.parse(fs.readFileSync(file, "utf8"));
+          assert.equal(payload.success, true);
+          assert.equal(payload.result?.name, expectedName, "Database name must exactly match the dedicated test name.");
+          assert.equal(payload.result?.uuid, expectedId, "Database UUID does not match the supplied ID.");
+          console.log("Verified the exact dedicated non-production D1 database.");
+          NODE
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Wrangler
+        run: npm install --no-save --no-package-lock wrangler@4
+
+      - name: Run guarded remote no-op migration ledger test
+        run: node tests/remote-wrangler-empty-migration-ledger.test.mjs
