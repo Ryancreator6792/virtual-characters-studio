@@ -24,13 +24,13 @@ const migrationNames = [
 ];
 
 for (const name of migrationNames) {
-  fs.writeFileSync(path.join(migrationsDir, name), "-- Remote no-op ledger test only. No application schema SQL.\\n");
+  fs.writeFileSync(path.join(migrationsDir, name), "-- Remote no-op ledger test only. No application schema SQL.\n");
 }
 
 const configPath = path.join(root, "wrangler.jsonc");
 fs.writeFileSync(configPath, JSON.stringify({
   name: "vcs-remote-ledger-baseline-test",
-  main: path.join(root, "worker.js"),
+  main: "worker.js",
   compatibility_date: "2026-11-24",
   d1_databases: [{
     binding: "DB",
@@ -39,7 +39,7 @@ fs.writeFileSync(configPath, JSON.stringify({
     migrations_dir: "baseline-migrations"
   }]
 }, null, 2));
-fs.writeFileSync(path.join(root, "worker.js"), 'export default { fetch() { return new Response("ok"); } };\\n');
+fs.writeFileSync(path.join(root, "worker.js"), 'export default { fetch() { return new Response("ok"); } };\n');
 
 function wrangler(args) {
   return execFileSync("npx", ["wrangler", ...args], {
@@ -69,7 +69,7 @@ try {
   const preflight = execute(
     "SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != '_cf_KV'"
   );
-  assert.match(preflight, /"table_count"\\s*:\\s*0/, "Refusing to proceed: the dedicated D1 database is not empty.");
+  assert.match(preflight, /"table_count"\s*:\s*0/, "Refusing to proceed: the dedicated D1 database is not empty.");
 
   const applyOutput = wrangler([
     "d1", "migrations", "apply", "DB",
@@ -87,7 +87,7 @@ try {
   const postflight = execute(
     "SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('_cf_KV', 'd1_migrations')"
   );
-  assert.match(postflight, /"table_count"\\s*:\\s*0/, "No-op baseline unexpectedly created an application table.");
+  assert.match(postflight, /"table_count"\s*:\s*0/, "No-op baseline unexpectedly created an application table.");
 
   const listOutput = wrangler([
     "d1", "migrations", "list", "DB",
