@@ -25,6 +25,19 @@ Architecture and repository audit completed on 2026-12-18. This document is an i
 - A provider timeout can still leave an ambiguous external outcome. A stale job must not be blindly resubmitted unless provider state or a documented safe retry policy resolves that ambiguity.
 - Image outputs are written to attempt-specific R2 keys, which helps isolate attempts, but finalization and cleanup still require crash-window tests.
 
+### Verified Production runtime snapshot — 2026-12-18
+
+A manually dispatched, read-only audit completed successfully against the exact Production D1 database `virtual-characters-db` (`5ca631c3-ce1e-4b7d-82d5-1d64b18c113a`). The workflow used fixed `SELECT` queries only and reported `rows_written = 0`.
+
+- Agent tasks: 1 completed task; no queued task older than 24 hours and no processing task older than 30 minutes.
+- Image jobs: exactly 1 queued job older than 24 hours; no processing image jobs. The limited metadata query identified it as job ID 1, provider `cloudflare_flux`, `model_id = NULL`, `attempt_count = 0`, with `created_at = updated_at = 2026-12-13T22:23:09.866Z` and no idempotency key. The audit query did not select `started_at`, so that field was not independently verified.
+- Given the observed `queued` status and zero attempts, and the inspected lifecycle code (which increments the attempt counter only when transitioning from `queued` to `processing`), the row appears never to have been claimed by the current processor. This is not evidence of a worker interrupted mid-generation. Its original business intent is not established. Do not retry, cancel, delete, or alter it without a separate evidence-based review and explicit approval.
+- The production `wrangler.jsonc` declares D1, R2, Workers AI, and `IMAGE_MAX_COST_USD`, but no Queue binding or scheduled trigger. The image processing route is an authenticated, manually invoked endpoint. The provider registry and readiness checks require `IMAGE_PROVIDER_CLOUDFLARE_FLUX_ENABLED=true`, `IMAGE_GENERATION_ENABLED=true`, and `IMAGE_JOB_PROCESSOR_ENABLED=true` before processing. These flags are absent from checked-in Wrangler configuration; actual dashboard/runtime overrides were not inspected, so this audit does not assert their live values. The implementation must remain fail-closed.
+- Budget linkage: 4 reservations were found, all terminal (2 `completed`, 2 `released`), with no active reservation older than 30 minutes and no dangling task reference. All 4 have `task_id = NULL`, classified as `no_task_link`. This is consistent with the inspected image-budget code, which reserves image budget using project and character IDs without an agent task ID; it is not evidence of missing agent-task rows.
+- AI usage: 12 completed Cloudflare records for `@cf/zai-org/glm-4.7-flash`, totaling 3,095 tokens; 5 completed mock records and 2 failed mock records were also present. These aggregates do not expose prompts or usage payloads.
+
+This snapshot is point-in-time operational evidence, not a live guarantee. It does not establish the intent of the old image job, and it does not authorize any production mutation, image generation, provider activation, or retry.
+
 ### Infrastructure configuration
 
 - Current `wrangler.jsonc` declares D1, R2, and Workers AI bindings.
