@@ -3,6 +3,7 @@ import { getPrioritizedAgentTaskQueue } from "../agents/agent-task-queue-store.j
 import { getAIBudgetReport } from "../ai/budget-report.js";
 import { createCompanionSessionContext } from "./companion-contracts.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
+import { searchOwnerCompanionKnowledge } from "./owner-companion-knowledge.js";
 
 const CHAT_PATH = "/api/companion/owner/chat";
 const MAX_MESSAGE_LENGTH = 2000;
@@ -257,6 +258,49 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
     locale: typeof body.locale === "string" ? body.locale : "fa"
   });
 
+  const intent = classifyOwnerQuestion(body.message.trim());
+
+  // Documentation questions use only the curated, version-controlled knowledge
+  // index. They do not require operational DB access or call external services.
+  if (intent === "guidance") {
+    const matches = searchOwnerCompanionKnowledge(body.message.trim(), {
+      locale: session.locale,
+      limit: 3
+    });
+    const fa = session.locale === "fa";
+    const answer = matches.length
+      ? matches.map((item, index) =>
+          (index + 1) + ". " + item.title + "\\n" + item.answer +
+          "\\nمنبع: " + item.source + " — " + item.section
+        ).join("\\n\\n")
+      : (fa
+          ? "در مستندات تأییدشده‌ای که اکنون به Companion متصل شده‌اند، پاسخ قابل استنادی برای این پرسش پیدا نکردم. برای جلوگیری از حدس‌زدن، پاسخ قطعی نمی‌دهم. می‌توانی پرسش را با واژه‌های دقیق‌تر درباره معماری Companion، زبان‌ها، مجوزها، Agentها یا مراحل توسعه مطرح کنی."
+          : "I could not find a supported answer in the approved documentation currently connected to Companion. I will not guess. Try a more specific question about Companion architecture, locales, permissions, Agents, or delivery phases.");
+    return jsonResponse({
+      success: true,
+      schemaVersion: "1.0.0",
+      generatedAt: new Date().toISOString(),
+      locale: session.locale,
+      intent: matches.length ? "knowledge" : "guidance",
+      answer,
+      evidence: matches.map(item => ({
+        label: item.source + " — " + item.section,
+        status: "available"
+      })),
+      safety: {
+        ownerAuthenticated: true,
+        readOnly: true,
+        databaseWrites: false,
+        taskExecution: false,
+        aiModelCalls: false,
+        paidServices: false,
+        budgetChanges: false,
+        externalCommunications: false,
+        conversationPersisted: false
+      }
+    });
+  }
+
   if (!env?.DB || typeof env.DB.prepare !== "function") {
     return jsonResponse({ error: "Operations database is unavailable." }, 503);
   }
@@ -267,7 +311,6 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
     readSection(() => getAIBudgetReport({ db: env.DB }))
   ]);
 
-  const intent = classifyOwnerQuestion(body.message.trim());
   const result = buildAnswer(intent, { observer, queue, budget }, session.locale);
 
   return jsonResponse({
