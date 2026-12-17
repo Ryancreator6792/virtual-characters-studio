@@ -218,40 +218,50 @@ test("real local D1 character profile updates commit with audit and roll back if
     );
     await DB.batch(splitMigrationStatements(migration).map(statement => DB.prepare(statement)));
 
-    await DB.exec(`
-      CREATE TABLE characters (
-        id INTEGER PRIMARY KEY,
-        project_id INTEGER NOT NULL,
-        name TEXT NOT NULL,
-        character_type TEXT,
-        description TEXT,
-        status TEXT NOT NULL DEFAULT 'draft',
-        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-      );
-      CREATE TABLE character_profiles (
-        character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
-        personality TEXT,
-        backstory TEXT,
-        appearance TEXT,
-        voice_description TEXT,
-        language TEXT,
-        target_audience TEXT
-      );
-      INSERT INTO characters (id, project_id, name, status)
-      VALUES (9, 1, 'Ragnar', 'draft');
-      INSERT INTO character_profiles (
-        character_id, personality, backstory, appearance,
-        voice_description, language, target_audience
-      ) VALUES (
-        9, 'Old personality', 'Old story', 'Old appearance',
-        'Old voice', 'English', 'Fantasy readers'
-      );
-      INSERT INTO owner_companion_permission_grants (
-        owner_id, capability, enabled, revision, updated_by, updated_at
-      ) VALUES (
-        'owner', 'character_profile_write', 1, 1, 'owner', '2026-12-17T00:00:00.000Z'
-      );
-    `);
+    await DB.batch([
+      DB.prepare(`
+        CREATE TABLE characters (
+          id INTEGER PRIMARY KEY,
+          project_id INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          character_type TEXT,
+          description TEXT,
+          status TEXT NOT NULL DEFAULT 'draft',
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `),
+      DB.prepare(`
+        CREATE TABLE character_profiles (
+          character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+          personality TEXT,
+          backstory TEXT,
+          appearance TEXT,
+          voice_description TEXT,
+          language TEXT,
+          target_audience TEXT
+        )
+      `),
+      DB.prepare(`
+        INSERT INTO characters (id, project_id, name, status)
+        VALUES (9, 1, 'Ragnar', 'draft')
+      `),
+      DB.prepare(`
+        INSERT INTO character_profiles (
+          character_id, personality, backstory, appearance,
+          voice_description, language, target_audience
+        ) VALUES (
+          9, 'Old personality', 'Old story', 'Old appearance',
+          'Old voice', 'English', 'Fantasy readers'
+        )
+      `),
+      DB.prepare(`
+        INSERT INTO owner_companion_permission_grants (
+          owner_id, capability, enabled, revision, updated_by, updated_at
+        ) VALUES (
+          'owner', 'character_profile_write', 1, 1, 'owner', '2026-12-17T00:00:00.000Z'
+        )
+      `)
+    ]);
 
     const submit = async body => handleOwnerCompanionCharacterProfileRoute(
       new Request("https://vcs.example.workers.dev/api/companion/owner/characters/9/profile", {
