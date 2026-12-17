@@ -35,7 +35,7 @@ jobs:
           grep -q 'deploy-production' .github/workflows/production-worker-deploy.yml
           grep -q 'wrangler@4.175.0' .github/workflows/production-worker-deploy.yml
           grep -q 'virtual-characters-studio' wrangler.jsonc
-          if grep -Eq 'd1 migrations apply|wrangler d1 execute|wrangler d1 migrations' .github/workflows/production-worker-deploy.yml; then
+          if grep -Eiq 'wrangler[[:space:]]+d1[[:space:]]+(migrations|execute)' .github/workflows/production-worker-deploy.yml; then
             echo "::error::Production deploy workflow must not run D1 migrations or SQL."
             exit 1
           fi
@@ -81,16 +81,21 @@ jobs:
       - name: Verify production Worker health
         run: |
           node <<'NODE'
-          const url = "https://virtual-characters-studio.ryan-creator67.workers.dev/health";
-          const response = await fetch(url);
-          const body = await response.text();
+          (async () => {
+            const url = "https://virtual-characters-studio.ryan-creator67.workers.dev/health";
+            const response = await fetch(url);
+            const body = await response.text();
 
-          console.log("WORKER_HEALTH_HTTP=" + response.status);
-          console.log("WORKER_HEALTH_RESPONSE=" + body.slice(0, 1200));
+            console.log("WORKER_HEALTH_HTTP=" + response.status);
+            console.log("WORKER_HEALTH_RESPONSE=" + body.slice(0, 1200));
 
-          if (!response.ok) {
-            throw new Error("Production Worker health check failed after deployment.");
-          }
+            if (!response.ok) {
+              throw new Error("Production Worker health check failed after deployment.");
+            }
 
-          console.log("PRODUCTION_WORKER_DEPLOY_AND_HEALTH_CHECK=passed");
+            console.log("PRODUCTION_WORKER_DEPLOY_AND_HEALTH_CHECK=passed");
+          })().catch((error) => {
+            console.error(error);
+            process.exitCode = 1;
+          });
           NODE
