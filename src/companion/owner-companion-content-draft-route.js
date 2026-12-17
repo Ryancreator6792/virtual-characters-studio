@@ -83,8 +83,11 @@ export async function handleOwnerCompanionContentDraftRoute(request, env, access
   const itemMatch = url.pathname.match(/^\/api\/companion\/owner\/content\/([1-9][0-9]*)$/);
   if (!isCollection && !itemMatch && !url.pathname.startsWith(COLLECTION_PATH + "/")) return null;
 
+  const isDraftListRead = isCollection && request.method === "GET";
   const expectedMethod = isCollection ? "POST" : "PATCH";
-  if (request.method !== expectedMethod) return jsonResponse({ error: "Method not allowed." }, 405);
+  if (!isDraftListRead && request.method !== expectedMethod) {
+    return jsonResponse({ error: "Method not allowed." }, 405);
+  }
 
   const principal = await ownerIsAuthorized(env, access);
   if (!principal.ok) {
@@ -93,10 +96,52 @@ export async function handleOwnerCompanionContentDraftRoute(request, env, access
     }, principal.status);
   }
 
+  const DB = env?.DB;
+  if (isDraftListRead) {
+    if (!DB || typeof DB.prepare !== "function") {
+      return jsonResponse({ error: "Content storage is unavailable." }, 503);
+    }
+    try {
+      const result = await DB.prepare(`
+        SELECT
+          content.id,
+          content.character_id,
+          characters.name AS character_name,
+          content.content_type,
+          content.title,
+          content.script,
+          content.platform,
+          content.status,
+          content.created_at
+        FROM content
+        LEFT JOIN characters ON characters.id = content.character_id
+        WHERE content.status = 'draft'
+        ORDER BY content.created_at DESC, content.id DESC
+        LIMIT 100
+      `).all();
+      if (!Array.isArray(result?.results)) {
+        return jsonResponse({ error: "Content storage returned an invalid response." }, 503);
+      }
+      return jsonResponse({
+        success: true,
+        drafts: result.results,
+        limit: 100,
+        safety: {
+          ownerAuthenticated: true,
+          readOnly: true,
+          draftOnly: true,
+          publishing: false,
+          paidServices: false
+        }
+      });
+    } catch {
+      return jsonResponse({ error: "Draft content could not be loaded." }, 503);
+    }
+  }
+
   if (env?.OWNER_COMPANION_PERMISSION_WRITES_ENABLED !== "true") {
     return jsonResponse({ error: "Permission-controlled writes are not enabled." }, 503);
   }
-  const DB = env?.DB;
   if (!DB || typeof DB.prepare !== "function" || typeof DB.batch !== "function") {
     return jsonResponse({ error: "Content storage is unavailable." }, 503);
   }
