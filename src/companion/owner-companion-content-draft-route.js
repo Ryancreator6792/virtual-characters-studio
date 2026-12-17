@@ -32,6 +32,11 @@ function validateFields(body, allowed, required = []) {
   const result = {};
   for (const field of keys) {
     const value = body[field];
+    if (field === "character_id") {
+      if (!Number.isSafeInteger(value) || value <= 0) return null;
+      result[field] = value;
+      continue;
+    }
     if (value !== null && typeof value !== "string") return null;
     if (typeof value === "string" && value.length > FIELD_LIMITS[field]) return null;
     if (typeof value === "string" && !value.trim() && required.includes(field)) return null;
