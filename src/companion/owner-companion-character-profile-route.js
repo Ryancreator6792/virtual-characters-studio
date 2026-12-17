@@ -170,11 +170,15 @@ export async function handleOwnerCompanionCharacterProfileRoute(request, env, ac
         AND p.voice_description IS ?
         AND p.language IS ?
         AND p.target_audience IS ?
+        AND EXISTS (
+          SELECT 1 FROM owner_companion_permission_grants
+          WHERE owner_id = 'owner' AND capability = ? AND enabled = 1
+        )
     )
   `).bind(
     eventId, CAPABILITY, String(characterId), summary, eventId,
     ROUTE_PREFIX + characterId + "/profile", timestamp, characterId,
-    ...PROFILE_FIELDS.map(field => nextProfile[field])
+    ...PROFILE_FIELDS.map(field => nextProfile[field]), CAPABILITY
   );
 
   const auditGuardStatement = env.DB.prepare(`
