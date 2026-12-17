@@ -110,7 +110,7 @@ const KNOWLEDGE_ENTRIES = Object.freeze([
 ]);
 
 function tokenize(value) {
-  return (String(value || "").toLocaleLowerCase().match(/[\\p{L}\\p{N}]+/gu) || [])
+  return (String(value || "").toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
     .filter(token => token.length > 1);
 }
 
