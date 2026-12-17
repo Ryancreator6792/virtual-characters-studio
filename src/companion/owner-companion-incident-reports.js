@@ -31,8 +31,13 @@ export function buildCompanionIncidentReports(observerReport) {
         String(check.status || "unknown"))
     : [];
 
-  return observerReport.findings.slice(0, 20).flatMap(finding => {
-    if (!finding || typeof finding !== "object") return [];
+  // Filter malformed entries before applying the output cap. Otherwise an
+  // invalid item near the start would consume a slot and hide a valid finding.
+  const findings = observerReport.findings
+    .filter(finding => finding && typeof finding === "object")
+    .slice(0, 20);
+
+  return findings.flatMap(finding => {
     const observedAt = validTimestamp(finding.detectedAt)
       ? finding.detectedAt
       : generatedAt;
