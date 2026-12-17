@@ -17,13 +17,13 @@ concurrency:
 jobs:
   validate-workflow:
     if: github.event_name == 'pull_request'
-    name: Validate fixed aggregate SELECT queries
+    name: Validate fixed read-only SQL queries
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-      - name: Verify exact Production identity, fixed queries, and no row-level payloads
+      - name: Verify exact Production identity and safe query definitions
         shell: bash
         run: |
           set -euo pipefail
@@ -36,22 +36,21 @@ jobs:
           assert.match(workflow, /virtual-characters-db/);
           assert.match(workflow, /CLOUDFLARE_D1_READ_TOKEN/);
 
-          const queryLines = workflow.split("\n").filter(line => /^(agentTasks|imageJobs|budgetReservations|aiUsage): "SELECT /.test(line.trim()));
-          assert.equal(queryLines.length, 4, "Expected exactly 4 fixed aggregate SELECT queries.");
+          const labels = ["agentTasks", "imageJobs", "staleImageJobDetails", "budgetReservations", "budgetTaskLinkage", "aiUsage"];
+          const queryLines = workflow.split("\n").map(line => line.trim()).filter(line => labels.some(label => line.startsWith(label + ': "SELECT ')));
+          assert.equal(queryLines.length, labels.length, "Expected exactly 6 fixed SELECT queries.");
           for (const line of queryLines) {
-            const trimmed = line.trim();
-            const sql = trimmed.slice(trimmed.indexOf(': "') + 3).replace(/",?$/, "");
-            assert.ok(sql, "A fixed SQL query could not be parsed.");
-            assert.match(sql, /^SELECT\b/i);
-            assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\b/i);
-            assert.doesNotMatch(sql, /\b(input_data|output_data|error_message|prompt|metadata_json|usage_json|request_key|storage_key)\b/i);
+            const sql = line.slice(line.indexOf(': "') + 3).replace(/",?$/, "");
+            assert.match(sql, /^SELECT\\b/i);
+            assert.doesNotMatch(sql, /\\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\\b/i);
+            assert.doesNotMatch(sql, /\\b(input_data|output_data|error_message|prompt|metadata_json|usage_json|request_key|storage_key|result_storage_key)\\b/i);
           }
-          console.log("Validated 4 fixed aggregate SELECT queries; no task payloads, prompts, errors, keys, or asset paths are selected.");
+          console.log("Validated 6 fixed read-only SELECT queries; no prompts, task payloads, errors, request keys, or asset paths are selected.");
           NODE
 
   production-readonly-runtime-audit:
     if: github.event_name == 'workflow_dispatch'
-    name: Read aggregate Production task and budget state
+    name: Read Production task, image-job, and budget state
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -68,7 +67,7 @@ jobs:
             exit 1
           fi
 
-      - name: Verify exact Production identity and execute fixed aggregate SELECT queries
+      - name: Verify exact Production identity and execute fixed SELECT queries
         shell: bash
         run: |
           set -euo pipefail
@@ -96,14 +95,16 @@ jobs:
           const queries = {
             agentTasks: "SELECT status, agent_role, task_type, COUNT(*) AS task_count, SUM(CASE WHEN status = 'processing' AND started_at IS NOT NULL AND julianday('now') - julianday(started_at) > 30.0 / 1440 THEN 1 ELSE 0 END) AS processing_over_30m, SUM(CASE WHEN status = 'queued' AND julianday('now') - julianday(created_at) > 1 THEN 1 ELSE 0 END) AS queued_over_24h, MAX(attempts) AS max_attempts FROM agent_tasks GROUP BY status, agent_role, task_type ORDER BY status, agent_role, task_type",
             imageJobs: "SELECT status, COUNT(*) AS job_count, SUM(CASE WHEN status = 'processing' AND julianday('now') - julianday(updated_at) > 30.0 / 1440 THEN 1 ELSE 0 END) AS processing_over_30m, SUM(CASE WHEN status = 'queued' AND julianday('now') - julianday(created_at) > 1 THEN 1 ELSE 0 END) AS queued_over_24h, MAX(attempt_count) AS max_attempt_count FROM image_jobs GROUP BY status ORDER BY status",
+            staleImageJobDetails: "SELECT id, status, provider_id, model_id, attempt_count, created_at, updated_at, CASE WHEN idempotency_key IS NULL THEN 0 ELSE 1 END AS has_idempotency_key FROM image_jobs WHERE status = 'queued' AND julianday('now') - julianday(created_at) > 1 ORDER BY created_at LIMIT 10",
             budgetReservations: "SELECT r.status AS reservation_status, COALESCE(t.status, 'missing_task') AS task_status, COUNT(*) AS reservation_count, SUM(CASE WHEN r.status = 'reserved' AND julianday('now') - julianday(r.created_at) > 30.0 / 1440 THEN 1 ELSE 0 END) AS reserved_over_30m, SUM(CASE WHEN r.task_id IS NOT NULL AND t.id IS NULL THEN 1 ELSE 0 END) AS missing_task_count FROM ai_budget_reservations r LEFT JOIN agent_tasks t ON t.id = r.task_id GROUP BY r.status, COALESCE(t.status, 'missing_task') ORDER BY r.status, task_status",
+            budgetTaskLinkage: "SELECT r.status AS reservation_status, CASE WHEN r.task_id IS NULL THEN 'no_task_link' WHEN t.id IS NULL THEN 'dangling_task_reference' ELSE 'linked_task_exists' END AS task_linkage, COUNT(*) AS reservation_count, SUM(CASE WHEN r.status = 'reserved' AND julianday('now') - julianday(r.created_at) > 30.0 / 1440 THEN 1 ELSE 0 END) AS reserved_over_30m FROM ai_budget_reservations r LEFT JOIN agent_tasks t ON t.id = r.task_id GROUP BY r.status, task_linkage ORDER BY r.status, task_linkage",
             aiUsage: "SELECT status, provider, model, COUNT(*) AS usage_record_count, SUM(total_tokens) AS total_tokens FROM ai_usage GROUP BY status, provider, model ORDER BY status, provider, model"
           };
 
           const report = {};
           for (const [name, sql] of Object.entries(queries)) {
-            assert.match(sql, /^SELECT\b/i, `${name} query must be SELECT-only.`);
-            assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\b/i, `${name} query contains a mutating SQL keyword.`);
+            assert.match(sql, /^SELECT\\b/i, `${name} query must be SELECT-only.`);
+            assert.doesNotMatch(sql, /\\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\\b/i, `${name} query contains a mutating SQL keyword.`);
             const response = await fetch(`${base}/query`, {
               method: "POST",
               headers,
@@ -121,13 +122,13 @@ jobs:
             report[name] = result.results;
           }
 
-          console.log("READ-ONLY PRODUCTION RUNTIME STATE AUDIT");
+          console.log("READ-ONLY PRODUCTION RUNTIME DIAGNOSTIC");
           console.log(JSON.stringify({
             database: expectedName,
             databaseId,
             queryType: "SELECT only",
             rowsWritten: 0,
-            privacy: "Aggregate operational counts only; no task inputs/outputs, prompts, error text, request keys, usage payloads, or asset paths selected.",
+            privacy: "Operational aggregates and limited stale image-job metadata only; no prompts, task payloads, error text, idempotency values, request keys, usage payloads, or storage paths selected.",
             report
           }, null, 2));
           console.log("No INSERT, UPDATE, DELETE, DDL, migration, or schema mutation was issued.");
