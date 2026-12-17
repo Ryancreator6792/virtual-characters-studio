@@ -31,6 +31,7 @@ import { handleOwnerCompanionOverviewRoute } from "./companion/owner-companion-o
 import { handleOwnerCompanionPermissionsRoute } from "./companion/owner-companion-permissions-route.js";
 import { handleOwnerCompanionProjectMetadataRoute } from "./companion/owner-companion-project-metadata-route.js";
 import { handleOwnerCompanionCharacterProfileRoute } from "./companion/owner-companion-character-profile-route.js";
+import { handleOwnerCompanionContentDraftRoute } from "./companion/owner-companion-content-draft-route.js";
 import { handleOwnerCompanionAuditRoute } from "./companion/owner-companion-audit-route.js";
 import { handleOwnerCompanionAuditHistoryPageRoute } from "./companion/owner-companion-audit-history-page.js";
 
@@ -391,6 +392,12 @@ export default {
       await handleOwnerCompanionCharacterProfileRoute(request, env, ctx?.access);
     if (ownerCompanionCharacterProfileResponse) {
       return ownerCompanionCharacterProfileResponse;
+    }
+
+    const ownerCompanionContentDraftResponse =
+      await handleOwnerCompanionContentDraftRoute(request, env, ctx?.access);
+    if (ownerCompanionContentDraftResponse) {
+      return ownerCompanionContentDraftResponse;
     }
 
     const ownerCompanionAuditResponse =
