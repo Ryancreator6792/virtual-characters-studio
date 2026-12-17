@@ -280,7 +280,7 @@ test("real local D1 character profile updates commit with audit and roll back if
     // If a concurrent permission revocation occurs during the profile upsert,
     // the audit statement must refuse to insert and the guard must roll back
     // both the profile change and the trigger's grant update.
-    await DB.exec(`
+    await DB.prepare(`
       CREATE TRIGGER revoke_character_profile_grant_mid_update
       AFTER UPDATE ON character_profiles
       BEGIN
@@ -288,7 +288,7 @@ test("real local D1 character profile updates commit with audit and roll back if
         SET enabled = 0
         WHERE owner_id = 'owner' AND capability = 'character_profile_write';
       END;
-    `);
+    `).run();
 
     let response = await submit({ personality: "Must not commit" });
     assert.equal(response.status, 503);
