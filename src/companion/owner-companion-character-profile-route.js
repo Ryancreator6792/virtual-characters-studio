@@ -31,7 +31,7 @@ function jsonResponse(data, status = 200) {
 }
 
 function parseCharacterId(pathname) {
-  const match = pathname.match(/^\\/api\\/companion\\/owner\\/characters\\/([1-9][0-9]*)\\/profile$/);
+  const match = pathname.match(new RegExp("^/api/companion/owner/characters/([1-9][0-9]*)/profile$"));
   if (!match) return null;
   const id = Number(match[1]);
   return Number.isSafeInteger(id) ? id : null;
