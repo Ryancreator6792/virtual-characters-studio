@@ -63,7 +63,7 @@ test("content draft list is owner-authenticated and read-only even when write fe
   let queried = false;
   const DB = {
     prepare(sql) {
-      assert.match(sql, /^\\s*SELECT\\s/i);
+      assert.match(sql, /^\s*SELECT\s/i);
       assert.match(sql, /WHERE content.status = 'draft'/);
       assert.match(sql, /LIMIT 100/);
       queried = true;
