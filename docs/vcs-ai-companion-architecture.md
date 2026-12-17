@@ -1,6 +1,6 @@
 # VCS AI Companion — Architecture Decision
 
-**Status:** Approved direction; implementation not started  
+**Status:** Approved direction; initial Phase B read-only Owner Companion text-chat slice implemented on a feature branch and awaiting review  
 **Document type:** Product and technical architecture  
 **Canonical language:** English
 
@@ -164,6 +164,8 @@ The Companion must call existing domain services through explicit interfaces rat
 
 ### Phase B — Text Companion
 - Add authenticated administration-side Companion panel.
+- Initial implementation slice: protected Owner-only Persian text panel with read-only, source-grounded answers for platform health, Agent registry, task queue, and AI budget summaries.
+- The initial chat uses deterministic intent routing and existing server-side data services; it does not invoke a generative AI model, persist conversations, execute tasks, write data, or activate paid services. A provider-independent model adapter remains a separate, explicitly gated follow-up.
 - Add customer-side onboarding and contextual help.
 - Add grounded answers from approved platform documentation.
 - Add structured technical handoff reports.
@@ -220,3 +222,24 @@ The first implementation milestone is complete only when:
 - Existing eleven agents and their permission rules remain unchanged.
 
 **Current implementation status:** Language defaults and session-language contracts are being formalized as pure, testable policy. No Companion runtime, voice provider, avatar service, paid integration, or new production permission is enabled by this decision.
+
+
+## 13. Implementation status — 2026-12-18
+
+The first Phase B Owner Companion slice is under review on the `feature/owner-companion-text-chat` branch.
+
+Implemented in this slice:
+- Owner-authenticated chat page served only under the existing protected `/api/companion/owner/*` route namespace.
+- Owner identity is resolved exclusively from Cloudflare Access execution context.
+- Read-only question routing for platform health, Agent registry, task queue, and AI budget reports, using the existing server-side domain services.
+- Each response includes generation time, source availability, and an explicit safety declaration.
+- Persian is the default locale; the existing ten-locale session contract remains unchanged.
+- Request size and message length are bounded; the interface does not persist chat history.
+
+Not implemented by this slice:
+- Generative model calls or a model-provider adapter.
+- Retrieval over the full VCS documentation corpus.
+- Customer-facing Companion.
+- Proactive notifications, voice, avatar animation, or action execution.
+
+The chat slice must pass the Companion contract workflow and owner review before merge. Production Worker deployment is a separate step and is not authorized by this implementation branch.
