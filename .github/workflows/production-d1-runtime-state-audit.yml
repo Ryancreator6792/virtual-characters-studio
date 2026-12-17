@@ -36,14 +36,15 @@ jobs:
           assert.match(workflow, /virtual-characters-db/);
           assert.match(workflow, /CLOUDFLARE_D1_READ_TOKEN/);
 
-          const queryLines = workflow.split("\n").filter(line => line.trim().startsWith('const sql = "SELECT '));
+          const queryLines = workflow.split("\n").filter(line => /^(agentTasks|imageJobs|budgetReservations|aiUsage): "SELECT /.test(line.trim()));
           assert.equal(queryLines.length, 4, "Expected exactly 4 fixed aggregate SELECT queries.");
           for (const line of queryLines) {
-            const sql = line.trim().match(/^const sql = "([^"]+)";$/)?.[1];
+            const trimmed = line.trim();
+            const sql = trimmed.slice(trimmed.indexOf(': "') + 3).replace(/",?$/, "");
             assert.ok(sql, "A fixed SQL query could not be parsed.");
-            assert.match(sql, /^SELECT\\b/i);
-            assert.doesNotMatch(sql, /\\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\\b/i);
-            assert.doesNotMatch(sql, /\\b(input_data|output_data|error_message|prompt|metadata_json|usage_json|request_key|storage_key)\\b/i);
+            assert.match(sql, /^SELECT\b/i);
+            assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\b/i);
+            assert.doesNotMatch(sql, /\b(input_data|output_data|error_message|prompt|metadata_json|usage_json|request_key|storage_key)\b/i);
           }
           console.log("Validated 4 fixed aggregate SELECT queries; no task payloads, prompts, errors, keys, or asset paths are selected.");
           NODE
@@ -101,8 +102,8 @@ jobs:
 
           const report = {};
           for (const [name, sql] of Object.entries(queries)) {
-            assert.match(sql, /^SELECT\\b/i, `${name} query must be SELECT-only.`);
-            assert.doesNotMatch(sql, /\\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\\b/i, `${name} query contains a mutating SQL keyword.`);
+            assert.match(sql, /^SELECT\b/i, `${name} query must be SELECT-only.`);
+            assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\b/i, `${name} query contains a mutating SQL keyword.`);
             const response = await fetch(`${base}/query`, {
               method: "POST",
               headers,
