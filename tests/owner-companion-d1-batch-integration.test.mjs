@@ -9,6 +9,9 @@ import {
 import {
   handleOwnerCompanionCharacterProfileRoute
 } from "../src/companion/owner-companion-character-profile-route.js";
+import {
+  handleOwnerCompanionContentDraftRoute
+} from "../src/companion/owner-companion-content-draft-route.js";
 
 const OWNER_EMAIL = "owner@example.com";
 const PATH = "/api/companion/owner/permissions";
@@ -334,6 +337,216 @@ test("real local D1 character profile updates commit with audit and roll back if
     });
     assert.equal(auditEvent.target_type, "character");
     assert.equal(auditEvent.target_id, "9");
+  } finally {
+    await miniflare.dispose();
+  }
+});
+
+
+test("real local D1 content drafts commit with sanitized audit and roll back if permission is revoked mid-update", async () => {
+  const miniflare = new Miniflare(convertV4MiniflareOptions({
+    modules: true,
+    script: "",
+    compatibilityDate: "2026-12-15",
+    d1Databases: { DB: "owner-companion-content-draft-integration" }
+  }));
+
+  try {
+    const DB = await miniflare.getD1Database("DB");
+    const migration = await readFile(
+      new URL("../migrations/0005_owner_companion_permission_storage.sql", import.meta.url),
+      "utf8"
+    );
+    await DB.batch(splitMigrationStatements(migration).map(statement => DB.prepare(statement)));
+
+    await DB.batch([
+      DB.prepare(`
+        CREATE TABLE characters (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          project_id INTEGER,
+          name TEXT NOT NULL,
+          character_type TEXT,
+          description TEXT,
+          status TEXT DEFAULT 'draft',
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `),
+      DB.prepare(`
+        CREATE TABLE content (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          character_id INTEGER NOT NULL,
+          content_type TEXT NOT NULL,
+          title TEXT,
+          script TEXT,
+          media_url TEXT,
+          platform TEXT,
+          status TEXT DEFAULT 'draft',
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (character_id) REFERENCES characters(id)
+        )
+      `),
+      DB.prepare(`
+        INSERT INTO characters (id, project_id, name, character_type, status)
+        VALUES (9, 1, 'Ragnar', 'AI storyteller', 'draft')
+      `),
+      DB.prepare(`
+        INSERT INTO owner_companion_permission_grants (
+          owner_id, capability, enabled, revision, updated_by, updated_at
+        ) VALUES (
+          'owner', 'content_draft_write', 1, 1, 'owner', '2026-12-17T00:00:00.000Z'
+        )
+      `)
+    ]);
+
+    const submit = async (path, method, body) => handleOwnerCompanionContentDraftRoute(
+      new Request("https://vcs.example.workers.dev" + path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      }),
+      {
+        OWNER_ACCESS_EMAIL: OWNER_EMAIL,
+        OWNER_COMPANION_PERMISSION_WRITES_ENABLED: "true",
+        DB
+      },
+      makeAccess()
+    );
+
+    // Create a real draft. The content row and sanitized audit event must commit together.
+    let response = await submit(
+      "/api/companion/owner/content",
+      "POST",
+      {
+        character_id: 9,
+        content_type: "short_video",
+        title: "Private draft title",
+        script: "Private draft script",
+        platform: "YouTube"
+      }
+    );
+    let body = await response.json();
+    assert.equal(response.status, 201);
+    assert.equal(body.content.status, "draft");
+    assert.ok(Number.isSafeInteger(body.content.id) && body.content.id > 0);
+    assert.equal(body.audit.recorded, true);
+
+    let content = await DB.prepare(
+      "SELECT id, character_id, content_type, title, script, platform, status FROM content WHERE id = ?"
+    ).bind(body.content.id).first();
+    assert.deepEqual(content, {
+      id: body.content.id,
+      character_id: 9,
+      content_type: "short_video",
+      title: "Private draft title",
+      script: "Private draft script",
+      platform: "YouTube",
+      status: "draft"
+    });
+
+    let audit = await DB.prepare(
+      "SELECT capability, target_type, target_id, parameter_summary_json, outcome FROM owner_companion_audit_log WHERE event_id = ?"
+    ).bind(body.audit.eventId).first();
+    assert.equal(audit.capability, "content_draft_write");
+    assert.equal(audit.target_type, "content");
+    assert.equal(audit.target_id, String(body.content.id));
+    assert.deepEqual(JSON.parse(audit.parameter_summary_json), {
+      fields: ["content_type", "title", "script", "platform"]
+    });
+    assert.doesNotMatch(audit.parameter_summary_json, /Private draft title|Private draft script|YouTube/);
+    assert.equal(audit.outcome, "executed");
+
+    // Published records cannot be edited through this draft-only route.
+    await DB.prepare(`
+      INSERT INTO content (character_id, content_type, title, status)
+      VALUES (9, 'post', 'Published record', 'published')
+    `).run();
+    const publishedId = (await DB.prepare(
+      "SELECT id FROM content WHERE title = 'Published record'"
+    ).first()).id;
+    const auditCountBeforePublishedAttempt = (await DB.prepare(
+      "SELECT COUNT(*) AS count FROM owner_companion_audit_log WHERE capability = 'content_draft_write'"
+    ).first()).count;
+    response = await submit(
+      "/api/companion/owner/content/" + publishedId,
+      "PATCH",
+      { title: "Must not update" }
+    );
+    assert.equal(response.status, 409);
+    assert.equal((await DB.prepare(
+      "SELECT title, status FROM content WHERE id = ?"
+    ).bind(publishedId).first()).title, "Published record");
+    assert.equal((await DB.prepare(
+      "SELECT COUNT(*) AS count FROM owner_companion_audit_log WHERE capability = 'content_draft_write'"
+    ).first()).count, auditCountBeforePublishedAttempt);
+
+    // Simulate a concurrent grant revocation during the content update.
+    // The audit INSERT ... SELECT must refuse to record the action; the guard
+    // then aborts the D1 batch, rolling back both the content update and trigger.
+    await DB.prepare(`
+      CREATE TRIGGER revoke_content_draft_grant_mid_update
+      AFTER UPDATE ON content
+      BEGIN
+        UPDATE owner_companion_permission_grants
+        SET enabled = 0
+        WHERE owner_id = 'owner' AND capability = 'content_draft_write';
+      END;
+    `).run();
+
+    response = await submit(
+      "/api/companion/owner/content/" + body.content.id,
+      "PATCH",
+      { title: "Must roll back" }
+    );
+    assert.equal(response.status, 503);
+    content = await DB.prepare(
+      "SELECT title, status FROM content WHERE id = ?"
+    ).bind(body.content.id).first();
+    const grant = await DB.prepare(
+      "SELECT enabled FROM owner_companion_permission_grants WHERE owner_id = 'owner' AND capability = 'content_draft_write'"
+    ).first();
+    const auditCountAfterRollback = (await DB.prepare(
+      "SELECT COUNT(*) AS count FROM owner_companion_audit_log WHERE capability = 'content_draft_write'"
+    ).first()).count;
+    assert.equal(content.title, "Private draft title");
+    assert.equal(content.status, "draft");
+    assert.equal(grant.enabled, 1);
+    assert.equal(auditCountAfterRollback, auditCountBeforePublishedAttempt);
+
+    await DB.exec("DROP TRIGGER revoke_content_draft_grant_mid_update");
+
+    // Normal draft update commits and appends a second sanitized audit event.
+    response = await submit(
+      "/api/companion/owner/content/" + body.content.id,
+      "PATCH",
+      { title: "Revised draft title", script: "Revised draft script" }
+    );
+    const updateBody = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(updateBody.content.id, body.content.id);
+    assert.equal(updateBody.safety.auditRecordedAtomically, true);
+
+    content = await DB.prepare(
+      "SELECT title, script, status FROM content WHERE id = ?"
+    ).bind(body.content.id).first();
+    assert.deepEqual(content, {
+      title: "Revised draft title",
+      script: "Revised draft script",
+      status: "draft"
+    });
+
+    audit = await DB.prepare(
+      "SELECT parameter_summary_json, target_id FROM owner_companion_audit_log WHERE event_id = ?"
+    ).bind(updateBody.audit.eventId).first();
+    assert.deepEqual(JSON.parse(audit.parameter_summary_json), {
+      fields: ["title", "script"]
+    });
+    assert.equal(audit.target_id, String(body.content.id));
+    assert.doesNotMatch(audit.parameter_summary_json, /Revised draft title|Revised draft script/);
+
+    const finalAuditCount = (await DB.prepare(
+      "SELECT COUNT(*) AS count FROM owner_companion_audit_log WHERE capability = 'content_draft_write'"
+    ).first()).count;
+    assert.equal(finalAuditCount, auditCountBeforePublishedAttempt + 1);
   } finally {
     await miniflare.dispose();
   }
