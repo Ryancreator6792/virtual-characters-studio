@@ -17,6 +17,7 @@ on:
       - "tests/owner-companion-project-metadata-route.test.mjs"
       - "tests/owner-companion-character-profile-route.test.mjs"
       - "tests/owner-companion-content-draft-route.test.mjs"
+      - "tests/owner-companion-content-drafts-page.test.mjs"
       - "tests/owner-companion-audit-history-page.test.mjs"
       - "tests/owner-permission-contracts.test.mjs"
       - "tests/owner-permission-storage-migration.test.mjs"
@@ -89,6 +90,8 @@ jobs:
         run: node --experimental-default-type=module tests/owner-companion-character-profile-route.test.mjs
       - name: Run Owner Companion content draft permission tests
         run: node --experimental-default-type=module tests/owner-companion-content-draft-route.test.mjs
+      - name: Run Owner Companion content drafts workspace tests
+        run: node --experimental-default-type=module tests/owner-companion-content-drafts-page.test.mjs
       - name: Run Owner Companion audit history dashboard tests
         run: node --experimental-default-type=module tests/owner-companion-audit-history-page.test.mjs
       - name: Run Owner Companion permission contract tests
