@@ -15,6 +15,7 @@ on:
       - "tests/owner-companion-settings-page.test.mjs"
       - "tests/owner-companion-audit-route.test.mjs"
       - "tests/owner-companion-project-metadata-route.test.mjs"
+      - "tests/owner-companion-character-profile-route.test.mjs"
       - "tests/owner-companion-audit-history-page.test.mjs"
       - "tests/owner-permission-contracts.test.mjs"
       - "tests/owner-permission-storage-migration.test.mjs"
@@ -36,6 +37,7 @@ on:
       - "tests/owner-companion-overview-route.test.mjs"
       - "tests/owner-companion-permissions-route.test.mjs"
       - "tests/owner-companion-permission-write-route.test.mjs"
+      - "tests/owner-companion-character-profile-route.test.mjs"
       - "tests/owner-companion-d1-batch-integration.test.mjs"
       - "tests/owner-companion-settings-page.test.mjs"
       - "tests/owner-companion-audit-history-page.test.mjs"
@@ -81,6 +83,8 @@ jobs:
         run: node --experimental-default-type=module tests/owner-companion-audit-route.test.mjs
       - name: Run Owner Companion project metadata permission tests
         run: node --experimental-default-type=module tests/owner-companion-project-metadata-route.test.mjs
+      - name: Run Owner Companion character profile permission tests
+        run: node --experimental-default-type=module tests/owner-companion-character-profile-route.test.mjs
       - name: Run Owner Companion audit history dashboard tests
         run: node --experimental-default-type=module tests/owner-companion-audit-history-page.test.mjs
       - name: Run Owner Companion permission contract tests
