@@ -42,7 +42,7 @@ function validateFields(body, allowed, required = []) {
     if (typeof value === "string" && !value.trim() && required.includes(field)) return null;
     result[field] = value;
   }
-  if (required.some(field => !Object.hasOwn(result, field))) return null;
+  if (required.some(field => !Object.hasOwn(result, field) || result[field] === null)) return null;
   return result;
 }
 
