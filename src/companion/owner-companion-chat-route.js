@@ -115,7 +115,7 @@ export function classifyOwnerQuestion(message) {
 
 function money(value) {
   const number = Number(value);
-  return Number.isFinite(number) ? "$" + number.toFixed(4) : "نامشخص";
+  return value === null || value === undefined || value === ""\n    ? "تعریف‌نشده"\n    : Number.isFinite(number) ? "$" + number.toFixed(4) : "نامشخص";
 }
 
 function sectionEvidence(label, section) {
