@@ -1,6 +1,6 @@
 # VCS AI Companion — Architecture Decision
 
-**Status:** Approved direction; initial Phase B read-only Owner Companion text-chat slice merged to main; documentation-grounded knowledge slice under review  
+**Status:** Approved direction; initial Phase B read-only Owner Companion text chat and documentation-grounded knowledge slices merged to main; structured incident handoff slice under review  
 **Document type:** Product and technical architecture  
 **Canonical language:** English
 
@@ -226,7 +226,7 @@ The first implementation milestone is complete only when:
 
 ## 13. Implementation status — 2026-12-18
 
-The first Phase B Owner Companion text-chat slice was merged to `main` on 2026-12-17. The follow-up documentation-grounded knowledge slice is under review on `feature/owner-companion-documentation-knowledge`.
+The first Phase B Owner Companion text-chat slice was merged to `main` on 2026-12-17. The documentation-grounded knowledge slice was merged to `main` on 2026-12-17. Structured incident handoffs are under review on `feature/owner-companion-incident-handoffs`.
 
 Implemented in this slice:
 - Owner-authenticated chat page served only under the existing protected `/api/companion/owner/*` route namespace.
@@ -242,7 +242,7 @@ Not implemented by this slice:
 - Customer-facing Companion.
 - Proactive notifications, voice, avatar animation, or action execution.
 
-The chat slice must pass the Companion contract workflow and owner review before merge. Production Worker deployment is a separate step and is not authorized by this implementation branch.
+The chat and documentation knowledge slices are merged to `main`; production Worker deployment is a separate step and is not authorized by those merges.
 
 
 ## 14. Documentation-grounded knowledge slice — 2026-12-18
@@ -261,3 +261,18 @@ Behavior and boundaries:
 - The knowledge index is code-owned and must be updated alongside changes to its canonical source documents.
 
 The slice remains read-only: no model calls, database writes, task execution, paid services, permission changes, or conversation persistence.
+
+
+## 15. Structured incident handoff slice — 2026-12-18
+
+The next Phase B slice converts actual System Observer findings into bounded structured technical handoffs.
+
+Behavior and boundaries:
+- Only findings returned by the live System Observer are eligible; missing or invalid Observer evidence produces no report.
+- Reports include severity, source component, observed timestamp, sanitized finding excerpt, verification state, checks completed, next diagnostic step, and actions explicitly not taken.
+- Credential-like text is redacted through the existing incident-report contract.
+- The Owner Companion attaches the structured handoffs to health responses and keeps the original Observer evidence references visible.
+- The report builder is pure and read-only; it does not access D1, mutate tasks, change permissions, or execute remediation.
+- Every handoff explicitly states that no remediation was performed and requires human review.
+
+The slice does not add automated incident repair, notifications, production changes, or paid services. It must pass its contract tests and owner review before merge.
