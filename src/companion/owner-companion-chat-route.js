@@ -310,7 +310,7 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
       answer,
       evidence: matches.map(item => buildEvidenceRecord({
         label: item.source + " — " + item.section,
-        section: { status: "available", data: null },
+        section: { status: "available", data: {} },
         sourceType: "versioned_document"
       })),
       safety: {
