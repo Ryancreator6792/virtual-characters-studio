@@ -58,6 +58,53 @@ test("content draft route ignores unrelated paths", async () => {
   assert.equal(await handleOwnerCompanionContentDraftRoute(req("/health"), env(makeDb()), access()), null);
 });
 
+
+test("content draft list is owner-authenticated and read-only even when write feature flag is disabled", async () => {
+  let queried = false;
+  const DB = {
+    prepare(sql) {
+      assert.match(sql, /^\s*SELECT\s/i);
+      assert.match(sql, /WHERE content.status = 'draft'/);
+      assert.match(sql, /LIMIT 100/);
+      queried = true;
+      return {
+        async all() {
+          return { results: [{
+            id: 21, character_id: 9, character_name: "Ragnar",
+            content_type: "short_video", title: "Draft title",
+            script: "Draft script", platform: "YouTube",
+            status: "draft", created_at: "2026-12-17T10:00:00.000Z"
+          }] };
+        }
+      };
+    }
+  };
+  const response = await handleOwnerCompanionContentDraftRoute(
+    new Request("https://vcs.example.workers.dev" + BASE, { method: "GET" }),
+    { OWNER_ACCESS_EMAIL: OWNER_EMAIL, OWNER_COMPANION_PERMISSION_WRITES_ENABLED: "false", DB },
+    access()
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(queried, true);
+  assert.equal(body.success, true);
+  assert.equal(body.drafts.length, 1);
+  assert.equal(body.drafts[0].status, "draft");
+  assert.equal(body.safety.readOnly, true);
+  assert.equal(body.safety.publishing, false);
+});
+
+test("content draft list rejects unauthenticated owners before querying D1", async () => {
+  let queried = false;
+  const DB = { prepare() { queried = true; throw new Error("must not query"); } };
+  const response = await handleOwnerCompanionContentDraftRoute(
+    new Request("https://vcs.example.workers.dev" + BASE, { method: "GET" }),
+    env(DB), access("other@example.com")
+  );
+  assert.equal(response.status, 403);
+  assert.equal(queried, false);
+});
+
 test("content draft route authenticates owner before database access", async () => {
   const DB = makeDb();
   const response = await handleOwnerCompanionContentDraftRoute(req(), env(DB), access("other@example.com"));
