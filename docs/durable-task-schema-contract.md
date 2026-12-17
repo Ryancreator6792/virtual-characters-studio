@@ -221,3 +221,56 @@ Stage B may begin only after the schema contract is reviewed and the isolated mi
 - Event/outbox writes are atomic with task creation and child creation.
 - Ambiguous provider outcomes cannot trigger duplicate paid operations.
 - No production write or deployment is part of Stage A.
+
+## Fresh Production D1 schema audit — 2026-12-18
+
+A fresh read-only audit was completed after this contract was first drafted.
+
+- Workflow: `VCS Production D1 Read-only Schema Audit`
+- Workflow run: `50161610447` (run number 4), conclusion: success.
+- Database identity verified before SQL: `virtual-characters-db`, UUID `5ca631c3-ce1e-4b7d-82d5-1d64b18c113a`.
+- Query: fixed `SELECT` against `sqlite_schema` for tables, indexes, and triggers.
+- Reported rows written: `0`.
+- Catalog: 14 tables, 22 indexes, 2 triggers.
+- `d1_migrations` is present.
+- The audit issued no INSERT, UPDATE, DELETE, DDL, migration, or schema mutation.
+
+The 14 table count includes Cloudflare's `_cf_KV` and the migration ledger. The application tables include `agent_tasks`, `ai_budget_reservations`, `ai_budgets`, `ai_usage`, `character_profiles`, `characters`, `content`, `image_jobs`, `owner_companion_audit_log`, `owner_companion_permission_grants`, `projects`, and `visual_execution_plan_reviews`.
+
+### Confirmed live `agent_tasks` baseline
+
+The Production catalog confirms the current table has only the legacy columns:
+
+```sql
+CREATE TABLE agent_tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER,
+  character_id INTEGER,
+  content_id INTEGER,
+  agent_role TEXT NOT NULL,
+  task_type TEXT NOT NULL,
+  input_data TEXT,
+  output_data TEXT,
+  status TEXT DEFAULT 'queued',
+  priority INTEGER DEFAULT 5,
+  attempts INTEGER DEFAULT 0,
+  error_message TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  started_at DATETIME,
+  completed_at DATETIME,
+  FOREIGN KEY (project_id) REFERENCES projects(id),
+  FOREIGN KEY (character_id) REFERENCES characters(id),
+  FOREIGN KEY (content_id) REFERENCES content(id)
+)
+```
+
+No lease, heartbeat, checkpoint, idempotency, or recovery-state columns currently exist on Production `agent_tasks`. This confirms that the proposed recovery additions are genuinely additive relative to the live schema.
+
+### Migration design implications
+
+1. The migration must be additive against this exact legacy table, not against an assumed schema reconstructed from migration filenames.
+2. The existing `d1_migrations` table already contains the established baseline entries. A new migration must use a new, unique filename and must be validated against this ledger behavior.
+3. The existing 22 indexes and 2 append-only audit triggers must remain intact. The audit result is a catalog baseline; future preflight must compare exact SQL definitions, not only counts.
+4. Existing `agent_tasks.status`, `attempts`, and timestamps must remain readable and semantically compatible during rollout.
+5. The audit confirms schema structure only. It does not inspect task-row contents, active processing tasks, budget reservations, or provider-side operations; those require separate, narrowly scoped read-only checks before implementation/rollout.
+6. This snapshot is evidence for Stage A1, not permission to run a migration. A fresh preflight and explicit owner approval remain mandatory before any Production write.
