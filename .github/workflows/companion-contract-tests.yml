@@ -37,6 +37,7 @@ on:
       - "migrations/0005_owner_companion_permission_storage.sql"
       - "tests/companion-contracts.test.mjs"
       - "tests/owner-companion-session-route.test.mjs"
+      - "tests/owner-companion-chat-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
       - "tests/owner-companion-permissions-route.test.mjs"
       - "tests/owner-companion-permission-write-route.test.mjs"
