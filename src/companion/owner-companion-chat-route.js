@@ -110,6 +110,7 @@ export function classifyOwnerQuestion(message) {
   if (/(بودجه|هزینه|مصرف|اعتبار|budget|cost|spend)/i.test(text)) return "budget";
   if (/(صف|وظیفه|تسک|پردازش|queue|task|processing)/i.test(text)) return "queue";
   if (/(ایجنت|عامل|agent|registry)/i.test(text)) return "agents";
+  if (/(مجوز|دسترسی|معماری|زبان|مراحل توسعه|فاز|دستیار|permission|authorization|architecture|locale|language|companion|roadmap)/i.test(text)) return "guidance";
   if (/(سلامت|وضعیت|گزارش|مشکل|سیستم|پلتفرم|health|status|overview|incident)/i.test(text)) return "health";
   return "guidance";
 }
