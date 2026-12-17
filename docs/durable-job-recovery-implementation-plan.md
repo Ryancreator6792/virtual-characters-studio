@@ -1,0 +1,97 @@
+# VCS Durable Job Recovery — Implementation Plan
+
+## Status
+
+Architecture and repository audit completed on 2026-12-18. This document is an implementation plan only. It does not change runtime behavior, database schemas, Cloudflare resources, secrets, feature flags, or production deployment.
+
+## Audit findings
+
+### Agent tasks
+
+- Agent tasks are persisted in D1, and task claiming uses a conditional `queued` to `processing` update. This prevents two concurrent callers from both claiming the same queued row.
+- The current task row has no lease owner, lease expiry, heartbeat, checkpoint reference, or durable stage marker.
+- Stale processing tasks are detected after 30 minutes for reporting. Detection is not recovery: there is no safe lease-expiry reclaim flow in the inspected task engine.
+- The runner executes work within the request path. The inspected Wrangler configuration has no Queues producer/consumer binding or scheduled recovery trigger.
+- A task that is interrupted after claim can remain `processing`. The existing fail path marks a task failed, but it does not provide a resumable state transition.
+- Workflow child tasks are created before the parent task is marked completed. If execution stops between these operations, a later retry/recovery could create duplicate child tasks unless stage/child creation is idempotent.
+- Task creation currently has no caller-supplied idempotency key or unique deduplication constraint.
+
+### Image jobs and budgets
+
+- Image jobs already have a unique optional idempotency key and an attempt counter.
+- Image-job state transitions are conditional, and the processor includes reconciliation branches for uncertain D1/storage outcomes.
+- The image reconciliation endpoint identifies stale processing jobs for inspection; the inspected route is read-only and does not reclaim or resume them.
+- Image generation reserves budget per attempt. Budget reservation keys and settlement/release operations have idempotency protections and dedicated tests.
+- A provider timeout can still leave an ambiguous external outcome. A stale job must not be blindly resubmitted unless provider state or a documented safe retry policy resolves that ambiguity.
+- Image outputs are written to attempt-specific R2 keys, which helps isolate attempts, but finalization and cleanup still require crash-window tests.
+
+### Infrastructure configuration
+
+- Current `wrangler.jsonc` declares D1, R2, and Workers AI bindings.
+- It does not declare a Cloudflare Queues binding or scheduled trigger.
+- The architecture document describes Queues as planned, not as an already deployed capability.
+- The production D1 schema is a legacy schema with recorded drift from the canonical migration files. Any new migration must be validated against the actual production schema and isolated non-production databases; never assume the current migration files fully describe production.
+
+## Required target design
+
+1. **Durable task identity:** accept a stable idempotency key at task creation; enforce uniqueness in D1 and return the existing task for duplicate submissions with matching request identity. Reject key reuse with conflicting payloads.
+2. **Leased execution:** add a random lease token/owner, lease expiry, heartbeat/update timestamp, and attempt generation. Claim and reclaim must be atomic and fenced so an expired worker cannot commit after a newer worker has taken ownership.
+3. **Explicit recoverable states:** distinguish queued, running, retry_wait, awaiting_reconciliation, dead_letter, completed, failed, and cancelled as appropriate. Preserve backward compatibility or use a reviewed state migration.
+4. **Stage checkpoints:** persist stage name/version, input and output references, and completion marker. Commit a stage result and the next stage transition atomically where possible.
+5. **Idempotent workflow fan-out:** child tasks need deterministic idempotency keys derived from parent task, stage, and child role/type. Parent completion and child-task creation should use a transactional D1 batch/outbox pattern where possible.
+6. **Queue delivery:** introduce Cloudflare Queues only after producer, consumer, retry, acknowledgement, dead-letter, and operational behavior are tested. Treat delivery as at-least-once; acknowledge only after durable state is committed.
+7. **Safe retry policy:** classify transient, permanent, and ambiguous failures. Use bounded exponential backoff with jitter for known transient failures. Ambiguous paid provider outcomes move to reconciliation/manual review rather than blind resubmission.
+8. **Budget and approval fencing:** every retry must reserve or reuse the correct budget operation safely. Recovery must never enable paid providers, publishing, external communications, or Owner Companion writes.
+9. **Client resilience:** server task state remains authoritative. Browser-side unsynchronized drafts may use IndexedDB, but UI must distinguish local-only drafts from server-accepted tasks.
+10. **Observability:** record append-only task events/correlation IDs, lease expiry, retries, stage transitions, queue age, provider operation IDs, reconciliation decisions, and final recovery outcomes.
+
+## Delivery sequence
+
+### Stage A — contract and schema design
+- Finalize state machine and invariants.
+- Inspect and document exact production and non-production D1 schemas.
+- Design additive migrations for agent-task idempotency, lease/fencing, checkpoints, and event history.
+- Define rollback/forward-recovery plan and backup/restore requirements.
+- No production writes.
+
+### Stage B — isolated persistence layer
+- Implement pure task-state/lease helpers.
+- Add local D1 integration tests for atomic claim, lease expiry, fencing, duplicate submissions, conflicting idempotency keys, and stale worker completion rejection.
+- Validate migration against a dedicated isolated D1 database.
+
+### Stage C — resumable workflow execution
+- Add stage checkpoints and idempotent child-task creation.
+- Add crash-window tests around every parent/child transition.
+- Preserve existing authorization and approval gates.
+
+### Stage D — queue and recovery orchestration
+- Add Queue producer/consumer and scheduled recovery only after Stages A–C pass.
+- Test duplicate/delayed delivery, temporary outage, retry exhaustion, dead-letter handling, and recovery after Worker interruption.
+- Keep automatic recovery disabled until owner approval and operational evidence are available.
+
+### Stage E — controlled rollout
+- Run remote non-production tests and schema preflight.
+- Review production schema differences, backup, rollback, and expected downtime/impact.
+- Obtain explicit owner approval before any production D1 migration, production binding change, queue activation, secret creation, or Worker deployment.
+- Roll out behind fail-closed feature flags; verify health, queue state, task integrity, costs, and audit events before widening access.
+
+## Acceptance criteria
+
+- Duplicate client submission creates one logical task.
+- Concurrent workers cannot hold valid ownership for the same task.
+- A worker with an expired/fenced lease cannot overwrite a newer worker's result.
+- Interrupted tasks resume from the last committed checkpoint or enter a safe reconciliation state.
+- Child tasks are not duplicated when a parent stage is retried.
+- Provider ambiguity never causes an unapproved duplicate paid operation.
+- Budget reservations and settlements remain correct across retries and recovery.
+- Client disconnection does not cancel a server-accepted task.
+- Queue messages are acknowledged only after durable state is committed.
+- Retry exhaustion leads to a visible quarantine/dead-letter state, not an infinite loop.
+- Publishing, external communication, paid services, and sensitive owner permissions remain gated.
+
+## Explicit non-goals for this plan
+
+- No claim of exactly-once delivery; the design assumes at-least-once delivery plus idempotent consumers.
+- No promise that unsynchronized browser-only input survives device power loss.
+- No automatic provider failover to a paid provider.
+- No production database changes, Cloudflare resource creation, secret changes, feature-flag activation, or deployment as part of this document.
