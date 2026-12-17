@@ -96,6 +96,7 @@ test("question classifier recognizes supported read-only report topics", () => {
   assert.equal(classifyOwnerQuestion("صف وظایف و تسک‌ها"), "queue");
   assert.equal(classifyOwnerQuestion("گزارش بودجه و هزینه"), "budget");
   assert.equal(classifyOwnerQuestion("یک سوال خارج از محدوده"), "guidance");
+  assert.equal(classifyOwnerQuestion("مجوزهای نوشتن چه وضعیتی دارند؟"), "guidance");
 });
 
 console.log("Owner Companion text chat tests passed.");
