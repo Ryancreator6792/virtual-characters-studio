@@ -4,6 +4,7 @@ import { getAIBudgetReport } from "../ai/budget-report.js";
 import { createCompanionSessionContext } from "./companion-contracts.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
 import { searchOwnerCompanionKnowledge } from "./owner-companion-knowledge.js";
+import { buildCompanionIncidentReports, formatCompanionIncidentReports } from "./owner-companion-incident-reports.js";
 
 const CHAT_PATH = "/api/companion/owner/chat";
 const MAX_MESSAGE_LENGTH = 2000;
@@ -313,6 +314,10 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
   ]);
 
   const result = buildAnswer(intent, { observer, queue, budget }, session.locale);
+  const incidentReports = intent === "health" && observer?.data
+    ? buildCompanionIncidentReports(observer.data)
+    : [];
+  const incidentSummary = formatCompanionIncidentReports(incidentReports, session.locale);
 
   return jsonResponse({
     success: true,
@@ -320,8 +325,9 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
     generatedAt: new Date().toISOString(),
     locale: session.locale,
     intent,
-    answer: result.answer,
+    answer: incidentSummary ? result.answer + "\n\n" + incidentSummary : result.answer,
     evidence: result.evidence,
+    incidentReports,
     safety: {
       ownerAuthenticated: true,
       readOnly: true,
