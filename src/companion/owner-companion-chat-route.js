@@ -270,9 +270,9 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
     const fa = session.locale === "fa";
     const answer = matches.length
       ? matches.map((item, index) =>
-          (index + 1) + ". " + item.title + "\\n" + item.answer +
-          "\\nمنبع: " + item.source + " — " + item.section
-        ).join("\\n\\n")
+          (index + 1) + ". " + item.title + "\n" + item.answer +
+          "\nمنبع: " + item.source + " — " + item.section
+        ).join("\n\n")
       : (fa
           ? "در مستندات تأییدشده‌ای که اکنون به Companion متصل شده‌اند، پاسخ قابل استنادی برای این پرسش پیدا نکردم. برای جلوگیری از حدس‌زدن، پاسخ قطعی نمی‌دهم. می‌توانی پرسش را با واژه‌های دقیق‌تر درباره معماری Companion، زبان‌ها، مجوزها، Agentها یا مراحل توسعه مطرح کنی."
           : "I could not find a supported answer in the approved documentation currently connected to Companion. I will not guess. Try a more specific question about Companion architecture, locales, permissions, Agents, or delivery phases.");
