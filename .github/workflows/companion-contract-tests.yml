@@ -8,6 +8,7 @@ on:
       - "src/entry.js"
       - "migrations/0005_owner_companion_permission_storage.sql"
       - "tests/owner-companion-session-route.test.mjs"
+      - "tests/owner-companion-chat-route.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
       - "tests/owner-companion-permissions-route.test.mjs"
       - "tests/owner-companion-permission-write-route.test.mjs"
@@ -70,6 +71,8 @@ jobs:
         run: node --experimental-default-type=module tests/companion-contracts.test.mjs
       - name: Run Owner Companion Access identity tests
         run: node --experimental-default-type=module tests/owner-companion-session-route.test.mjs
+      - name: Run Owner Companion text chat tests
+        run: node --experimental-default-type=module tests/owner-companion-chat-route.test.mjs
       - name: Run Owner Companion overview tests
         run: node --experimental-default-type=module tests/owner-companion-overview-route.test.mjs
       - name: Run Owner Companion permission status tests
