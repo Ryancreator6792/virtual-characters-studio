@@ -227,12 +227,19 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
   if (request.method === "GET") return htmlResponse();
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed." }, 405);
 
-  const contentLength = Number(request.headers.get("Content-Length") || 0);
-  if (contentLength > 12000) return jsonResponse({ error: "Request body is too large." }, 413);
+  let rawBody;
+  try {
+    rawBody = await request.text();
+    if (new TextEncoder().encode(rawBody).byteLength > 12000) {
+      return jsonResponse({ error: "Request body is too large." }, 413);
+    }
+  } catch {
+    return jsonResponse({ error: "A valid JSON request is required." }, 400);
+  }
 
   let body;
   try {
-    body = await request.json();
+    body = JSON.parse(rawBody);
   } catch {
     return jsonResponse({ error: "A valid JSON request is required." }, 400);
   }
