@@ -1,6 +1,6 @@
 # VCS AI Companion — Architecture Decision
 
-**Status:** Approved direction; initial Phase B read-only Owner Companion text-chat slice implemented on a feature branch and awaiting review  
+**Status:** Approved direction; initial Phase B read-only Owner Companion text-chat slice merged to main; documentation-grounded knowledge slice under review  
 **Document type:** Product and technical architecture  
 **Canonical language:** English
 
@@ -226,7 +226,7 @@ The first implementation milestone is complete only when:
 
 ## 13. Implementation status — 2026-12-18
 
-The first Phase B Owner Companion slice is under review on the `feature/owner-companion-text-chat` branch.
+The first Phase B Owner Companion text-chat slice was merged to `main` on 2026-12-17. The follow-up documentation-grounded knowledge slice is under review on `feature/owner-companion-documentation-knowledge`.
 
 Implemented in this slice:
 - Owner-authenticated chat page served only under the existing protected `/api/companion/owner/*` route namespace.
@@ -238,8 +238,26 @@ Implemented in this slice:
 
 Not implemented by this slice:
 - Generative model calls or a model-provider adapter.
-- Retrieval over the full VCS documentation corpus.
+- Retrieval over the full VCS documentation corpus; the current follow-up is a bounded curated index of approved canonical sections only.
 - Customer-facing Companion.
 - Proactive notifications, voice, avatar animation, or action execution.
 
 The chat slice must pass the Companion contract workflow and owner review before merge. Production Worker deployment is a separate step and is not authorized by this implementation branch.
+
+
+## 14. Documentation-grounded knowledge slice — 2026-12-18
+
+The follow-up Phase B slice adds a small, version-controlled knowledge index derived from approved canonical documentation:
+- `docs/vcs-ai-companion-architecture.md`
+- `docs/owner-companion-permission-model.md`
+
+Behavior and boundaries:
+- Owner questions outside the live operational report intents are matched against curated entries using bounded Unicode token matching.
+- Answers include the canonical source file and section for each matched entry.
+- Persian and English answer text are provided from the same approved knowledge entries.
+- No match returns an explicit “not verified in connected documentation” response rather than a guess.
+- Documentation questions do not require operational D1 access and do not trigger Observer, queue, or budget reads.
+- This is not yet full-corpus retrieval, semantic embeddings, generative AI, or a model-provider adapter.
+- The knowledge index is code-owned and must be updated alongside changes to its canonical source documents.
+
+The slice remains read-only: no model calls, database writes, task execution, paid services, permission changes, or conversation persistence.
