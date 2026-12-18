@@ -8,7 +8,7 @@ import {
 
 const parentTask = {
   id: 42,
-  agentId: "production_manager",
+  agentId: "scriptwriter",
   projectId: 7,
   characterId: 9,
   contentId: null
@@ -17,6 +17,7 @@ const parentTask = {
 async function plan(children, overrides = {}) {
   return planAtomicAgentTaskFanOut({
     parentTask,
+    creatorAgentId: "production_manager",
     leaseToken: "lease-token-for-parent-0000001",
     leaseGeneration: 3,
     stageKey: "screenplay-fanout",
@@ -28,9 +29,9 @@ async function plan(children, overrides = {}) {
 }
 
 const child = {
-  agentId: "scriptwriter",
-  taskType: "episode_screenplay_generate",
-  inputData: { topic: "A resilient story" },
+  agentId: "production_manager",
+  taskType: "episode_shot_plan_create",
+  inputData: { sourceScreenplayTaskId: 42 },
   priority: 4
 };
 
@@ -43,11 +44,13 @@ test("builds deterministic child, event and outbox identities", async () => {
   assert.equal(first.children[0].outboxDedupeKey, second.children[0].outboxDedupeKey);
   assert.equal(first.children[0].projectId, 7);
   assert.equal(first.children[0].characterId, 9);
+  assert.equal(first.parent.agentId, "scriptwriter");
+  assert.equal(first.creatorAgentId, "production_manager");
 });
 
 test("fingerprint changes when immutable child input changes", async () => {
   const first = await plan([child]);
-  const second = await plan([{ ...child, inputData: { topic: "Different" } }]);
+  const second = await plan([{ ...child, inputData: { sourceScreenplayTaskId: 43 } }]);
   assert.notEqual(first.children[0].requestFingerprint, second.children[0].requestFingerprint);
   assert.equal(first.children[0].idempotencyKey, second.children[0].idempotencyKey);
 });
@@ -61,10 +64,10 @@ test("rejects missing or malformed parent lease", async () => {
   await assert.rejects(() => plan([child], { leaseGeneration: 0 }), /positive integer/);
 });
 
-test("rejects a parent agent without task creation permission", async () => {
+test("rejects an orchestrator without task creation permission", async () => {
   await assert.rejects(() => plan([child], {
-    parentTask: { ...parentTask, agentId: "system_observer" }
-  }), /not authorized to create child tasks/);
+    creatorAgentId: "system_observer"
+  }), /orchestrator is not authorized to create child tasks/);
 });
 
 test("rejects invalid child descriptors and excessive fan-out", async () => {
