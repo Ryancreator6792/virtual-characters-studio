@@ -252,9 +252,10 @@ export async function heartbeatAgentTaskLease({
     lease.token, lease.generation, nowIso
   ).run();
 
+  const renewed = assertChanged(result);
   return {
-    renewed: assertChanged(result),
-    expiresAt: assertChanged(result, "heartbeat") ? expiresAt : null
+    renewed,
+    expiresAt: renewed ? expiresAt : null
   };
 }
 
