@@ -1,0 +1,38 @@
+name: VCS Durable Task Migration 0006 Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "migrations/0006_durable_agent_task_recovery.sql"
+      - "tests/durable-task-migration.test.mjs"
+      - "docs/durable-task-stage-a1-migration-0006-review.md"
+      - ".github/workflows/durable-task-migration-0006-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "migrations/0006_durable_agent_task_recovery.sql"
+      - "tests/durable-task-migration.test.mjs"
+      - ".github/workflows/durable-task-migration-0006-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-durable-task-migration-0006
+  cancel-in-progress: false
+
+jobs:
+  legacy-schema-migration-tests:
+    name: Validate Stage A1 migration against legacy D1 schema fixture
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run isolated SQLite migration tests
+        run: node --test tests/durable-task-migration.test.mjs
