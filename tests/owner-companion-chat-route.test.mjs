@@ -96,6 +96,21 @@ test("POST fails closed when the operational database is unavailable", async () 
   assert.equal(response.headers.get("X-Correlation-ID"), body.correlationId);
 });
 
+test("successful documentation answers return a server-generated correlation ID and source references", async () => {
+  const response = await handleOwnerCompanionChatRoute(
+    makeRequest(PATH, "POST", { message: "مجوزهای نوشتن چه وضعیتی دارند؟" }),
+    { OWNER_ACCESS_EMAIL: OWNER_EMAIL },
+    makeAccess()
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.match(body.correlationId, /^[0-9a-f-]{36}$/i);
+  assert.equal(response.headers.get("X-Correlation-ID"), body.correlationId);
+  assert.ok(body.evidence.length > 0);
+  assert.ok(body.evidence.every(item => typeof item.sourceId === "string" && item.sourceId.length > 0));
+});
+
 test("question classifier recognizes supported read-only report topics", () => {
   assert.equal(classifyOwnerQuestion("وضعیت سلامت پلتفرم"), "health");
   assert.equal(classifyOwnerQuestion("فهرست ایجنت‌ها"), "agents");
