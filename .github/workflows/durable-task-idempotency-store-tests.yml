@@ -1,0 +1,41 @@
+name: VCS Durable Task Idempotency Store Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-idempotency-store.js"
+      - "src/agents/agent-task-recovery-policy.js"
+      - "src/agents/agent-registry.js"
+      - "tests/agent-task-idempotency-store.test.mjs"
+      - ".github/workflows/durable-task-idempotency-store-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-idempotency-store.js"
+      - "src/agents/agent-task-recovery-policy.js"
+      - "src/agents/agent-registry.js"
+      - "tests/agent-task-idempotency-store.test.mjs"
+      - ".github/workflows/durable-task-idempotency-store-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-durable-task-idempotency-store
+  cancel-in-progress: false
+
+jobs:
+  idempotency-store-tests:
+    name: Validate deterministic idempotent task creation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run idempotency store tests
+        run: node --test tests/agent-task-idempotency-store.test.mjs
