@@ -23,27 +23,28 @@ Baseline:
 Extend `agent_tasks` additively (exact SQL and backfill to be validated against the checked-in migration conventions):
 - `idempotency_key` nullable initially; unique within a documented caller/tenant scope.
 - `request_fingerprint` for detecting key reuse with a different payload.
-- `lease_owner`, `lease_expires_at`, `heartbeat_at`.
-- `fencing_token` monotonically increased on each successful claim/reclaim.
-- `next_attempt_at`, `last_error_class`, `recovery_state`.
-- `checkpoint_json` or a normalized checkpoint reference, size-bounded and versioned.
+- `lease_token` (opaque, internal only), `lease_expires_at`, and `heartbeat_at`.
+- `lease_generation` monotonically increased on each successful claim/reclaim; this is the fencing generation.
+- `next_attempt_at`, `recovery_state`, `stage_key`, `stage_version`, and bounded `checkpoint_json`.
+- `request_fingerprint` paired with a nullable, scoped `idempotency_key`.
 
-Add durable supporting tables:
+These names intentionally align with the existing `docs/durable-task-schema-contract.md`. Do not introduce parallel names such as `lease_owner` or `fencing_token` without a separately reviewed reason.
+
+Add durable supporting tables in the initial schema proposal:
 - `agent_task_events`: append-only lifecycle and recovery events with correlation IDs.
 - `agent_task_outbox`: task-ready / task-transition messages committed in the same D1 batch as state changes.
-- `agent_task_inbox` or equivalent delivery-deduplication ledger for consumer idempotency.
-- `agent_task_effects`: per-stage external-effect intent/result records, keyed by stable operation identity.
-- A dead-letter/quarantine representation with reason, retry classification, and operator disposition.
+
+Use `recovery_state='dead_letter'` plus structured event details for the first quarantine representation. Separate inbox/effect-ledger tables may be introduced only if the D1 integration tests or provider contracts demonstrate they are necessary; avoid expanding the first migration before those requirements are proven.
 
 All new tables and columns are additive. Do not rename/drop legacy columns or reinterpret legacy statuses in the first rollout.
 
 ## Lifecycle and concurrency
 
 - Creation: validate authorization and payload, compute canonical fingerprint, then atomically insert task + initial event + outbox record. Same key/same fingerprint returns the existing task; same key/different fingerprint returns conflict.
-- Claim: conditional update only when queued/due or lease expired; increment fencing token and attempts, set owner/expiry/heartbeat, and emit event/outbox atomically.
-- Heartbeat: update only when task ID, lease owner, and fencing token match and the lease has not been superseded.
-- Checkpoint: persist versioned checkpoint only under the current fencing token.
-- Complete/fail/retry: require matching current fencing token. A stale worker must receive a conflict and must not mutate task state or publish outputs.
+- Claim: conditional update only when queued/due or lease expired; generate a new opaque lease token, increment `lease_generation` and attempts, set expiry/heartbeat, and emit event/outbox atomically.
+- Heartbeat: update only when task ID, lease token, and lease generation match and the lease has not been superseded.
+- Checkpoint: persist versioned checkpoint only under the current lease token and generation.
+- Complete/fail/retry: require matching current lease token and generation. A stale worker must receive a conflict and must not mutate task state or publish outputs.
 - Reconcile: a scheduled/queue-driven bounded worker finds expired leases and due retries, revalidates policy, then safely requeues or quarantines.
 - Child fan-out: stable child idempotency keys derived from parent + stage + child identity; parent checkpoint and child/outbox creation committed atomically where D1 permits.
 
@@ -91,7 +92,21 @@ Classify failures as transient, permanent, policy-blocked, budget-blocked, and o
 ## Open design decisions before implementation
 
 - Confirm the canonical caller scope for idempotency keys (owner, project, agent, or API client).
-- Choose normalized checkpoint table vs bounded JSON based on real workflow checkpoint shapes.
+- Confirm the canonical caller scope and versioning rules for idempotency keys (owner, project, agent, or API client).
 - Determine whether Cloudflare Queues are the first dispatcher or whether a D1-polled dispatcher is required for the initial non-production proof.
+- Confirm whether inbox/effect ledgers are required for the first migration or can follow after provider-specific reconciliation contracts.
 - Define provider-specific reconciliation contracts and outcome-unknown handling per effect type.
 - Confirm migration naming/order and D1 batch/transaction guarantees against current repository conventions.
+
+
+## Compatibility findings from the checked-in schema baseline
+
+The reviewed Production schema manifest at `docs/production-d1-schema-baseline-manifest.json` records a read-only snapshot captured on 2026-12-16. It contains the legacy `agent_tasks` definition and records `d1MigrationsTablePresent: false`. The manifest is evidence for design and fixture construction only; it is not a live preflight and must not be treated as permission to run migrations.
+
+The canonical migration directory currently contains migrations 0001–0005, but the repository's Production D1 reconciliation records important divergence from that history, including the warning not to replay migration 0003 against Production. Therefore:
+
+- Do not apply the canonical migration directory to Production.
+- Do not assume that an empty dedicated D1 test database is a faithful Production upgrade fixture.
+- Build an isolated fixture from the reviewed Production schema manifest, including representative legacy task rows and a separately modeled migration-ledger state where required.
+- Validate both fresh-install and legacy-upgrade paths against isolated D1 only.
+- Refresh the read-only Production schema fingerprint immediately before any future Production migration review; no Production access or mutation is part of this PR.
