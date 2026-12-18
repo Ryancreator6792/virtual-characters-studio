@@ -128,7 +128,7 @@ const LEASE_TASK_COLUMNS = `
   id, project_id, character_id, content_id, agent_role, task_type,
   input_data, output_data, status, priority, attempts, error_message,
   created_at, started_at, completed_at, recovery_state,
-  lease_generation, lease_expires_at, heartbeat_at, stage_key,
+  lease_token, lease_generation, lease_expires_at, heartbeat_at, stage_key,
   stage_version, checkpoint_json
 `;
 
