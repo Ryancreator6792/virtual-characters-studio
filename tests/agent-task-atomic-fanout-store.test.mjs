@@ -66,7 +66,7 @@ test("commits parent stage, child task, event and outbox atomically", async () =
   assert.equal(result.committed, true);
   assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, "shot-plan");
   const checkpoint = native.prepare("SELECT checkpoint_json FROM agent_tasks WHERE id=1").get().checkpoint_json;
-  assert.equal(checkpoint, null);
+  assert.equal(checkpoint, "{}");
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 1);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 1);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 1);
