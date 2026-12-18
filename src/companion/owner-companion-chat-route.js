@@ -88,7 +88,7 @@ button:disabled{opacity:.5} .note{font-size:11px;color:#95a5bf;line-height:1.8;m
    const response=await fetch("/api/companion/owner/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:message,locale:"fa"})});
    const result=await response.json();
    if(!response.ok)throw new Error(result.error||"پاسخ از سرور دریافت نشد.");
-   addMessage(result.answer,"assistant","منابع: "+result.evidence.map(item=>item.label+" ["+item.sourceType+"] ("+item.status+"; "+item.freshness+(item.observedAt?"; observed "+item.observedAt:"")+(item.recordCount!==null?"; records "+item.recordCount:"")+")").join(" · ")+" | پاسخ ساخته‌شده: "+result.generatedAt);
+   addMessage(result.answer,"assistant","منابع: "+result.evidence.map(item=>item.label+" ["+item.sourceType+"] ("+item.status+"; "+item.freshness+(item.observedAt?"; observed "+item.observedAt:"")+(item.recordCount!==null?"; records "+item.recordCount:"")+")").join(" · ")+" | پاسخ ساخته‌شده: "+result.generatedAt+" | شناسه پیگیری: "+result.correlationId);
   }catch(error){addMessage("در دریافت پاسخ مشکلی رخ داد: "+error.message+"\nلطفاً اتصال را بررسی و دوباره تلاش کن.","assistant");}
   finally{button.disabled=false;button.textContent="ارسال پیام";input.focus();}
  });
