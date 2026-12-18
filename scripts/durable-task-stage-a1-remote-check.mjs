@@ -54,11 +54,12 @@ if (mode === "preflight") {
     SELECT type, name
     FROM sqlite_schema
     WHERE name NOT LIKE 'sqlite_%'
+      AND name NOT IN ('_cf_KV')
     ORDER BY type, name
   `);
   assert.equal(objects.length, 0,
-    `Refusing to initialize a non-empty database. Found schema objects: ${JSON.stringify(objects)}`);
-  console.log("Preflight passed: database contains no user schema objects. No writes performed.");
+    `Refusing to initialize a non-empty database. Found application schema objects: ${JSON.stringify(objects)}`);
+  console.log("Preflight passed: database contains no application schema objects. Cloudflare-managed _cf_KV metadata was ignored; no writes performed.");
 } else {
   const rows = await query(`
     SELECT id, agent_role, task_type, input_data, output_data, status, priority,
