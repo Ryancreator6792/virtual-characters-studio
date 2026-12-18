@@ -98,7 +98,7 @@ button:disabled{opacity:.5} .note{font-size:11px;color:#95a5bf;line-height:1.8;m
    const correlationMeta=error.correlationId
     ? "HTTP "+(error.status||"")+" | شناسه پیگیری: "+error.correlationId
     : "شناسه پیگیری سرور دریافت نشد؛ احتمالاً درخواست به سرور نرسیده است.";
-   addMessage("در دریافت پاسخ مشکلی رخ داد: "+error.message+"\nلطفاً اتصال را بررسی و دوباره تلاش کن.","assistant",correlationMeta);
+   addMessage("در دریافت پاسخ مشکلی رخ داد: "+error.message+"\\nلطفاً اتصال را بررسی و دوباره تلاش کن.","assistant",correlationMeta);
   }
   finally{button.disabled=false;button.textContent="ارسال پیام";input.focus();}
  });
