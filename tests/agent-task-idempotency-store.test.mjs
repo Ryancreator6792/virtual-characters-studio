@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
 
 import {
   createIdempotentAgentTask
@@ -52,25 +53,6 @@ function createDatabase() {
   return { db, rows };
 }
 
-const fixedCrypto = {
-  subtle: {
-    async digest(_algorithm, bytes) {
-      // Deterministic test-only digest stub; production uses Web Crypto SHA-256.
-      let hash = 2166136261;
-      for (const byte of new Uint8Array(bytes)) {
-        hash ^= byte;
-        hash = Math.imul(hash, 16777619);
-      }
-      const output = new Uint8Array(32);
-      for (let i = 0; i < output.length; i++) {
-        hash = Math.imul(hash ^ i, 16777619);
-        output[i] = hash >>> ((i % 4) * 8) & 255;
-      }
-      return output.buffer;
-    }
-  }
-};
-
 async function create(db, overrides = {}) {
   return createIdempotentAgentTask({
     db,
@@ -80,7 +62,7 @@ async function create(db, overrides = {}) {
     inputData: { topic: "A story", style: "cinematic" },
     idempotencyScope: "workflow-child-v1",
     idempotencyKey: "child:v1:42:screenplay:scriptwriter:write_script:1",
-    cryptoProvider: fixedCrypto,
+    cryptoProvider: webcrypto,
     ...overrides
   });
 }
