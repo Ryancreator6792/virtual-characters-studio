@@ -6,7 +6,7 @@ Status: proposed additive migration; isolated local SQLite fixture tests only. T
 
 The Production schema manifest is a read-only snapshot captured on 2026-12-16 and correctly records that `d1_migrations` was absent at that time. The later reconciliation record documents a separately approved, guarded comment-only ledger baseline completed on 2026-12-17. It recorded the five existing migration filenames without executing their application SQL. These records describe different dates and are not contradictory.
 
-The current Production ledger therefore has the five historical names recorded, while the live application schema remains the separately audited legacy schema. Migration 0006 must be the only pending application migration in a future, separately approved Production migration operation. Never replay migrations 0001–0005 against Production; in particular, migration 0003 rebuilds the budget reservation table and does not match the reviewed live DDL.
+The current Production ledger therefore has the five historical names recorded, while the live application schema remains the separately audited legacy schema. A fresh read-only preflight must confirm that migration 0006 is the next expected pending migration before any future execution; this PR does not assume that no intervening migration exists. Never replay migrations 0001–0005 against Production; in particular, migration 0003 rebuilds the budget reservation table and does not match the reviewed live DDL.
 
 ## Migration scope
 
