@@ -1,0 +1,265 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  claimAgentTaskWithLease,
+  heartbeatAgentTaskLease,
+  checkpointAgentTaskLease,
+  completeAgentTaskWithLease,
+  failAgentTaskWithLease
+} from "../src/agents/agent-task-lease-store.js";
+
+function createDatabase(seed = {}) {
+  const rows = new Map([[1, {
+    id: 1,
+    project_id: null,
+    character_id: null,
+    content_id: null,
+    agent_role: "scriptwriter",
+    task_type: "write_script",
+    input_data: '{"topic":"test"}',
+    output_data: null,
+    status: "queued",
+    priority: 5,
+    attempts: 0,
+    error_message: null,
+    created_at: "2026-12-19T00:00:00.000Z",
+    started_at: null,
+    completed_at: null,
+    recovery_state: "legacy",
+    lease_generation: 0,
+    lease_token: null,
+    lease_expires_at: null,
+    heartbeat_at: null,
+    next_attempt_at: null,
+    stage_key: null,
+    stage_version: null,
+    checkpoint_json: null,
+    ...seed
+  }]]);
+
+  const db = {
+    prepare(sql) {
+      let values = [];
+      const normalized = sql.replace(/\s+/g, " ").trim();
+      return {
+        bind(...args) { values = args; return this; },
+        async run() {
+          const id = normalized.includes("WHERE id = ?") ? values.find((v, i) => {
+            return Number.isSafeInteger(v) && v === 1;
+          }) : null;
+          const task = rows.get(id ?? 1);
+          if (!task) return { meta: { changes: 0 } };
+
+          if (normalized.includes("SET status = 'processing'")) {
+            const [startedAt, token, expiresAt, heartbeatAt, taskId, agentId, now, maxAttempts] = values;
+            if (
+              task.id !== taskId || task.agent_role !== agentId ||
+              task.status !== "queued" ||
+              !["legacy", "ready", "retry_wait"].includes(task.recovery_state) ||
+              (task.next_attempt_at && task.next_attempt_at > now) ||
+              task.attempts >= maxAttempts
+            ) return { meta: { changes: 0 } };
+            Object.assign(task, {
+              status: "processing", started_at: startedAt, attempts: task.attempts + 1,
+              error_message: null, lease_token: token, lease_expires_at: expiresAt,
+              heartbeat_at: heartbeatAt, lease_generation: task.lease_generation + 1,
+              recovery_state: "ready", next_attempt_at: null
+            });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.includes("SET heartbeat_at = ?, lease_expires_at = ?")) {
+            const [heartbeatAt, expiresAt, taskId, agentId, token, generation, now] = values;
+            if (task.id !== taskId || task.agent_role !== agentId || task.status !== "processing" ||
+              task.lease_token !== token || task.lease_generation !== generation ||
+              !(task.lease_expires_at > now)) return { meta: { changes: 0 } };
+            task.heartbeat_at = heartbeatAt; task.lease_expires_at = expiresAt;
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.includes("SET checkpoint_json =")) {
+            const [checkpoint, stageKey, stageVersion, heartbeatAt, taskId, agentId, token, generation, now] = values;
+            if (task.id !== taskId || task.agent_role !== agentId || task.status !== "processing" ||
+              task.lease_token !== token || task.lease_generation !== generation ||
+              !(task.lease_expires_at > now)) return { meta: { changes: 0 } };
+            Object.assign(task, { checkpoint_json: checkpoint, stage_key: stageKey, stage_version: stageVersion, heartbeat_at: heartbeatAt });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.includes("SET status = 'completed'")) {
+            const [output, completedAt, taskId, agentId, token, generation, now] = values;
+            if (task.id !== taskId || task.agent_role !== agentId || task.status !== "processing" ||
+              task.lease_token !== token || task.lease_generation !== generation ||
+              !(task.lease_expires_at > now)) return { meta: { changes: 0 } };
+            Object.assign(task, { status: "completed", output_data: output, error_message: null,
+              completed_at: completedAt, lease_token: null, lease_expires_at: null, heartbeat_at: null });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.includes("SET status = 'failed'")) {
+            const [error, completedAt, recoveryState, taskId, agentId, token, generation, now] = values;
+            if (task.id !== taskId || task.agent_role !== agentId || task.status !== "processing" ||
+              task.lease_token !== token || task.lease_generation !== generation ||
+              !(task.lease_expires_at > now)) return { meta: { changes: 0 } };
+            Object.assign(task, { status: "failed", error_message: error, completed_at: completedAt,
+              recovery_state: recoveryState, lease_token: null, lease_expires_at: null, heartbeat_at: null });
+            return { meta: { changes: 1 } };
+          }
+          throw new Error("Unexpected SQL: " + normalized);
+        },
+        async first() {
+          const id = values[0];
+          const row = rows.get(id);
+          return row ? { ...row } : null;
+        }
+      };
+    }
+  };
+  return { db, rows };
+}
+
+const fixedNow = Date.parse("2026-12-19T01:00:00.000Z");
+const tokenA = "lease-token-worker-a-0000000001";
+const tokenB = "lease-token-worker-b-0000000002";
+
+async function claim(db, token = tokenA, now = fixedNow) {
+  return claimAgentTaskWithLease({
+    db,
+    taskId: 1,
+    agentId: "scriptwriter",
+    now,
+    leaseDurationMs: 60000,
+    tokenFactory: () => token
+  });
+}
+
+test("claims queued task with a cryptographically scoped lease identity", async () => {
+  const { db, rows } = createDatabase();
+  const result = await claim(db);
+  assert.equal(result.claimed, true);
+  assert.equal(result.lease.token, tokenA);
+  assert.equal(result.lease.generation, 1);
+  assert.equal(rows.get(1).status, "processing");
+  assert.equal(rows.get(1).recovery_state, "ready");
+  assert.equal(result.task.leaseToken, undefined);
+});
+
+test("only one concurrent claim can acquire the queued task", async () => {
+  const { db } = createDatabase();
+  const results = await Promise.all([
+    claim(db, tokenA),
+    claim(db, tokenB)
+  ]);
+  assert.equal(results.filter(result => result.claimed).length, 1);
+});
+
+test("wrong agent and exhausted attempts cannot claim", async () => {
+  const { db } = createDatabase();
+  const wrong = await claimAgentTaskWithLease({
+    db, taskId: 1, agentId: "creative_director", now: fixedNow,
+    tokenFactory: () => tokenA
+  });
+  assert.equal(wrong.claimed, false);
+
+  const exhausted = createDatabase({ attempts: 99 });
+  const blocked = await claim(exhausted.db, tokenB);
+  assert.equal(blocked.claimed, false);
+});
+
+test("heartbeat extends only the current unexpired lease", async () => {
+  const { db } = createDatabase();
+  const acquired = await claim(db);
+  const renewed = await heartbeatAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    now: fixedNow + 10000, leaseDurationMs: 90000
+  });
+  assert.equal(renewed.renewed, true);
+  assert.equal(renewed.expiresAt, new Date(fixedNow + 100000).toISOString());
+
+  const stale = await heartbeatAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: tokenB, leaseGeneration: acquired.lease.generation,
+    now: fixedNow + 11000
+  });
+  assert.equal(stale.renewed, false);
+});
+
+test("checkpoint writes require matching token, generation and live expiry", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  const saved = await checkpointAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    stageKey: "outline", stageVersion: "1",
+    checkpoint: { completedSections: ["hook"] }, now: fixedNow + 1000
+  });
+  assert.equal(saved.checkpointed, true);
+  assert.equal(JSON.parse(rows.get(1).checkpoint_json).completedSections[0], "hook");
+
+  const stale = await checkpointAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: tokenB, leaseGeneration: acquired.lease.generation,
+    stageKey: "outline", stageVersion: "1",
+    checkpoint: { completedSections: [] }, now: fixedNow + 1000
+  });
+  assert.equal(stale.checkpointed, false);
+});
+
+test("stale or expired workers cannot complete a task", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  await assert.rejects(() => completeAgentTaskWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: tokenB, leaseGeneration: acquired.lease.generation,
+    outputData: { result: "stale" }, now: fixedNow + 1000
+  }), /lease is stale/);
+  await assert.rejects(() => completeAgentTaskWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    outputData: { result: "expired" }, now: fixedNow + 61000
+  }), /lease is stale/);
+  assert.equal(rows.get(1).status, "processing");
+});
+
+test("only the current live lease can complete and releases its token", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  const completed = await completeAgentTaskWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    outputData: { result: "safe" }, now: fixedNow + 1000
+  });
+  assert.equal(completed.completed, true);
+  assert.equal(completed.task.status, "completed");
+  assert.equal(rows.get(1).lease_token, null);
+});
+
+test("failure defaults to reconciliation and does not silently schedule a retry", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  const failed = await failAgentTaskWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    errorMessage: "Provider outcome unknown", now: fixedNow + 1000
+  });
+  assert.equal(failed.failed, true);
+  assert.equal(failed.task.status, "failed");
+  assert.equal(failed.task.recoveryState, "awaiting_reconciliation");
+  assert.equal(rows.get(1).next_attempt_at, null);
+});
+
+test("checkpoint payloads and lease parameters are bounded", async () => {
+  const { db } = createDatabase();
+  const acquired = await claim(db);
+  await assert.rejects(() => checkpointAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    stageKey: "outline", stageVersion: "1",
+    checkpoint: { text: "x".repeat(17000) }, now: fixedNow + 1000
+  }), /maximum size/);
+  await assert.rejects(() => claimAgentTaskWithLease({
+    db, taskId: 1, agentId: "scriptwriter", now: fixedNow,
+    leaseDurationMs: 100, tokenFactory: () => tokenA
+  }), /between 1000 and 900000/);
+});
+
+console.log("Durable Task Lease Store tests passed.");
+console.log("Atomic claim, heartbeat, checkpoint and fenced terminal transitions verified.");

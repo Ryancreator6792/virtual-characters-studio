@@ -152,6 +152,9 @@ jobs:
       - name: Run Durable Task Recovery Policy tests
         run: node --experimental-default-type=module tests/agent-task-recovery-policy.test.mjs
 
+      - name: Run Durable Task Lease Store tests
+        run: node --experimental-default-type=module tests/agent-task-lease-store.test.mjs
+
       - name: Run Agent Task Route security tests
         run: node --experimental-default-type=module tests/agent-task-route.test.mjs
 
