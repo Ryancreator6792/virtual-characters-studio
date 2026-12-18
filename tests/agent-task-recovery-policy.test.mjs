@@ -100,6 +100,28 @@ test("canonicalization rejects non-JSON values and invalid identifiers", () => {
   );
 });
 
+test("canonicalization preserves prototype-like keys and rejects sparse arrays", () => {
+  const inputWithPrototypeKey = JSON.parse('{"__proto__":{"safe":true}}');
+
+  const canonical = canonicalizeTaskRequest({
+    ...baseRequest,
+    inputData: inputWithPrototypeKey
+  });
+
+  assert.match(canonical, /"__proto__"/);
+
+  const sparse = [];
+  sparse.length = 1;
+
+  assert.throws(
+    () => canonicalizeTaskRequest({
+      ...baseRequest,
+      inputData: { values: sparse }
+    }),
+    /sparse array entries/
+  );
+});
+
 test("child task identity is stable and includes stage and contract version", () => {
   const input = {
     parentTaskId: 42,
