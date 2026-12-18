@@ -163,8 +163,9 @@ export async function planAtomicAgentTaskFanOut({
       contentId
     };
     const requestFingerprint = await createTaskRequestFingerprint(request, cryptoProvider);
-    const eventId = `evt_v1_${(await sha256(`event:v1:${idempotencyScope}:${idempotencyKey}`, cryptoProvider))}`;
-    const outboxDedupeKey = `task.dispatch:v1:${idempotencyScope}:${idempotencyKey}`;
+    const identityDigest = await sha256(`fanout:v1:${idempotencyScope}:${idempotencyKey}`, cryptoProvider);
+    const eventId = `evt_v1_${identityDigest}`;
+    const outboxDedupeKey = `dispatch_v1_${identityDigest}`;
 
     const eventDetails = JSON.stringify({
       source: "atomic_parent_child_fanout",
@@ -185,6 +186,9 @@ export async function planAtomicAgentTaskFanOut({
     }
     if (outboxPayload.length > MAX_OUTBOX_PAYLOAD_LENGTH) {
       throw new Error("Outbox payload exceeds the maximum size.");
+    }
+    if (outboxDedupeKey.length > 256) {
+      throw new Error("Outbox dedupe key exceeds the maximum length.");
     }
 
     normalizedChildren.push({
