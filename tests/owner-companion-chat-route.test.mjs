@@ -37,7 +37,10 @@ test("chat page requires authenticated owner identity", async () => {
     makeRequest(), {}, undefined
   );
   assert.equal(response.status, 401);
-  assert.deepEqual(await response.json(), { error: "Unauthorized." });
+  const body = await response.json();
+  assert.equal(body.error, "Unauthorized.");
+  assert.match(body.correlationId, /^[0-9a-f-]{36}$/i);
+  assert.equal(response.headers.get("X-Correlation-ID"), body.correlationId);
 });
 
 test("chat page rejects a non-owner identity", async () => {
@@ -58,6 +61,7 @@ test("GET returns a protected Persian read-only chat interface without database 
   assert.match(html, /VCS Owner Companion/);
   assert.match(html, /حالت امن فعال/);
   assert.match(html, /مدل مولد AI و عملیات اجرایی هنوز فعال نیستند/);
+  assert.match(html, /شناسه پیگیری/);
 });
 
 test("unsupported methods are rejected", async () => {
@@ -87,9 +91,25 @@ test("POST fails closed when the operational database is unavailable", async () 
     makeAccess()
   );
   assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), {
-    error: "Operations database is unavailable."
-  });
+  const body = await response.json();
+  assert.equal(body.error, "Operations database is unavailable.");
+  assert.match(body.correlationId, /^[0-9a-f-]{36}$/i);
+  assert.equal(response.headers.get("X-Correlation-ID"), body.correlationId);
+});
+
+test("successful documentation answers return a server-generated correlation ID and source references", async () => {
+  const response = await handleOwnerCompanionChatRoute(
+    makeRequest(PATH, "POST", { message: "مجوزهای نوشتن چه وضعیتی دارند؟" }),
+    { OWNER_ACCESS_EMAIL: OWNER_EMAIL },
+    makeAccess()
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.match(body.correlationId, /^[0-9a-f-]{36}$/i);
+  assert.equal(response.headers.get("X-Correlation-ID"), body.correlationId);
+  assert.ok(body.evidence.length > 0);
+  assert.ok(body.evidence.every(item => typeof item.sourceId === "string" && item.sourceId.length > 0));
 });
 
 test("question classifier recognizes supported read-only report topics", () => {
@@ -107,12 +127,14 @@ test("evidence records include provenance, timestamps, freshness, and bounded co
   const observedAt = "2026-12-18T00:00:00.000Z";
   const operational = buildEvidenceRecord({
     label: "Agent task queue",
+    sourceId: "agent_task_queue",
     section: { status: "available", data: { generatedAt: observedAt } },
     sourceType: "database_read",
     recordCount: 4
   });
   assert.deepEqual(operational, {
     label: "Agent task queue",
+    sourceId: "agent_task_queue",
     sourceType: "database_read",
     status: "available",
     observedAt,
@@ -122,6 +144,7 @@ test("evidence records include provenance, timestamps, freshness, and bounded co
 
   const unavailable = buildEvidenceRecord({
     label: "AI budgets",
+    sourceId: "ai_budget_report",
     section: { status: "unavailable", data: null },
     sourceType: "database_read",
     recordCount: null
@@ -133,10 +156,12 @@ test("evidence records include provenance, timestamps, freshness, and bounded co
 
   const documentation = buildEvidenceRecord({
     label: "Approved architecture document",
+    sourceId: "docs/vcs-ai-companion-architecture.md",
     section: { status: "available", data: {} },
     sourceType: "versioned_document"
   });
   assert.equal(documentation.status, "available");
+  assert.equal(documentation.sourceId, "docs/vcs-ai-companion-architecture.md");
   assert.equal(documentation.freshness, "versioned_document");
   assert.equal(documentation.observedAt, null);
 });
@@ -167,4 +192,17 @@ test("failed operational evidence reads have no observed timestamp", async () =>
     data: null,
     observedAt: null
   });
+});
+
+
+test("evidence records expose stable source identifiers", () => {
+  const evidence = buildEvidenceRecord({
+    label: "System Observer",
+    sourceId: "system_observer",
+    section: { status: "available", data: {} },
+    sourceType: "runtime_observer"
+  });
+
+  assert.equal(evidence.sourceId, "system_observer");
+  assert.equal(evidence.sourceType, "runtime_observer");
 });

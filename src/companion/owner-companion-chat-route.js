@@ -10,9 +10,11 @@ const CHAT_PATH = "/api/companion/owner/chat";
 const MAX_MESSAGE_LENGTH = 2000;
 
 function jsonResponse(data, status = 200) {
-  return Response.json(data, {
+  const correlationId = crypto.randomUUID();
+  return Response.json({ ...data, correlationId }, {
     status,
     headers: {
+      "X-Correlation-ID": correlationId,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer"
@@ -86,7 +88,7 @@ button:disabled{opacity:.5} .note{font-size:11px;color:#95a5bf;line-height:1.8;m
    const response=await fetch("/api/companion/owner/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:message,locale:"fa"})});
    const result=await response.json();
    if(!response.ok)throw new Error(result.error||"پاسخ از سرور دریافت نشد.");
-   addMessage(result.answer,"assistant","منابع: "+result.evidence.map(item=>item.label+" ["+item.sourceType+"] ("+item.status+"; "+item.freshness+(item.observedAt?"; observed "+item.observedAt:"")+(item.recordCount!==null?"; records "+item.recordCount:"")+")").join(" · ")+" | پاسخ ساخته‌شده: "+result.generatedAt);
+   addMessage(result.answer,"assistant","منابع: "+result.evidence.map(item=>item.label+" ["+item.sourceType+"] ("+item.status+"; "+item.freshness+(item.observedAt?"; observed "+item.observedAt:"")+(item.recordCount!==null?"; records "+item.recordCount:"")+")").join(" · ")+" | پاسخ ساخته‌شده: "+result.generatedAt+" | شناسه پیگیری: "+result.correlationId);
   }catch(error){addMessage("در دریافت پاسخ مشکلی رخ داد: "+error.message+"\nلطفاً اتصال را بررسی و دوباره تلاش کن.","assistant");}
   finally{button.disabled=false;button.textContent="ارسال پیام";input.focus();}
  });
@@ -124,6 +126,7 @@ function money(value) {
 }
 export function buildEvidenceRecord({
   label,
+  sourceId = "unspecified",
   section,
   sourceType = "operational_read",
   recordCount = null
@@ -137,6 +140,7 @@ export function buildEvidenceRecord({
 
   return {
     label,
+    sourceId,
     sourceType,
     status: available ? "available" : "unavailable",
     observedAt,
@@ -157,9 +161,9 @@ function buildAnswer(intent, sections, locale) {
   const evidence = [];
 
   if (intent === "health") {
-    evidence.push(buildEvidenceRecord({ label: "System Observer", section: observer, sourceType: "runtime_observer", recordCount: Array.isArray(observer?.data?.findings) ? observer.data.findings.length : null }));
-    evidence.push(buildEvidenceRecord({ label: "Agent queue", section: queue, sourceType: "database_read", recordCount: Array.isArray(queue?.data?.tasks) ? queue.data.tasks.length : null }));
-    evidence.push(buildEvidenceRecord({ label: "AI budgets", section: budget, sourceType: "database_read", recordCount: Array.isArray(budget?.data?.budgets) ? budget.data.budgets.length : null }));
+    evidence.push(buildEvidenceRecord({ label: "System Observer", sourceId: "system_observer", section: observer, sourceType: "runtime_observer", recordCount: Array.isArray(observer?.data?.findings) ? observer.data.findings.length : null }));
+    evidence.push(buildEvidenceRecord({ label: "Agent queue", sourceId: "agent_task_queue", section: queue, sourceType: "database_read", recordCount: Array.isArray(queue?.data?.tasks) ? queue.data.tasks.length : null }));
+    evidence.push(buildEvidenceRecord({ label: "AI budgets", sourceId: "ai_budget_report", section: budget, sourceType: "database_read", recordCount: Array.isArray(budget?.data?.budgets) ? budget.data.budgets.length : null }));
     if (!observer?.data) {
       return { answer: fa
         ? "اطلاعات سلامت از Observer در دسترس نیست؛ بنابراین نمی‌توانم وضعیت کلی را تأیید کنم. لطفاً بعداً دوباره بررسی کن."
@@ -178,7 +182,7 @@ function buildAnswer(intent, sections, locale) {
   }
 
   if (intent === "agents") {
-    evidence.push(buildEvidenceRecord({ label: "System Observer / agent registry", section: observer, sourceType: "runtime_observer", recordCount: Array.isArray(observer?.data?.operations?.agentRegistry?.agents) ? observer.data.operations.agentRegistry.agents.length : null }));
+    evidence.push(buildEvidenceRecord({ label: "System Observer / agent registry", sourceId: "system_observer.agent_registry", section: observer, sourceType: "runtime_observer", recordCount: Array.isArray(observer?.data?.operations?.agentRegistry?.agents) ? observer.data.operations.agentRegistry.agents.length : null }));
     const agents = observer?.data?.operations?.agentRegistry?.agents;
     if (!Array.isArray(agents)) return { answer: fa ? "اطلاعات فهرست Agentها در حال حاضر در دسترس نیست؛ نمی‌توانم تعداد یا وضعیت آن‌ها را تأیید کنم." : "Agent registry data is currently unavailable; I cannot verify its count or status.", evidence };
     const enabled = agents.filter(item => item.enabled).length;
@@ -189,7 +193,7 @@ function buildAnswer(intent, sections, locale) {
   }
 
   if (intent === "queue") {
-    evidence.push(buildEvidenceRecord({ label: "Agent task queue", section: queue, sourceType: "database_read", recordCount: Array.isArray(queue?.data?.tasks) ? queue.data.tasks.length : null }));
+    evidence.push(buildEvidenceRecord({ label: "Agent task queue", sourceId: "agent_task_queue", section: queue, sourceType: "database_read", recordCount: Array.isArray(queue?.data?.tasks) ? queue.data.tasks.length : null }));
     if (!queue?.data) return { answer: fa ? "اطلاعات صف وظایف در دسترس نیست؛ وضعیت صف را نمی‌توانم تأیید کنم." : "Task queue data is unavailable; I cannot verify its status.", evidence };
     const tasks = queue.data.tasks || [];
     const lines = tasks.length ? tasks.slice(0, 10).map(task => "- #" + task.taskId + " · " + task.agentId + " · " + task.taskType + " · priority " + task.priority).join("\n") : (fa ? "در صف فعلی، وظیفه queued ثبت نشده است." : "No queued tasks were returned.");
@@ -199,7 +203,7 @@ function buildAnswer(intent, sections, locale) {
   }
 
   if (intent === "budget") {
-    evidence.push(buildEvidenceRecord({ label: "AI budget report", section: budget, sourceType: "database_read", recordCount: Array.isArray(budget?.data?.budgets) ? budget.data.budgets.length : null }));
+    evidence.push(buildEvidenceRecord({ label: "AI budget report", sourceId: "ai_budget_report", section: budget, sourceType: "database_read", recordCount: Array.isArray(budget?.data?.budgets) ? budget.data.budgets.length : null }));
     const budgets = budget?.data?.budgets;
     if (!Array.isArray(budgets)) return { answer: fa ? "گزارش بودجه در دسترس نیست؛ برای جلوگیری از ارائه عدد حدسی، نمی‌توانم مصرف را اعلام کنم." : "Budget report is unavailable; I will not guess usage figures.", evidence };
     const lines = budgets.map(item =>
@@ -216,7 +220,7 @@ function buildAnswer(intent, sections, locale) {
   }
 
   evidence.push(buildEvidenceRecord({
-    label: "Owner Companion read-only guidance",
+    label: "Owner Companion read-only guidance", sourceId: "owner_companion_knowledge_index",
     section: { status: "available", data: { generatedAt: null } },
     sourceType: "versioned_document"
   }));
@@ -312,6 +316,7 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
       answer,
       evidence: matches.map(item => buildEvidenceRecord({
         label: item.source + " — " + item.section,
+        sourceId: item.source,
         section: { status: "available", data: {} },
         sourceType: "versioned_document"
       })),
