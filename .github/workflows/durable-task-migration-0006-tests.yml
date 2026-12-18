@@ -6,6 +6,7 @@ on:
     paths:
       - "migrations/0006_durable_agent_task_recovery.sql"
       - "tests/durable-task-migration.test.mjs"
+      - "docs/durable-task-stage-a1-migration-0006-review.md"
       - ".github/workflows/durable-task-migration-0006-tests.yml"
   push:
     branches: [main]
