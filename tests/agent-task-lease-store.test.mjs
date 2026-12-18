@@ -45,17 +45,12 @@ function createDatabase(seed = {}) {
       return {
         bind(...args) { values = args; return this; },
         async run() {
-          const row = rows.get(values[normalized.startsWith("UPDATE") ? (
-            normalized.includes("SET status = 'completed'") ||
-            normalized.includes("SET status = 'failed'") ? 2 : 4
-          ) : 0]);
           const id = normalized.includes("WHERE id = ?") ? values.find((v, i) => {
             return Number.isSafeInteger(v) && v === 1;
           }) : null;
           const task = rows.get(id ?? 1);
           if (!task) return { meta: { changes: 0 } };
 
-          const iso = value => typeof value === "string" ? value : new Date(value).toISOString();
           if (normalized.includes("SET status = 'processing'")) {
             const [startedAt, token, expiresAt, heartbeatAt, taskId, agentId, now, maxAttempts] = values;
             if (
@@ -162,6 +157,10 @@ test("wrong agent and exhausted attempts cannot claim", async () => {
     tokenFactory: () => tokenA
   });
   assert.equal(wrong.claimed, false);
+
+  const exhausted = createDatabase({ attempts: 99 });
+  const blocked = await claim(exhausted.db, tokenB);
+  assert.equal(blocked.claimed, false);
 });
 
 test("heartbeat extends only the current unexpired lease", async () => {
