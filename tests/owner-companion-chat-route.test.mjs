@@ -63,7 +63,7 @@ test("GET returns a protected Persian read-only chat interface without database 
   assert.match(html, /مدل مولد AI و عملیات اجرایی هنوز فعال نیستند/);
   assert.match(html, /شناسه پیگیری/);
   assert.match(html, /error\.correlationId=result\.correlationId\|\|response\.headers\.get\("X-Correlation-ID"\)/);
-  assert.match(html, /HTTP \+\(error\.status\|\|""\)/);
+  assert.match(html, /HTTP "\+\(error\.status\|\|""\)/);
   assert.match(html, /شناسه پیگیری سرور دریافت نشد/);
 });
 
