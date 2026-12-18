@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  buildEvidenceRecord,
   classifyOwnerQuestion,
   handleOwnerCompanionChatRoute
 } from "../src/companion/owner-companion-chat-route.js";
@@ -100,3 +101,41 @@ test("question classifier recognizes supported read-only report topics", () => {
 });
 
 console.log("Owner Companion text chat tests passed.");
+
+test("evidence records include provenance, timestamps, freshness, and bounded counts", () => {
+  const observedAt = "2026-12-18T00:00:00.000Z";
+  const operational = buildEvidenceRecord({
+    label: "Agent task queue",
+    section: { status: "available", data: { generatedAt: observedAt } },
+    sourceType: "database_read",
+    recordCount: 4
+  });
+  assert.deepEqual(operational, {
+    label: "Agent task queue",
+    sourceType: "database_read",
+    status: "available",
+    observedAt,
+    freshness: "fresh_at_read",
+    recordCount: 4
+  });
+
+  const unavailable = buildEvidenceRecord({
+    label: "AI budgets",
+    section: { status: "unavailable", data: null },
+    sourceType: "database_read",
+    recordCount: null
+  });
+  assert.equal(unavailable.status, "unavailable");
+  assert.equal(unavailable.observedAt, null);
+  assert.equal(unavailable.freshness, "timestamp_unavailable");
+  assert.equal(unavailable.recordCount, null);
+
+  const documentation = buildEvidenceRecord({
+    label: "Approved architecture document",
+    section: { status: "available", data: {} },
+    sourceType: "versioned_document"
+  });
+  assert.equal(documentation.status, "available");
+  assert.equal(documentation.freshness, "versioned_document");
+  assert.equal(documentation.observedAt, null);
+});
