@@ -20,14 +20,14 @@ function createDatabase() {
         async run() {
           if (normalized.startsWith("INSERT INTO agent_tasks")) {
             const [projectId, characterId, contentId, agentRole, taskType,
-              inputData, status, priority, scope, key, fingerprint] = values;
+              inputData, priority, scope, key, fingerprint] = values;
             const composite = scope + "\\u0000" + key;
             if (keys.has(composite)) return { meta: { changes: 0 } };
             const id = nextId++;
             rows.set(id, {
               id, project_id: projectId, character_id: characterId,
               content_id: contentId, agent_role: agentRole, task_type: taskType,
-              input_data: inputData, output_data: null, status, priority,
+              input_data: inputData, output_data: null, status: "queued", priority,
               attempts: 0, error_message: null, created_at: "2026-12-19T00:00:00.000Z",
               started_at: null, completed_at: null, idempotency_scope: scope,
               idempotency_key: key, request_fingerprint: fingerprint
