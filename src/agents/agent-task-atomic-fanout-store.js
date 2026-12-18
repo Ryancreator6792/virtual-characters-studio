@@ -124,6 +124,11 @@ export async function commitAtomicAgentTaskFanOut({
       c.fingerprint, ...guard));
   }
 
+  // Remove the private transaction marker before the atomic batch commits.
+  statements.push(db.prepare(
+    "UPDATE agent_tasks SET checkpoint_json = json_remove(checkpoint_json, '$.__fanout_commit_token') WHERE " + guardSql()
+  ).bind(...guard));
+
   const results = await db.batch(statements);
   if (Number(results && results[0] && results[0].meta && results[0].meta.changes || 0) !== 1) {
     for (const c of safe.children) {
