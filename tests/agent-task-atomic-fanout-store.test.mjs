@@ -65,6 +65,8 @@ test("commits parent stage, child task, event and outbox atomically", async () =
   const result = await commitAtomicAgentTaskFanOut({ db, plan: makePlan(), now: "2026-12-19T10:00:00.000Z" });
   assert.equal(result.committed, true);
   assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, "shot-plan");
+  const checkpoint = native.prepare("SELECT checkpoint_json FROM agent_tasks WHERE id=1").get().checkpoint_json;
+  assert.equal(checkpoint, null);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 1);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 1);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 1);
@@ -104,7 +106,24 @@ test("stale lease makes no partial changes", async () => {
   native.close();
 });
 
-test("later statement failure rolls back every preceding write", async () => {
+
+test("event identity collision with nullable correlation id rejects without writes", async () => {
+  const { native, db } = setup();
+  const plan = makePlan();
+  const child = plan.children[0];
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, idempotency_scope, idempotency_key, request_fingerprint, recovery_state) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, 'ready')")
+    .run(child.agentId, child.taskType, child.inputDataJson, child.priority, child.idempotencyScope, child.idempotencyKey, child.requestFingerprint);
+  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type, stage_key, correlation_id, details_json) VALUES (?, 2, ?, ?, NULL, ?)")
+    .run(child.eventId, child.eventType, plan.stage.key, child.eventDetails);
+  await assert.rejects(
+    () => commitAtomicAgentTaskFanOut({ db, plan, now: "2026-12-19T10:00:00.000Z" }),
+    /event\/outbox identity conflicts/
+  );
+  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+\ntest("later statement failure rolls back every preceding write", async () => {
   const { native, db } = setup();
   native.exec("CREATE TRIGGER force_event_failure BEFORE INSERT ON agent_task_events BEGIN SELECT RAISE(ABORT, 'forced event failure'); END;");
   await assert.rejects(() => commitAtomicAgentTaskFanOut({ db, plan: makePlan(), now: "2026-12-19T10:00:00.000Z" }), /forced event failure/);
