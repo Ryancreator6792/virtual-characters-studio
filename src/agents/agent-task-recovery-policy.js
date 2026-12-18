@@ -44,9 +44,13 @@ function normalizeJsonValue(value, path, ancestors) {
   let normalized;
 
   if (Array.isArray(value)) {
-    normalized = value.map((item, index) =>
-      normalizeJsonValue(item, `${path}[${index}]`, ancestors)
-    );
+    normalized = Array.from({ length: value.length }, (_, index) => {
+      if (!Object.hasOwn(value, index)) {
+        throw new Error(`${path} must not contain sparse array entries.`);
+      }
+
+      return normalizeJsonValue(value[index], `${path}[${index}]`, ancestors);
+    });
   } else {
     const prototype = Object.getPrototypeOf(value);
 
@@ -54,7 +58,7 @@ function normalizeJsonValue(value, path, ancestors) {
       throw new Error(`${path} must contain plain JSON objects.`);
     }
 
-    normalized = {};
+    normalized = Object.create(null);
 
     for (const key of Object.keys(value).sort()) {
       normalized[key] = normalizeJsonValue(
