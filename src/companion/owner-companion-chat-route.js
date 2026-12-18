@@ -86,7 +86,7 @@ button:disabled{opacity:.5} .note{font-size:11px;color:#95a5bf;line-height:1.8;m
    const response=await fetch("/api/companion/owner/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:message,locale:"fa"})});
    const result=await response.json();
    if(!response.ok)throw new Error(result.error||"پاسخ از سرور دریافت نشد.");
-   addMessage(result.answer,"assistant","منابع: "+result.evidence.map(item=>item.label+" ("+item.status+"; "+item.freshness+(item.observedAt?"; observed "+item.observedAt:"")+(item.recordCount!==null?"; records "+item.recordCount:"")+")").join(" · ")+" | پاسخ ساخته‌شده: "+result.generatedAt);
+   addMessage(result.answer,"assistant","منابع: "+result.evidence.map(item=>item.label+" ["+item.sourceType+"] ("+item.status+"; "+item.freshness+(item.observedAt?"; observed "+item.observedAt:"")+(item.recordCount!==null?"; records "+item.recordCount:"")+")").join(" · ")+" | پاسخ ساخته‌شده: "+result.generatedAt);
   }catch(error){addMessage("در دریافت پاسخ مشکلی رخ داد: "+error.message+"\nلطفاً اتصال را بررسی و دوباره تلاش کن.","assistant");}
   finally{button.disabled=false;button.textContent="ارسال پیام";input.focus();}
  });
@@ -129,9 +129,10 @@ export function buildEvidenceRecord({
   recordCount = null
 }) {
   const available = section?.status === "available" && section.data !== null;
-  const observedAt = typeof section?.data?.generatedAt === "string" &&
-      Number.isFinite(Date.parse(section.data.generatedAt))
-    ? section.data.generatedAt
+  const candidateTimestamp = section?.observedAt ?? section?.data?.generatedAt;
+  const observedAt = typeof candidateTimestamp === "string" &&
+      Number.isFinite(Date.parse(candidateTimestamp))
+    ? candidateTimestamp
     : null;
 
   return {
@@ -141,7 +142,7 @@ export function buildEvidenceRecord({
     observedAt,
     freshness: sourceType === "versioned_document"
       ? "versioned_document"
-      : observedAt ? "timestamped" : "timestamp_unavailable",
+      : observedAt ? "fresh_at_read" : "timestamp_unavailable",
     recordCount: Number.isSafeInteger(recordCount) && recordCount >= 0
       ? recordCount
       : null
@@ -229,9 +230,10 @@ function buildAnswer(intent, sections, locale) {
 
 async function readSection(loader) {
   try {
-    return { status: "available", data: await loader() };
+    const data = await loader();
+    return { status: "available", data, observedAt: new Date().toISOString() };
   } catch {
-    return { status: "unavailable", data: null };
+    return { status: "unavailable", data: null, observedAt: null };
   }
 }
 
