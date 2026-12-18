@@ -115,7 +115,7 @@ test("evidence records include provenance, timestamps, freshness, and bounded co
     sourceType: "database_read",
     status: "available",
     observedAt,
-    freshness: "timestamped",
+    freshness: "fresh_at_read",
     recordCount: 4
   });
 
