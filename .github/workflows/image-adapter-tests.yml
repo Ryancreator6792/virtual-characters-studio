@@ -148,7 +148,7 @@ jobs:
 
       - name: Run Agent Task Engine tests
         run: node --experimental-default-type=module tests/agent-task-engine.test.mjs
-
+\n      - name: Run Durable Task Recovery Policy tests\n        run: node --experimental-default-type=module tests/agent-task-recovery-policy.test.mjs\n
       - name: Run Agent Task Route security tests
         run: node --experimental-default-type=module tests/agent-task-route.test.mjs
 
