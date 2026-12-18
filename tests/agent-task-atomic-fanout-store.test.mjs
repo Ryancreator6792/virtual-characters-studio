@@ -86,7 +86,7 @@ test("replay reuses child, event and outbox identities", async () => {
 test("conflicting child fingerprint rejects without writes", async () => {
   const { native, db } = setup();
   native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, idempotency_scope, idempotency_key, request_fingerprint, recovery_state) VALUES (?, ?, '{}', 'queued', 4, ?, ?, ?, 'ready')").run("production_manager", "episode_shot_plan_create", "workflow-child-v1", "parent:1:stage:shot-plan:agent:production_manager:v1", "sha256:old-fingerprint");
-  await assert.rejects(() => commitAtomicAgentTaskFanOut({ db, plan: makePlan(), now: "2026-12-19T10:00:00.000Z" }), /conflicting immutable input/);
+  await assert.rejects(() => commitAtomicAgentTaskFanOut({ db, plan: makePlan(), now: "2026-12-19T10:00:00.000Z" }), /different immutable input/);
   assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
