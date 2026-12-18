@@ -42,6 +42,7 @@ test("builds deterministic child, event and outbox identities", async () => {
   assert.equal(first.children[0].requestFingerprint, second.children[0].requestFingerprint);
   assert.equal(first.children[0].eventId, second.children[0].eventId);
   assert.equal(first.children[0].outboxDedupeKey, second.children[0].outboxDedupeKey);
+  assert.ok(first.children[0].outboxDedupeKey.length <= 256);
   assert.equal(first.children[0].projectId, 7);
   assert.equal(first.children[0].characterId, 9);
   assert.equal(first.parent.agentId, "scriptwriter");
