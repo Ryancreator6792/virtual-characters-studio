@@ -141,7 +141,7 @@ async function readTask(db, taskId) {
   `).bind(taskId).first();
 }
 
-function assertChanged(result, action) {
+function assertChanged(result) {
   if (Number(result?.meta?.changes ?? 0) !== 1) {
     return false;
   }
@@ -197,7 +197,7 @@ export async function claimAgentTaskWithLease({
     id, safeAgentId, nowIso, agent.maxRetries + 1
   ).run();
 
-  if (!assertChanged(result, "claim")) {
+  if (!assertChanged(result)) {
     return {
       claimed: false,
       reason: "task_not_claimable",
@@ -253,7 +253,7 @@ export async function heartbeatAgentTaskLease({
   ).run();
 
   return {
-    renewed: assertChanged(result, "heartbeat"),
+    renewed: assertChanged(result),
     expiresAt: assertChanged(result, "heartbeat") ? expiresAt : null
   };
 }
@@ -292,7 +292,7 @@ export async function checkpointAgentTaskLease({
     id, safeAgentId, lease.token, lease.generation, nowIso
   ).run();
 
-  return { checkpointed: assertChanged(result, "checkpoint") };
+  return { checkpointed: assertChanged(result) };
 }
 
 export async function completeAgentTaskWithLease({
@@ -331,7 +331,7 @@ export async function completeAgentTaskWithLease({
     lease.token, lease.generation, nowIso
   ).run();
 
-  if (!assertChanged(result, "complete")) {
+  if (!assertChanged(result)) {
     throw new Error("Task cannot be completed: lease is stale, expired, or not owned.");
   }
 
@@ -381,7 +381,7 @@ export async function failAgentTaskWithLease({
     lease.token, lease.generation, nowIso
   ).run();
 
-  if (!assertChanged(result, "fail")) {
+  if (!assertChanged(result)) {
     throw new Error("Task cannot be failed: lease is stale, expired, or not owned.");
   }
 
