@@ -71,6 +71,7 @@ async function sha256(value, cryptoProvider) {
  */
 export async function planAtomicAgentTaskFanOut({
   parentTask,
+  creatorAgentId,
   leaseToken,
   leaseGeneration,
   stageKey,
@@ -81,6 +82,7 @@ export async function planAtomicAgentTaskFanOut({
 } = {}) {
   const parentTaskId = positiveId(parentTask?.id, "parentTask.id");
   const parentAgentId = requiredText(parentTask?.agentId, "parentTask.agentId");
+  const creatorId = requiredText(creatorAgentId, "creatorAgentId");
   const token = requiredText(leaseToken, "leaseToken", 128);
   if (token.length < 16) {
     throw new Error("leaseToken must contain at least 16 characters.");
@@ -97,9 +99,14 @@ export async function planAtomicAgentTaskFanOut({
     throw new Error(`children must contain between 1 and ${MAX_CHILDREN} items.`);
   }
 
-  const creator = getAgent(parentAgentId);
-  if (!creator || !creator.enabled || !isAgentPermissionGranted(parentAgentId, "create_task")) {
-    throw new Error("Parent agent is not authorized to create child tasks.");
+  const creator = getAgent(creatorId);
+  if (!creator || !creator.enabled || !isAgentPermissionGranted(creatorId, "create_task")) {
+    throw new Error("Task orchestrator is not authorized to create child tasks.");
+  }
+
+  const parent = getAgent(parentAgentId);
+  if (!parent || !parent.enabled) {
+    throw new Error("Parent task agent is unavailable.");
   }
 
   const seen = new Set();
@@ -203,6 +210,7 @@ export async function planAtomicAgentTaskFanOut({
 
   return {
     contractVersion: safeContractVersion,
+    creatorAgentId: creatorId,
     parent: {
       taskId: parentTaskId,
       agentId: parentAgentId,
