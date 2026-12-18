@@ -1,0 +1,179 @@
+function text(value, field, max = 128) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    throw new Error(field + " is invalid.");
+  }
+  return value.trim();
+}
+
+function id(value, field) {
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error(field + " is invalid.");
+  return value;
+}
+
+function iso(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new Error("now must be a valid timestamp.");
+  return date.toISOString();
+}
+
+function guardSql() {
+  return "EXISTS (SELECT 1 FROM agent_tasks p WHERE p.id = ? AND p.agent_role = ? " +
+    "AND p.status = 'processing' AND p.lease_token = ? AND p.lease_generation = ? " +
+    "AND p.lease_expires_at > ? AND p.stage_key = ? AND p.stage_version = ?)";
+}
+
+function validate(plan) {
+  if (!plan || !plan.parent || !plan.stage || !Array.isArray(plan.children) ||
+      plan.children.length < 1 || plan.children.length > 10) {
+    throw new Error("A bounded fan-out plan is required.");
+  }
+  const parent = {
+    taskId: id(plan.parent.taskId, "parent.taskId"),
+    agentId: text(plan.parent.agentId, "parent.agentId"),
+    leaseToken: text(plan.parent.leaseToken, "parent.leaseToken"),
+    leaseGeneration: id(plan.parent.leaseGeneration, "parent.leaseGeneration")
+  };
+  if (parent.leaseToken.length < 16) throw new Error("Parent lease token is invalid.");
+  const stage = {
+    key: text(plan.stage.key, "stage.key"),
+    version: text(plan.stage.version, "stage.version", 64)
+  };
+  const seen = new Set();
+  const children = plan.children.map((c, i) => {
+    const scope = text(c.idempotencyScope, "child scope");
+    const key = text(c.idempotencyKey, "child key", 256);
+    const identity = scope + "\u0000" + key;
+    if (seen.has(identity)) throw new Error("Duplicate child identity.");
+    seen.add(identity);
+    const inputDataJson = c.inputDataJson;
+    if (typeof inputDataJson !== "string" || inputDataJson.length > 50000) {
+      throw new Error("Child input JSON is invalid.");
+    }
+    const parsed = JSON.parse(inputDataJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Child input must be a JSON object.");
+    }
+    const priority = c.priority === undefined ? 5 : c.priority;
+    if (!Number.isInteger(priority) || priority < 1 || priority > 10) {
+      throw new Error("Child priority is invalid.");
+    }
+    return {
+      agentId: text(c.agentId, "child agent"),
+      taskType: text(c.taskType, "child task type"),
+      projectId: c.projectId == null ? null : id(c.projectId, "projectId"),
+      characterId: c.characterId == null ? null : id(c.characterId, "characterId"),
+      contentId: c.contentId == null ? null : id(c.contentId, "contentId"),
+      inputDataJson, priority, scope, key,
+      fingerprint: text(c.requestFingerprint, "request fingerprint", 128),
+      eventId: text(c.eventId, "event id", 128),
+      eventType: text(c.eventType, "event type", 80),
+      eventDetails: text(c.eventDetails, "event details", 4000),
+      dedupeKey: text(c.outboxDedupeKey, "outbox dedupe key", 256),
+      outboxEventType: text(c.outboxEventType, "outbox event type", 80),
+      outboxPayload: text(c.outboxPayload, "outbox payload", 4000)
+    };
+  });
+  return { parent, stage, children };
+}
+
+/**
+ * Commits the parent stage and all child task, event, and outbox rows in one D1 batch.
+ * The lease-bearing plan must remain server-side and must never be logged or returned to clients.
+ */
+export async function commitAtomicAgentTaskFanOut({ db, plan, now = Date.now() } = {}) {
+  if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
+    throw new Error("A D1 database with batch support is required.");
+  }
+  const safe = validate(plan);
+  const nowIso = iso(now);
+  const p = safe.parent;
+  const s = safe.stage;
+  const conflicts = [];
+  const conflictBindings = [];
+
+  for (const c of safe.children) {
+    conflicts.push("EXISTS (SELECT 1 FROM agent_tasks x WHERE x.idempotency_scope = ? " +
+      "AND x.idempotency_key = ? AND x.request_fingerprint <> ?)");
+    conflictBindings.push(c.scope, c.key, c.fingerprint);
+    conflicts.push("EXISTS (SELECT 1 FROM agent_task_outbox x WHERE " +
+      "(x.event_id = ? AND (x.dedupe_key <> ? OR x.event_type <> ? OR x.payload_json <> ?)) " +
+      "OR (x.dedupe_key = ? AND x.event_id <> ?))");
+    conflictBindings.push(c.eventId, c.dedupeKey, c.outboxEventType, c.outboxPayload, c.dedupeKey, c.eventId);
+  }
+
+  const first = db.prepare(
+    "UPDATE agent_tasks SET stage_key = ?, stage_version = ?, heartbeat_at = ? " +
+    "WHERE id = ? AND agent_role = ? AND status = 'processing' AND lease_token = ? " +
+    "AND lease_generation = ? AND lease_expires_at > ? AND NOT (" + conflicts.join(" OR ") + ")"
+  ).bind(s.key, s.version, nowIso, p.taskId, p.agentId, p.leaseToken,
+    p.leaseGeneration, nowIso, ...conflictBindings);
+
+  const guard = [p.taskId, p.agentId, p.leaseToken, p.leaseGeneration, nowIso, s.key, s.version];
+  const statements = [first];
+
+  for (const c of safe.children) {
+    statements.push(db.prepare(
+      "INSERT INTO agent_tasks (project_id, character_id, content_id, agent_role, task_type, " +
+      "input_data, status, priority, idempotency_scope, idempotency_key, request_fingerprint, recovery_state) " +
+      "SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, 'ready' WHERE " + guardSql() +
+      " ON CONFLICT(idempotency_scope, idempotency_key) " +
+      "WHERE idempotency_scope IS NOT NULL AND idempotency_key IS NOT NULL DO NOTHING"
+    ).bind(c.projectId, c.characterId, c.contentId, c.agentId, c.taskType, c.inputDataJson,
+      c.priority, c.scope, c.key, c.fingerprint, ...guard));
+
+    statements.push(db.prepare(
+      "INSERT INTO agent_task_events (event_id, task_id, event_type, lease_generation, " +
+      "stage_key, correlation_id, details_json) " +
+      "SELECT ?, child.id, ?, ?, ?, ?, ? FROM agent_tasks child " +
+      "WHERE child.idempotency_scope = ? AND child.idempotency_key = ? " +
+      "AND child.request_fingerprint = ? AND " + guardSql() +
+      " ON CONFLICT(event_id) DO NOTHING"
+    ).bind(c.eventId, c.eventType, p.leaseGeneration, s.key, String(p.taskId),
+      c.eventDetails, c.scope, c.key, c.fingerprint, ...guard));
+
+    statements.push(db.prepare(
+      "INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json) " +
+      "SELECT e.event_id, e.task_id, ?, ?, ? FROM agent_task_events e " +
+      "JOIN agent_tasks child ON child.id = e.task_id WHERE e.event_id = ? " +
+      "AND child.idempotency_scope = ? AND child.idempotency_key = ? " +
+      "AND child.request_fingerprint = ? AND " + guardSql() +
+      " ON CONFLICT(event_id) DO NOTHING"
+    ).bind(c.dedupeKey, c.outboxEventType, c.outboxPayload, c.eventId,
+      c.scope, c.key, c.fingerprint, ...guard));
+  }
+
+  const results = await db.batch(statements);
+  if (Number(results && results[0] && results[0].meta && results[0].meta.changes || 0) !== 1) {
+    for (const c of safe.children) {
+      const existing = await db.prepare(
+        "SELECT request_fingerprint FROM agent_tasks WHERE idempotency_scope = ? " +
+        "AND idempotency_key = ? LIMIT 1"
+      ).bind(c.scope, c.key).first();
+      if (existing && existing.request_fingerprint !== c.fingerprint) {
+        throw new Error("Fan-out conflict: child identity has different immutable input.");
+      }
+    }
+    throw new Error("Fan-out rejected: parent lease is stale, expired, or not owned.");
+  }
+
+  const committed = [];
+  for (const c of safe.children) {
+    const row = await db.prepare(
+      "SELECT id, request_fingerprint FROM agent_tasks WHERE idempotency_scope = ? " +
+      "AND idempotency_key = ? LIMIT 1"
+    ).bind(c.scope, c.key).first();
+    const event = await db.prepare(
+      "SELECT event_id, task_id FROM agent_task_events WHERE event_id = ? LIMIT 1"
+    ).bind(c.eventId).first();
+    const outbox = await db.prepare(
+      "SELECT event_id, task_id, dedupe_key FROM agent_task_outbox WHERE event_id = ? LIMIT 1"
+    ).bind(c.eventId).first();
+    if (!row || row.request_fingerprint !== c.fingerprint || !event ||
+        event.task_id !== row.id || !outbox || outbox.task_id !== row.id ||
+        outbox.dedupe_key !== c.dedupeKey) {
+      throw new Error("Fan-out post-commit verification failed.");
+    }
+    committed.push({ taskId: row.id, eventId: c.eventId, dedupeKey: c.dedupeKey });
+  }
+  return { committed: true, parentTaskId: p.taskId, stageKey: s.key, children: committed };
+}
