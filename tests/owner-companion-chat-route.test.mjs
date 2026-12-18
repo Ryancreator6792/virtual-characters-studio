@@ -61,6 +61,7 @@ test("GET returns a protected Persian read-only chat interface without database 
   assert.match(html, /VCS Owner Companion/);
   assert.match(html, /حالت امن فعال/);
   assert.match(html, /مدل مولد AI و عملیات اجرایی هنوز فعال نیستند/);
+  assert.match(html, /شناسه پیگیری/);
 });
 
 test("unsupported methods are rejected", async () => {
