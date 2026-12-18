@@ -107,7 +107,12 @@ function createDatabase(seed = {}) {
         async first() {
           const id = values[0];
           const row = rows.get(id);
-          return row ? { ...row } : null;
+          if (!row) return null;
+
+          const selectMatch = normalized.match(/^SELECT (.+) FROM agent_tasks WHERE id = \? LIMIT 1$/i);
+          if (!selectMatch) throw new Error("Unexpected SELECT: " + normalized);
+          const columns = selectMatch[1].split(",").map(column => column.trim());
+          return Object.fromEntries(columns.map(column => [column, row[column] ?? null]));
         }
       };
     }
