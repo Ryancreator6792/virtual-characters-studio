@@ -14,7 +14,7 @@ function createDatabase() {
   const db = {
     prepare(sql) {
       let values = [];
-      const normalized = sql.replace(/\\s+/g, " ").trim();
+      const normalized = sql.replace(/\s+/g, " ").trim();
       return {
         bind(...args) { values = args; return this; },
         async run() {
