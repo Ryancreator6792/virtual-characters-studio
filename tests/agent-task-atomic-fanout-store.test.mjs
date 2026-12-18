@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { commitAtomicAgentTaskFanOut } from "../src/agents/agent-task-atomic-fanout-store.js";
+
+const migration = fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8");
+
+class Statement {
+  constructor(db, sql) { this.db = db; this.sql = sql; this.values = []; }
+  bind(...values) { this.values = values; return this; }
+  async first() { return this.db.prepare(this.sql).get(...this.values) ?? null; }
+  async run() {
+    const result = this.db.prepare(this.sql).run(...this.values);
+    return { meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) } };
+  }
+}
+class D1Adapter {
+  constructor(native) { this.native = native; }
+  prepare(sql) { return new Statement(this.native, sql); }
+  async batch(statements) {
+    this.native.exec("BEGIN IMMEDIATE");
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      this.native.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.native.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
+function setup() {
+  const native = new DatabaseSync(":memory:");
+  native.exec("PRAGMA foreign_keys = ON;");
+  native.exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE content (id INTEGER PRIMARY KEY, name TEXT);");
+  native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
+  native.exec(migration);
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, attempts, recovery_state, lease_token, lease_generation, lease_expires_at) VALUES ('scriptwriter', 'write_script', '{}', 'processing', 5, 1, 'ready', 'lease-token-for-parent-00000001', 4, '2027-01-01T00:10:00.000Z')").run();
+  return { native, db: new D1Adapter(native) };
+}
+function makePlan(overrides = {}) {
+  return {
+    parent: { taskId: 1, agentId: "scriptwriter", leaseToken: "lease-token-for-parent-00000001", leaseGeneration: 4 },
+    stage: { key: "shot-plan", version: "1" },
+    children: [{
+      agentId: "production_manager", taskType: "episode_shot_plan_create",
+      projectId: null, characterId: null, contentId: null,
+      inputDataJson: '{"sourceScreenplayTaskId":1}', priority: 4,
+      idempotencyScope: "workflow-child-v1",
+      idempotencyKey: "parent:1:stage:shot-plan:agent:production_manager:v1",
+      requestFingerprint: "sha256:child-fingerprint-v1",
+      eventId: "evt_fanout_child_0000000000001",
+      eventType: "child_task_queued", eventDetails: '{"source":"atomic_parent_child_fanout"}',
+      outboxDedupeKey: "dispatch_fanout_child_0000000000001",
+      outboxEventType: "agent_task_dispatch", outboxPayload: '{"schemaVersion":"1"}'
+    }],
+    ...overrides
+  };
+}
+
+test("commits parent stage, child task, event and outbox atomically", async () => {
+  const { native, db } = setup();
+  const result = await commitAtomicAgentTaskFanOut({ db, plan: makePlan(), now: "2026-12-19T10:00:00.000Z" });
+  assert.equal(result.committed, true);
+  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, "shot-plan");
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 1);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 1);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 1);
+  native.close();
+});
+
+test("replay reuses child, event and outbox identities", async () => {
+  const { native, db } = setup();
+  const plan = makePlan();
+  await commitAtomicAgentTaskFanOut({ db, plan, now: "2026-12-19T10:00:00.000Z" });
+  const replay = await commitAtomicAgentTaskFanOut({ db, plan, now: "2026-12-19T10:00:01.000Z" });
+  assert.equal(replay.children[0].taskId, 2);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 1);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 1);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 1);
+  native.close();
+});
+
+test("conflicting child fingerprint rejects without writes", async () => {
+  const { native, db } = setup();
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, idempotency_scope, idempotency_key, request_fingerprint, recovery_state) VALUES (?, ?, '{}', 'queued', 4, ?, ?, ?, 'ready')").run("production_manager", "episode_shot_plan_create", "workflow-child-v1", "parent:1:stage:shot-plan:agent:production_manager:v1", "sha256:old-fingerprint");
+  await assert.rejects(() => commitAtomicAgentTaskFanOut({ db, plan: makePlan(), now: "2026-12-19T10:00:00.000Z" }), /conflicting immutable input/);
+  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+
+test("stale lease makes no partial changes", async () => {
+  const { native, db } = setup();
+  const plan = makePlan({ parent: { taskId: 1, agentId: "scriptwriter", leaseToken: "stale-lease-token-000000000000", leaseGeneration: 4 } });
+  await assert.rejects(() => commitAtomicAgentTaskFanOut({ db, plan, now: "2026-12-19T10:00:00.000Z" }), /parent lease is stale/);
+  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+
+test("later statement failure rolls back every preceding write", async () => {
+  const { native, db } = setup();
+  native.exec("CREATE TRIGGER force_event_failure BEFORE INSERT ON agent_task_events BEGIN SELECT RAISE(ABORT, 'forced event failure'); END;");
+  await assert.rejects(() => commitAtomicAgentTaskFanOut({ db, plan: makePlan(), now: "2026-12-19T10:00:00.000Z" }), /forced event failure/);
+  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
