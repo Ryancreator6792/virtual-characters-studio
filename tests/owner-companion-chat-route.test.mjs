@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   buildEvidenceRecord,
+  readEvidenceSection,
   classifyOwnerQuestion,
   handleOwnerCompanionChatRoute
 } from "../src/companion/owner-companion-chat-route.js";
@@ -138,4 +139,32 @@ test("evidence records include provenance, timestamps, freshness, and bounded co
   assert.equal(documentation.status, "available");
   assert.equal(documentation.freshness, "versioned_document");
   assert.equal(documentation.observedAt, null);
+});
+
+
+test("operational evidence captures the read time independently from source timestamps", async () => {
+  const staleSourceTime = "2020-01-01T00:00:00.000Z";
+  const beforeRead = Date.now();
+  const section = await readEvidenceSection(async () => ({
+    generatedAt: staleSourceTime,
+    tasks: []
+  }));
+  const afterRead = Date.now();
+
+  assert.equal(section.status, "available");
+  assert.equal(section.data.generatedAt, staleSourceTime);
+  assert.ok(Date.parse(section.observedAt) >= beforeRead);
+  assert.ok(Date.parse(section.observedAt) <= afterRead);
+});
+
+test("failed operational evidence reads have no observed timestamp", async () => {
+  const section = await readEvidenceSection(async () => {
+    throw new Error("simulated source outage");
+  });
+
+  assert.deepEqual(section, {
+    status: "unavailable",
+    data: null,
+    observedAt: null
+  });
 });

@@ -228,7 +228,7 @@ function buildAnswer(intent, sections, locale) {
   };
 }
 
-async function readSection(loader) {
+export async function readEvidenceSection(loader) {
   try {
     const data = await loader();
     return { status: "available", data, observedAt: new Date().toISOString() };
@@ -334,9 +334,9 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
   }
 
   const [observer, queue, budget] = await Promise.all([
-    readSection(() => runObserverChecks({ env })),
-    readSection(() => getPrioritizedAgentTaskQueue({ db: env.DB, limit: 20 })),
-    readSection(() => getAIBudgetReport({ db: env.DB }))
+    readEvidenceSection(() => runObserverChecks({ env })),
+    readEvidenceSection(() => getPrioritizedAgentTaskQueue({ db: env.DB, limit: 20 })),
+    readEvidenceSection(() => getAIBudgetReport({ db: env.DB }))
   ]);
 
   const result = buildAnswer(intent, { observer, queue, budget }, session.locale);
