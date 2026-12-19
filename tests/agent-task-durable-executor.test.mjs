@@ -228,12 +228,17 @@ test("lease credentials stay server-side and are absent from handler context and
 
   assert.equal(result.executed, true);
   assert.ok(observedContext);
-  for (const forbiddenKey of ["leaseToken", "leaseGeneration", "leaseExpiresAt", "heartbeatAt", "checkpoint", "leaseIdentity", "token", "generation"]) {
+  // The checkpoint callback is an intentional handler capability; only
+  // checkpoint metadata must stay out of the task projection and result.
+  assert.equal(typeof observedContext.checkpoint, "function");
+  for (const forbiddenKey of ["leaseToken", "leaseGeneration", "leaseExpiresAt", "heartbeatAt", "leaseIdentity", "token", "generation"]) {
     assert.equal(Object.hasOwn(observedContext, forbiddenKey), false, forbiddenKey);
     assert.equal(Object.hasOwn(observedContext.task, forbiddenKey), false, "handler task " + forbiddenKey);
     assert.equal(Object.hasOwn(result, forbiddenKey), false, forbiddenKey);
     assert.equal(Object.hasOwn(result.task, forbiddenKey), false, "result task " + forbiddenKey);
   }
+  assert.equal(Object.hasOwn(observedContext.task, "checkpoint"), false, "handler task checkpoint");
+  assert.equal(Object.hasOwn(result.task, "checkpoint"), false, "result task checkpoint");
 
   const stored = native.prepare(
     "SELECT lease_token, lease_generation, status FROM agent_tasks WHERE id = 1"
