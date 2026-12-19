@@ -33,7 +33,7 @@ test("loads dispatch identity only from the matching outbox and task rows", asyn
   native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES (?, 1, 'agent_task_dispatch')").run(identity.eventId);
   native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES (?, 1, ?, 'agent_task_dispatch', '{\\"version\\":1}', '2026-12-19T12:00:00.000Z')").run(identity.eventId, identity.idempotencyKey);
   const db = new D1Adapter(native);
-  const trusted = await loadTrustedAgentTaskDispatch({ db, ...identity, eventType: "agent_task_dispatch" });
+  const trusted = await loadTrustedAgentTaskDispatch({ db, ...identity, taskId: 1, eventType: "agent_task_dispatch" });
   assert.deepEqual(trusted, { taskId: 1, agentId: "system_observer", taskType: "task_queue_summary", status: "queued", recoveryState: "legacy" });
   assert.equal(await loadTrustedAgentTaskDispatch({ db, ...identity, taskId: 12, eventType: "agent_task_dispatch" }), null);
   assert.equal(await loadTrustedAgentTaskDispatch({ db, ...identity, eventType: "arbitrary_execution" }), null);
