@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
-  reserveAgentTaskQueueInbox, completeAgentTaskQueueInbox
+  reserveAgentTaskQueueInbox, completeAgentTaskQueueInbox, loadTrustedAgentTaskDispatch
 } from "../src/agents/agent-task-queue-inbox-store.js";
 const migration = fs.readFileSync(new URL("../migrations/0007_durable_agent_task_queue_inbox.sql", import.meta.url), "utf8");
+const recoveryMigration = fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8");
 class Statement {
   constructor(db, sql) { this.db = db; this.sql = sql; this.values = []; }
   bind(...values) { this.values = values; return this; }
@@ -22,6 +23,22 @@ function setup() {
 }
 const fixed = value => () => value;
 const identity = { eventId: "evt_inbox_test_0001", taskId: 12, idempotencyKey: "task:12:dispatch:v1" };
+test("loads dispatch identity only from the matching outbox and task rows", async () => {
+  const native = new DatabaseSync(":memory:");
+  native.exec("PRAGMA foreign_keys=ON; CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE content (id INTEGER PRIMARY KEY, name TEXT);");
+  native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
+  native.exec(recoveryMigration);
+  native.exec(migration);
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('system_observer', 'task_queue_summary', '{}')").run();
+  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES (?, 1, 'agent_task_dispatch')").run(identity.eventId);
+  native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES (?, 1, ?, 'agent_task_dispatch', '{\\"version\\":1}', '2026-12-19T12:00:00.000Z')").run(identity.eventId, identity.idempotencyKey);
+  const db = new D1Adapter(native);
+  const trusted = await loadTrustedAgentTaskDispatch({ db, ...identity, eventType: "agent_task_dispatch" });
+  assert.deepEqual(trusted, { taskId: 1, agentId: "system_observer", taskType: "task_queue_summary", status: "queued", recoveryState: "legacy" });
+  assert.equal(await loadTrustedAgentTaskDispatch({ db, ...identity, taskId: 12, eventType: "agent_task_dispatch" }), null);
+  assert.equal(await loadTrustedAgentTaskDispatch({ db, ...identity, eventType: "arbitrary_execution" }), null);
+  native.close();
+});
 test("persists the first inbox reservation and fences a live duplicate", async () => {
   const { native, db } = setup();
   const first = await reserveAgentTaskQueueInbox({ db, ...identity, now: "2026-12-19T12:00:00Z", tokenFactory: fixed("a".repeat(48)) });
