@@ -80,8 +80,11 @@ export async function commitAtomicAgentTaskFanOut({
   const conflicts = [];
   const conflictBindings = [];
   for (const c of safe.children) {
-    conflicts.push("EXISTS (SELECT 1 FROM agent_tasks x WHERE x.idempotency_scope = ? AND x.idempotency_key = ? AND x.request_fingerprint IS NOT ?)");
-    conflictBindings.push(c.scope, c.key, c.fingerprint);
+    conflicts.push("EXISTS (SELECT 1 FROM agent_tasks x WHERE x.idempotency_scope = ? AND x.idempotency_key = ? AND (" +
+      "x.request_fingerprint IS NOT ? OR x.agent_role IS NOT ? OR x.task_type IS NOT ? OR x.input_data IS NOT ? OR " +
+      "x.project_id IS NOT ? OR x.character_id IS NOT ? OR x.content_id IS NOT ? OR x.priority IS NOT ?))");
+    conflictBindings.push(c.scope, c.key, c.fingerprint, c.agentId, c.taskType, c.inputDataJson,
+      c.projectId, c.characterId, c.contentId, c.priority);
     conflicts.push("EXISTS (SELECT 1 FROM agent_task_events e JOIN agent_tasks child ON child.id = e.task_id " +
       "WHERE e.event_id = ? AND (e.event_type IS NOT ? OR e.stage_key IS NOT ? OR e.correlation_id IS NOT ? " +
       "OR e.details_json IS NOT ? OR child.idempotency_scope IS NOT ? OR child.idempotency_key IS NOT ? OR child.request_fingerprint IS NOT ?))");
@@ -143,10 +146,13 @@ export async function commitAtomicAgentTaskFanOut({
 
   const committed = [];
   for (const c of safe.children) {
-    const row = await db.prepare("SELECT id, request_fingerprint FROM agent_tasks WHERE idempotency_scope = ? AND idempotency_key = ? LIMIT 1").bind(c.scope, c.key).first();
+    const row = await db.prepare("SELECT id, request_fingerprint, agent_role, task_type, input_data, project_id, character_id, content_id, priority FROM agent_tasks WHERE idempotency_scope = ? AND idempotency_key = ? LIMIT 1").bind(c.scope, c.key).first();
     const event = await db.prepare("SELECT event_id, task_id, event_type, stage_key, correlation_id, details_json FROM agent_task_events WHERE event_id = ? LIMIT 1").bind(c.eventId).first();
     const outbox = await db.prepare("SELECT event_id, task_id, dedupe_key, event_type, payload_json FROM agent_task_outbox WHERE event_id = ? LIMIT 1").bind(c.eventId).first();
-    if (!row || row.request_fingerprint !== c.fingerprint || !event || event.task_id !== row.id ||
+    if (!row || row.request_fingerprint !== c.fingerprint || row.agent_role !== c.agentId ||
+        row.task_type !== c.taskType || row.input_data !== c.inputDataJson ||
+        row.project_id !== c.projectId || row.character_id !== c.characterId ||
+        row.content_id !== c.contentId || row.priority !== c.priority || !event || event.task_id !== row.id ||
         event.event_type !== c.eventType || event.stage_key !== s.key || event.correlation_id !== String(p.taskId) ||
         event.details_json !== c.eventDetails ||
         !outbox || outbox.task_id !== row.id || outbox.dedupe_key !== c.dedupeKey ||
