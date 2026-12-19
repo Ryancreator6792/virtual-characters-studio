@@ -75,8 +75,11 @@ test("does not acknowledge if inbox fencing rejects completion", async () => {
   const result = await consumeAgentTaskQueueMessage({ message, ...d });
   assert.equal(result.reason, "inbox_lease_lost");
 });
-test("never trusts agent identity from transport fields", async () => {
+test("rejects transport envelopes that try to add an agent identity", async () => {
   const d = deps();
-  await consumeAgentTaskQueueMessage({ message: { ...message, agentId: "publishing_manager" }, ...d });
-  assert.deepEqual(d.calls[2][1], { taskId: 12, agentId: "system_observer" });
+  const result = await consumeAgentTaskQueueMessage({
+    message: { ...message, agentId: "publishing_manager" }, ...d
+  });
+  assert.equal(result.reason, "envelope_shape_invalid");
+  assert.equal(d.calls.length, 0);
 });
