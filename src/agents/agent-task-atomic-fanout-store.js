@@ -37,12 +37,20 @@ function validate(plan) {
   if (parent.leaseToken.length < 16) throw new Error("Parent lease token is invalid.");
   const stage = { key: text(plan.stage.key, "stage.key"), version: text(plan.stage.version, "stage.version", 64) };
   const seen = new Set();
+  const seenEventIds = new Set();
+  const seenDedupeKeys = new Set();
   const children = plan.children.map(c => {
     const scope = text(c.idempotencyScope, "child scope");
     const key = text(c.idempotencyKey, "child key", 256);
     const identity = scope + "\u0000" + key;
     if (seen.has(identity)) throw new Error("Duplicate child identity.");
     seen.add(identity);
+    const eventId = text(c.eventId, "event id", 128);
+    if (seenEventIds.has(eventId)) throw new Error("Duplicate event identity.");
+    seenEventIds.add(eventId);
+    const dedupeKey = text(c.outboxDedupeKey, "outbox dedupe key", 256);
+    if (seenDedupeKeys.has(dedupeKey)) throw new Error("Duplicate outbox dedupe identity.");
+    seenDedupeKeys.add(dedupeKey);
     if (typeof c.inputDataJson !== "string" || c.inputDataJson.length > 50000) throw new Error("Child input JSON is invalid.");
     const parsed = JSON.parse(c.inputDataJson);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Child input must be a JSON object.");
@@ -55,9 +63,9 @@ function validate(plan) {
       contentId: c.contentId == null ? null : id(c.contentId, "contentId"),
       inputDataJson: c.inputDataJson, priority, scope, key,
       fingerprint: text(c.requestFingerprint, "request fingerprint", 128),
-      eventId: text(c.eventId, "event id", 128), eventType: text(c.eventType, "event type", 80),
+      eventId, eventType: text(c.eventType, "event type", 80),
       eventDetails: text(c.eventDetails, "event details", 4000),
-      dedupeKey: text(c.outboxDedupeKey, "outbox dedupe key", 256),
+      dedupeKey,
       outboxEventType: text(c.outboxEventType, "outbox event type", 80),
       outboxPayload: text(c.outboxPayload, "outbox payload", 4000)
     };
