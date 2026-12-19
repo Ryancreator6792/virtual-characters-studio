@@ -60,7 +60,6 @@ export async function runAllowlistedDurableAgentTask({
   loadTask,
   handlers,
   env,
-  ownerApproved = false,
   now = Date.now(),
   clock = () => Date.now(),
   leaseDurationMs = 60000
@@ -100,8 +99,7 @@ export async function runAllowlistedDurableAgentTask({
 
   const authorization = authorizeAgentTaskExecution({
     taskType: existingTask.taskType,
-    agentId: safeAgentId,
-    ownerApproved
+    agentId: safeAgentId
   });
   if (!authorization.allowed) {
     return {
@@ -128,6 +126,30 @@ export async function runAllowlistedDurableAgentTask({
   }
 
   const leaseIdentity = {
+    taskId: id,
+    agentId: safeAgentId,
+    leaseToken: claim.lease.token,
+    leaseGeneration: claim.lease.generation
+  };
+
+  if (
+    claim.task?.taskType !== existingTask.taskType ||
+    claim.task?.agentId !== safeAgentId ||
+    claim.task?.status !== "processing"
+  ) {
+    try {
+      await failAgentTaskWithLease({
+        db,
+        ...leaseIdentity,
+        errorMessage: "Claimed task identity changed; reconciliation is required.",
+        recoveryState: "awaiting_reconciliation",
+        now: clock()
+      });
+      return { executed: false, reason: "claimed_task_contract_mismatch", taskId: id };
+    } catch {
+      return { executed: false, reason: "durable_lease_lost", taskId: id };
+    }
+  }
     taskId: id,
     agentId: safeAgentId,
     leaseToken: claim.lease.token,
