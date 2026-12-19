@@ -150,11 +150,6 @@ export async function runAllowlistedDurableAgentTask({
       return { executed: false, reason: "durable_lease_lost", taskId: id };
     }
   }
-    taskId: id,
-    agentId: safeAgentId,
-    leaseToken: claim.lease.token,
-    leaseGeneration: claim.lease.generation
-  };
 
   const context = {
     env,
