@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import {
+  reserveAgentTaskQueueInbox, completeAgentTaskQueueInbox, loadTrustedAgentTaskDispatch
+} from "../src/agents/agent-task-queue-inbox-store.js";
+const migration = fs.readFileSync(new URL("../migrations/0007_durable_agent_task_queue_inbox.sql", import.meta.url), "utf8");
+const recoveryMigration = fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8");
+class Statement {
+  constructor(db, sql) { this.db = db; this.sql = sql; this.values = []; }
+  bind(...values) { this.values = values; return this; }
+  async first() { return this.db.prepare(this.sql).get(...this.values) ?? null; }
+  async run() { const r = this.db.prepare(this.sql).run(...this.values); return { meta: { changes: Number(r.changes) } }; }
+}
+class D1Adapter { constructor(native) { this.native = native; } prepare(sql) { return new Statement(this.native, sql); } }
+function setup() {
+  const native = new DatabaseSync(":memory:");
+  native.exec("PRAGMA foreign_keys=ON; CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY);");
+  native.exec(migration);
+  native.prepare("INSERT INTO agent_tasks (id) VALUES (12)").run();
+  return { native, db: new D1Adapter(native) };
+}
+const fixed = value => () => value;
+const identity = { eventId: "evt_inbox_test_0001", taskId: 12, idempotencyKey: "task:12:dispatch:v1" };
+test("loads dispatch identity only from the matching outbox and task rows", async () => {
+  const native = new DatabaseSync(":memory:");
+  native.exec("PRAGMA foreign_keys=ON; CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE content (id INTEGER PRIMARY KEY, name TEXT);");
+  native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
+  native.exec(recoveryMigration);
+  native.exec(migration);
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('system_observer', 'task_queue_summary', '{}')").run();
+  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES (?, 1, 'agent_task_dispatch')").run(identity.eventId);
+  native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES (?, 1, ?, 'agent_task_dispatch', ?, '2026-12-19T12:00:00.000Z')").run(identity.eventId, identity.idempotencyKey, JSON.stringify({ version: 1 }));
+  const db = new D1Adapter(native);
+  const trusted = await loadTrustedAgentTaskDispatch({ db, ...identity, taskId: 1, eventType: "agent_task_dispatch" });
+  assert.deepEqual(trusted, { taskId: 1, agentId: "system_observer", taskType: "task_queue_summary", status: "queued", recoveryState: "legacy" });
+  assert.equal(await loadTrustedAgentTaskDispatch({ db, ...identity, taskId: 12, eventType: "agent_task_dispatch" }), null);
+  assert.equal(await loadTrustedAgentTaskDispatch({ db, ...identity, eventType: "arbitrary_execution" }), null);
+  native.close();
+});
+test("persists the first inbox reservation and fences a live duplicate", async () => {
+  const { native, db } = setup();
+  const first = await reserveAgentTaskQueueInbox({ db, ...identity, now: "2026-12-19T12:00:00Z", tokenFactory: fixed("a".repeat(48)) });
+  const second = await reserveAgentTaskQueueInbox({ db, ...identity, now: "2026-12-19T12:00:01Z", tokenFactory: fixed("b".repeat(48)) });
+  assert.equal(first.reserved, true);
+  assert.equal(second.reason, "inbox_busy");
+  assert.equal(native.prepare("SELECT attempt_count FROM agent_task_queue_inbox").get().attempt_count, 1);
+  native.close();
+});
+test("reclaims an expired inbox lease with a new fencing token", async () => {
+  const { native, db } = setup();
+  await reserveAgentTaskQueueInbox({ db, ...identity, now: "2026-12-19T12:00:00Z", leaseMs: 1000, tokenFactory: fixed("a".repeat(48)) });
+  const reclaimed = await reserveAgentTaskQueueInbox({ db, ...identity, now: "2026-12-19T12:00:01Z", leaseMs: 1000, tokenFactory: fixed("b".repeat(48)) });
+  assert.equal(reclaimed.reserved, true);
+  assert.equal(reclaimed.leaseToken, "b".repeat(48));
+  assert.equal(native.prepare("SELECT attempt_count FROM agent_task_queue_inbox").get().attempt_count, 2);
+  native.close();
+});
+test("only the current unexpired reservation can complete the inbox event", async () => {
+  const { native, db } = setup();
+  const claim = await reserveAgentTaskQueueInbox({ db, ...identity, now: "2026-12-19T12:00:00Z", tokenFactory: fixed("a".repeat(48)) });
+  const stale = await completeAgentTaskQueueInbox({ db, ...identity, leaseToken: "b".repeat(48), outcome: "executed", now: "2026-12-19T12:00:01Z" });
+  const complete = await completeAgentTaskQueueInbox({ db, ...identity, leaseToken: claim.leaseToken, outcome: "executed", now: "2026-12-19T12:00:01Z" });
+  assert.equal(stale, false);
+  assert.equal(complete, true);
+  assert.equal(native.prepare("SELECT state, lease_token FROM agent_task_queue_inbox").get().state, "processed");
+  native.close();
+});
+test("processed inbox identity is returned as a duplicate", async () => {
+  const { native, db } = setup();
+  const claim = await reserveAgentTaskQueueInbox({ db, ...identity, now: "2026-12-19T12:00:00Z", tokenFactory: fixed("a".repeat(48)) });
+  await completeAgentTaskQueueInbox({ db, ...identity, leaseToken: claim.leaseToken, outcome: "executed", now: "2026-12-19T12:00:01Z" });
+  const duplicate = await reserveAgentTaskQueueInbox({ db, ...identity, now: "2026-12-19T12:00:02Z", tokenFactory: fixed("b".repeat(48)) });
+  assert.equal(duplicate.processed, true);
+  native.close();
+});
+test("rejects conflicting event or idempotency identities", async () => {
+  const { native, db } = setup();
+  await reserveAgentTaskQueueInbox({ db, ...identity, now: "2026-12-19T12:00:00Z", tokenFactory: fixed("a".repeat(48)) });
+  const conflict = await reserveAgentTaskQueueInbox({ db, ...identity, taskId: 13, now: "2026-12-19T12:00:01Z", tokenFactory: fixed("b".repeat(48)) });
+  assert.equal(conflict.reason, "inbox_identity_conflict");
+  native.close();
+});
