@@ -13,6 +13,13 @@ on:
       - "src/agents/agent-task-runner.js"
       - "src/agents/agent-task-durable-executor.js"
       - "src/agents/agent-queue-nonprod-worker.js"
+      - ".github/workflows/trusted-durable-queue-batch-composition-tests.yml"
+      - "docs/agent-queue-nonprod-outbox-worker.md"
+      - "tests/agent-queue-nonprod-outbox-dispatcher.test.mjs"
+      - "wrangler.agent-queue-nonprod-outbox-worker.jsonc"
+      - "src/agents/agent-queue-nonprod-outbox-worker.js"
+      - "src/agents/agent-queue-nonprod-outbox-dispatcher.js"
+      - "src/agents/cloudflare-agent-queue-outbox-publisher.js"
       - "wrangler.agent-queue-nonprod-worker.jsonc"
       - "tests/agent-queue-nonprod-worker-runtime.test.mjs"
       - "docs/agent-queue-nonprod-worker-runtime.md"
@@ -36,6 +43,13 @@ on:
       - "src/agents/agent-task-runner.js"
       - "src/agents/agent-task-durable-executor.js"
       - "src/agents/agent-queue-nonprod-worker.js"
+      - ".github/workflows/trusted-durable-queue-batch-composition-tests.yml"
+      - "docs/agent-queue-nonprod-outbox-worker.md"
+      - "tests/agent-queue-nonprod-outbox-dispatcher.test.mjs"
+      - "wrangler.agent-queue-nonprod-outbox-worker.jsonc"
+      - "src/agents/agent-queue-nonprod-outbox-worker.js"
+      - "src/agents/agent-queue-nonprod-outbox-dispatcher.js"
+      - "src/agents/cloudflare-agent-queue-outbox-publisher.js"
       - "wrangler.agent-queue-nonprod-worker.jsonc"
       - "tests/agent-queue-nonprod-worker-runtime.test.mjs"
       - "docs/agent-queue-nonprod-worker-runtime.md"
@@ -68,7 +82,7 @@ jobs:
         with:
           node-version: 22
       - name: Run isolated trusted composition tests
-        run: node --test tests/trusted-agent-task-queue-batch-handler.test.mjs tests/trusted-agent-task-queue-batch-integration.test.mjs tests/trusted-durable-queue-worker-event-handler.test.mjs tests/agent-queue-nonprod-worker-runtime.test.mjs
+        run: node --test tests/trusted-agent-task-queue-batch-handler.test.mjs tests/trusted-agent-task-queue-batch-integration.test.mjs tests/trusted-durable-queue-worker-event-handler.test.mjs tests/agent-queue-nonprod-worker-runtime.test.mjs tests/agent-queue-nonprod-outbox-dispatcher.test.mjs
 
       - name: Run isolated Nonprod resource provisioning tests
         run: node --test tests/nonprod-queue-resource-provisioning.test.mjs
