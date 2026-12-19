@@ -213,6 +213,35 @@ test("malformed parent checkpoint is rejected without overwriting existing data"
   native.close();
 });
 
+
+test("duplicate event IDs and outbox dedupe keys are rejected before writes", async () => {
+  const { native, db } = setup();
+  const plan = makePlan();
+  const original = plan.children[0];
+  const duplicateEvent = {
+    ...original,
+    agentId: "visual_director",
+    taskType: "visual_review",
+    idempotencyKey: "parent:1:stage:shot-plan:agent:visual_director:v1",
+    requestFingerprint: "sha256:other-child-fingerprint",
+    outboxDedupeKey: "dispatch_other_child_0000000000001"
+  };
+  await assert.rejects(
+    () => commitAtomicAgentTaskFanOut({ db, plan: { ...plan, children: [original, duplicateEvent] }, now: "2026-12-19T10:00:00.000Z" }),
+    /Duplicate event identity/
+  );
+  const duplicateDedupe = { ...duplicateEvent, eventId: "evt_other_fanout_child_0000000000001", outboxDedupeKey: original.outboxDedupeKey };
+  await assert.rejects(
+    () => commitAtomicAgentTaskFanOut({ db, plan: { ...plan, children: [original, duplicateDedupe] }, now: "2026-12-19T10:00:00.000Z" }),
+    /Duplicate outbox dedupe identity/
+  );
+  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+
 test("later statement failure rolls back every preceding write", async () => {
   const { native, db } = setup();
   native.exec("CREATE TRIGGER force_event_failure BEFORE INSERT ON agent_task_events BEGIN SELECT RAISE(ABORT, 'forced event failure'); END;");
