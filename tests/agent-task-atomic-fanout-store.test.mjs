@@ -152,7 +152,7 @@ test("null child fingerprint is treated as an immutable identity conflict", asyn
     .run(child.agentId, child.taskType, child.inputDataJson, child.priority, child.idempotencyScope, child.idempotencyKey);
   await assert.rejects(
     () => commitAtomicAgentTaskFanOut({ db, plan, now: "2026-12-19T10:00:00.000Z" }),
-    /parent lease is stale/
+    /different immutable input/
   );
   assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
