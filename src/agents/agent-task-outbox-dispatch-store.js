@@ -26,22 +26,35 @@ function createLeaseToken(cryptoProvider) {
  * idempotency key because delivery is at-least-once, not exactly-once.
  */
 export async function claimNextAgentTaskOutbox({
-  db, now = Date.now(), leaseMs = 30_000, cryptoProvider = globalThis.crypto
+  db, now = Date.now(), leaseMs = 30_000, maxAttempts = 8,
+  cryptoProvider = globalThis.crypto
 } = {}) {
   if (!db || typeof db.prepare !== "function") {
     throw new Error("A D1 database is required.");
   }
   const nowIso = timestamp(now, "now");
   const leaseDuration = positiveInteger(leaseMs, "leaseMs", 300_000);
+  const attemptsLimit = positiveInteger(maxAttempts, "maxAttempts", 100);
   const leaseToken = createLeaseToken(cryptoProvider);
   const leaseExpiresAt = new Date(Date.parse(nowIso) + leaseDuration).toISOString();
+
+  // A worker that repeatedly crashes after claiming must not bypass the retry cap.
+  // Retire exhausted pending/expired rows before selecting another delivery.
+  await db.prepare(
+    "UPDATE agent_task_outbox SET delivery_state = 'dead_letter', " +
+    "lease_token = NULL, lease_expires_at = NULL " +
+    "WHERE attempt_count >= ? AND (" +
+    "delivery_state = 'pending' OR " +
+    "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)" +
+    ")"
+  ).bind(attemptsLimit, nowIso).run();
 
   const row = await db.prepare(
     "UPDATE agent_task_outbox SET delivery_state = 'delivering', " +
     "lease_token = ?, lease_expires_at = ?, attempt_count = attempt_count + 1 " +
     "WHERE event_id = (" +
     "SELECT event_id FROM agent_task_outbox " +
-    "WHERE available_at <= ? AND (" +
+    "WHERE attempt_count < ? AND available_at <= ? AND (" +
     "delivery_state = 'pending' OR " +
     "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)) " +
     "ORDER BY available_at, created_at, event_id LIMIT 1" +
@@ -49,7 +62,7 @@ export async function claimNextAgentTaskOutbox({
     "delivery_state = 'pending' OR " +
     "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)" +
     ") RETURNING event_id, task_id, dedupe_key, event_type, payload_json, attempt_count, lease_token, lease_expires_at"
-  ).bind(leaseToken, leaseExpiresAt, nowIso, nowIso, nowIso, nowIso).first();
+  ).bind(leaseToken, leaseExpiresAt, attemptsLimit, nowIso, nowIso, attemptsLimit, nowIso, nowIso).first();
 
   return row ? { ...row } : null;
 }
