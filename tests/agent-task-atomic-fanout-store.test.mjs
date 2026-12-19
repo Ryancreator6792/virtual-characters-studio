@@ -8,7 +8,7 @@ const migration = fs.readFileSync(new URL("../migrations/0006_durable_agent_task
 
 class Statement {
   constructor(db, sql) { this.db = db; this.sql = sql; this.values = []; }
-  bind(...values) { this.values = values; return this; }
+  bind(...values) { if (values.length > 100) throw new Error("D1 supports at most 100 bound parameters per statement."); this.values = values; return this; }
   async first() { return this.db.prepare(this.sql).get(...this.values) ?? null; }
   async run() {
     const result = this.db.prepare(this.sql).run(...this.values);
@@ -239,6 +239,32 @@ test("duplicate event IDs and outbox dedupe keys are rejected before writes", as
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 0);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
   assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+
+
+test("maximum ten-child fan-out stays within D1's 100-bind statement limit", async () => {
+  const { native, db } = setup();
+  const base = makePlan().children[0];
+  const children = Array.from({ length: 10 }, (_, index) => ({
+    ...base,
+    agentId: "agent_" + index,
+    taskType: "task_type_" + index,
+    idempotencyKey: "parent:1:stage:shot-plan:child:" + index,
+    requestFingerprint: "sha256:child-fingerprint-" + index,
+    eventId: "evt_fanout_child_" + String(index).padStart(16, "0"),
+    outboxDedupeKey: "dispatch_fanout_child_" + String(index).padStart(16, "0")
+  }));
+  const result = await commitAtomicAgentTaskFanOut({
+    db,
+    plan: makePlan({ children }),
+    now: "2026-12-19T10:00:00.000Z"
+  });
+  assert.equal(result.committed, true);
+  assert.equal(result.children.length, 10);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 10);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 10);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 10);
   native.close();
 });
 
