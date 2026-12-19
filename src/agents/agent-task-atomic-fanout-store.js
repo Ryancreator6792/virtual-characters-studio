@@ -85,24 +85,26 @@ export async function commitAtomicAgentTaskFanOut({
   const marker = randomMarker(cryptoProvider);
   const p = safe.parent;
   const s = safe.stage;
-  const conflicts = [];
-  const conflictBindings = [];
-  for (const c of safe.children) {
-    conflicts.push("EXISTS (SELECT 1 FROM agent_tasks x WHERE x.idempotency_scope = ? AND x.idempotency_key = ? AND (" +
-      "x.request_fingerprint IS NOT ? OR x.agent_role IS NOT ? OR x.task_type IS NOT ? OR x.input_data IS NOT ? OR " +
-      "x.project_id IS NOT ? OR x.character_id IS NOT ? OR x.content_id IS NOT ? OR x.priority IS NOT ?))");
-    conflictBindings.push(c.scope, c.key, c.fingerprint, c.agentId, c.taskType, c.inputDataJson,
-      c.projectId, c.characterId, c.contentId, c.priority);
-    conflicts.push("EXISTS (SELECT 1 FROM agent_task_events e JOIN agent_tasks child ON child.id = e.task_id " +
-      "WHERE e.event_id = ? AND (e.event_type IS NOT ? OR e.stage_key IS NOT ? OR e.correlation_id IS NOT ? " +
-      "OR e.details_json IS NOT ? OR child.idempotency_scope IS NOT ? OR child.idempotency_key IS NOT ? OR child.request_fingerprint IS NOT ?))");
-    conflictBindings.push(c.eventId, c.eventType, s.key, String(p.taskId), c.eventDetails, c.scope, c.key, c.fingerprint);
-    conflicts.push("EXISTS (SELECT 1 FROM agent_task_outbox x WHERE " +
-      "(x.event_id = ? AND (x.dedupe_key <> ? OR x.event_type <> ? OR x.payload_json <> ? OR " +
-      "x.task_id IS NOT (SELECT task_id FROM agent_task_events WHERE event_id = ?))) " +
-      "OR (x.dedupe_key = ? AND x.event_id <> ?))");
-    conflictBindings.push(c.eventId, c.dedupeKey, c.outboxEventType, c.outboxPayload, c.eventId, c.dedupeKey, c.eventId);
-  }
+  const conflictJson = JSON.stringify(safe.children.map(c => ({
+    scope: c.scope,
+    key: c.key,
+    fingerprint: c.fingerprint,
+    agentId: c.agentId,
+    taskType: c.taskType,
+    inputDataJson: c.inputDataJson,
+    projectId: c.projectId,
+    characterId: c.characterId,
+    contentId: c.contentId,
+    priority: c.priority,
+    eventId: c.eventId,
+    eventType: c.eventType,
+    eventDetails: c.eventDetails,
+    correlationId: String(p.taskId),
+    stageKey: s.key,
+    dedupeKey: c.dedupeKey,
+    outboxEventType: c.outboxEventType,
+    outboxPayload: c.outboxPayload
+  })));
 
   const first = db.prepare(
     "UPDATE agent_tasks SET stage_key = ?, stage_version = ?, heartbeat_at = ?, " +
@@ -110,9 +112,38 @@ export async function commitAtomicAgentTaskFanOut({
     "WHERE id = ? AND agent_role = ? AND status = 'processing' AND lease_token = ? " +
     "AND lease_generation = ? AND lease_expires_at > ? " +
     "AND (checkpoint_json IS NULL OR (json_valid(checkpoint_json) AND json_type(checkpoint_json) = 'object')) " +
-    "AND NOT (" + conflicts.join(" OR ") + ")"
+    "AND NOT EXISTS (SELECT 1 FROM json_each(?) AS item JOIN agent_tasks x " +
+    "ON x.idempotency_scope = json_extract(item.value, '$.scope') " +
+    "AND x.idempotency_key = json_extract(item.value, '$.key') " +
+    "WHERE x.request_fingerprint IS NOT json_extract(item.value, '$.fingerprint') " +
+    "OR x.agent_role IS NOT json_extract(item.value, '$.agentId') " +
+    "OR x.task_type IS NOT json_extract(item.value, '$.taskType') " +
+    "OR x.input_data IS NOT json_extract(item.value, '$.inputDataJson') " +
+    "OR x.project_id IS NOT json_extract(item.value, '$.projectId') " +
+    "OR x.character_id IS NOT json_extract(item.value, '$.characterId') " +
+    "OR x.content_id IS NOT json_extract(item.value, '$.contentId') " +
+    "OR x.priority IS NOT json_extract(item.value, '$.priority')) " +
+    "AND NOT EXISTS (SELECT 1 FROM json_each(?) AS item " +
+    "JOIN agent_task_events e ON e.event_id = json_extract(item.value, '$.eventId') " +
+    "JOIN agent_tasks child ON child.id = e.task_id " +
+    "WHERE e.event_type IS NOT json_extract(item.value, '$.eventType') " +
+    "OR e.stage_key IS NOT json_extract(item.value, '$.stageKey') " +
+    "OR e.correlation_id IS NOT json_extract(item.value, '$.correlationId') " +
+    "OR e.details_json IS NOT json_extract(item.value, '$.eventDetails') " +
+    "OR child.idempotency_scope IS NOT json_extract(item.value, '$.scope') " +
+    "OR child.idempotency_key IS NOT json_extract(item.value, '$.key') " +
+    "OR child.request_fingerprint IS NOT json_extract(item.value, '$.fingerprint')) " +
+    "AND NOT EXISTS (SELECT 1 FROM json_each(?) AS item " +
+    "JOIN agent_task_outbox x ON x.event_id = json_extract(item.value, '$.eventId') " +
+    "OR x.dedupe_key = json_extract(item.value, '$.dedupeKey') " +
+    "WHERE x.event_id IS NOT json_extract(item.value, '$.eventId') " +
+    "OR x.task_id IS NOT (SELECT task_id FROM agent_task_events " +
+    "WHERE event_id = json_extract(item.value, '$.eventId')) " +
+    "OR x.dedupe_key IS NOT json_extract(item.value, '$.dedupeKey') " +
+    "OR x.event_type IS NOT json_extract(item.value, '$.outboxEventType') " +
+    "OR x.payload_json IS NOT json_extract(item.value, '$.outboxPayload'))"
   ).bind(s.key, s.version, nowIso, marker, p.taskId, p.agentId, p.leaseToken,
-    p.leaseGeneration, nowIso, ...conflictBindings);
+    p.leaseGeneration, nowIso, conflictJson, conflictJson, conflictJson);
 
   const guard = [p.taskId, p.agentId, p.leaseToken, p.leaseGeneration, nowIso, s.key, s.version, marker];
   const statements = [first];
