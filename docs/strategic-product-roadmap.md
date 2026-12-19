@@ -1,0 +1,204 @@
+# VCS Strategic Product & Delivery Roadmap
+
+**Planning horizon:** December 2026 – June 2027 commercial-readiness target  
+**Status:** Strategic roadmap; planned capabilities are not implemented or released merely by appearing here.  
+**Ownership principle:** VCS owns product logic, agent definitions, orchestration, workflows, user experience, data models, permissions, evaluation, quality gates, and business rules. External AI and social platforms are replaceable integrations behind controlled adapters.
+
+## 1. Product direction
+
+VCS is being built as an international AI content and media production ecosystem, not a collection of disconnected AI tools. Two major revenue-generating product lines are now explicit roadmap priorities:
+
+1. **VCS Content Factory & Social Media Automation** — research, plan, create, review, schedule, publish, monitor, and optimize content across connected social accounts.
+2. **VCS Multilingual Dubbing Studio** — transform rights-cleared video and audio into localized, character-consistent dubbed productions with reviewable, professional workflows.
+
+Both products depend on a secure shared platform foundation: durable orchestration, resumable jobs, asset storage, provider adapters, tenant isolation, permissions, auditability, budgets, and observability.
+
+## 2. Strategic product tracks
+
+### Track A — Content Factory & Social Media Automation
+
+**Product goal:** A unified workspace where creators, brands, and agencies can manage content operations across multiple channels, from research and production through approved publishing and performance analysis.
+
+Planned capabilities:
+
+- **Research and planning:** audience and topic research, trend/competitor analysis where permitted, campaign briefs, content pillars, calendars, and platform-specific recommendations.
+- **Content production:** scripts, captions, posts, ad copy, images, short-form video assets, variants, subtitles, and localized versions using VCS-owned workflows and specialized agents.
+- **Repurposing:** transform one approved source asset into channel-specific formats, lengths, captions, aspect ratios, and language variants.
+- **Editorial workflow:** drafts, version history, review comments, quality/safety checks, brand voice rules, approval gates, and reusable templates.
+- **Social account connections:** OAuth-based account linking through official platform APIs and permissions; encrypted token handling, revocation, scope visibility, and per-account access controls.
+- **Scheduling and publishing:** timezone-aware calendars, scheduled jobs, preflight checks, approval requirements, idempotency, publish-state reconciliation, and safe retry handling.
+- **Account operations:** supported publishing, comments/inbox or moderation workflows, and account actions only where the relevant platform API and granted scopes explicitly allow them.
+- **Analytics:** collect available platform metrics, campaign and content comparisons, audience/engagement trends, and exportable reports; clearly distinguish platform-provided metrics from VCS-derived estimates.
+- **Optimization loop:** use measured outcomes to recommend experiments and improve future plans; autonomous changes or publishing remain constrained by owner/customer permissions and approval settings.
+- **Agency and multi-brand operations:** workspaces, client separation, role-based access, reusable brand kits, account groups, and audit trails.
+
+**Integration rule:** Do not promise unrestricted access to every social network. Each connector must document supported account types, API scopes, publishing formats, analytics fields, rate limits, review requirements, and platform policy constraints. Unsupported actions must be clearly unavailable rather than simulated.
+
+### Track B — Multilingual Dubbing Studio
+
+**Product goal:** A professional, resumable localization workflow for rights-cleared films and videos, with natural multilingual dialogue and consistent character voice identity.
+
+Planned capabilities:
+
+1. Media intake, format validation, rights/consent declarations, asset checksums, and secure project storage.
+2. Audio extraction, speech recognition, transcript editing, timestamps, and language detection.
+3. Speaker diarization and character-to-speaker mapping, with human correction when confidence is low.
+4. Context-aware translation and localization, including terminology glossaries, names, tone, cultural adaptation, and dialogue-length constraints.
+5. Voice casting per character and target language, with reusable voice profiles and explicit consent/licensing controls for cloned or identifiable voices.
+6. Expressive speech generation with controllable pronunciation, pacing, emotion, pauses, and consistency across episodes or scenes.
+7. Dialogue timing and synchronization to the original scene; optional lip-sync processing where technically and commercially viable.
+8. Audio post-production: dialogue alignment, mixing, loudness control, music/effects handling, and export.
+9. Subtitles and translated transcripts aligned with final audio.
+10. Human review, side-by-side comparison, per-line retakes, pronunciation corrections, quality scoring, and version history.
+11. Batch and long-form processing with checkpoints, resumability, cost estimates, and clear progress reporting.
+
+**Quality and rights rule:** The studio must not imply that every input can be perfectly dubbed or that lip-sync is guaranteed. Quality depends on source audio, languages, speakers, media rights, and provider capability. Users must have appropriate rights to the source material and authorization for any real-person voice cloning or imitation. Provide review and correction paths.
+
+### Track C — Shared AI Media Platform
+
+Shared infrastructure and product services used by both tracks:
+
+- VCS-owned workflow engine, agent orchestration, task state machine, and durable queue processing.
+- Provider-independent adapters for language, research, image, video, speech recognition, translation, voice generation, audio separation, lip-sync, and analytics capabilities.
+- Capability registry and evaluation harness to compare provider quality, latency, availability, policy fit, and cost before routing.
+- Asset pipeline with secure upload, resumable transfer, metadata, checksums, versioning, retention, and controlled delivery.
+- Tenant/workspace isolation, role-based permissions, secret/token protection, audit events, approval gates, and data export/deletion controls.
+- Budget reservations, per-project usage limits, cost estimates, usage attribution, and safeguards against duplicate paid operations.
+- Observability for queue age, stage duration, retries, provider failures, publishing outcomes, media processing, and cost.
+- Reusable character identity and voice identity services, subject to consent, rights, and platform policy.
+
+## 3. Delivery phases
+
+Dates are planning targets, not promises of completion. Work may move between phases based on test evidence, platform API access, cost, and safety requirements.
+
+### Phase 0 — Platform reliability and execution foundation
+**Target:** December 2026 – January 2027  
+**Classification:** Infrastructure
+
+- Complete the reviewed durable-task schema and isolated Nonprod validation.
+- Establish safe Queue producer/consumer activation path without coupling experiments to Production.
+- Validate idempotency, inbox/outbox delivery, leases, fencing, checkpoints, bounded retries, dead-letter handling, and ambiguous-side-effect reconciliation.
+- Define media job primitives and durable stage contracts.
+- Preserve default-deny permissions, human approval gates, budget enforcement, and auditability.
+- Establish provider adapter contracts and capability/quality evaluation requirements.
+
+**Exit criteria:** Critical workflows can survive duplicate delivery and process interruption in isolated tests; no blind duplicate paid generation or publishing; no Production activation without separate review and explicit approval.
+
+### Phase 1 — Product architecture and service contracts
+**Target:** January – February 2027  
+**Classification:** Infrastructure + product design
+
+- Define Content Factory domain model: workspaces, brands, campaigns, content items, assets, channels, connected accounts, schedules, publication records, analytics snapshots, and approvals.
+- Define Dubbing Studio domain model: media projects, source assets, tracks, speakers, character mappings, transcripts, translations, voice profiles, generated takes, synchronization, mixes, reviews, and exports.
+- Define stable APIs, event contracts, workflow stages, permission matrix, data retention, and tenant boundaries.
+- Build connector capability registry and provider adapter interfaces.
+- Complete platform API feasibility review for initial target social networks.
+- Create quality benchmarks and representative test sets for dubbing languages and content workflows.
+
+**Exit criteria:** Reviewed contracts and threat/cost models; no provider-specific assumptions embedded in core domain logic.
+
+### Phase 2 — Content Factory MVP
+**Target:** February – March 2027  
+**Classification:** Product capability
+
+- Campaign and content planning workspace.
+- Brand voice and reusable content templates.
+- Draft generation for text-first formats and supported media types.
+- Content variants and localization.
+- Editorial review, version history, and approval gates.
+- Calendar and timezone-aware scheduling model.
+- Initial supported social connector(s), limited to officially available API capabilities.
+- Publishing preflight, idempotency, reconciliation, and audit history.
+
+**Exit criteria:** A user can plan, create, review, approve, and publish supported content to at least one validated integration in a controlled test environment, with reliable task state and traceable outcomes.
+
+### Phase 3 — Social operations and analytics
+**Target:** March – April 2027  
+**Classification:** Product capability
+
+- Expand social connectors based on API access and customer value.
+- Multi-account and multi-brand management.
+- Scheduled publishing and failure recovery for supported formats.
+- Supported account activity workflows only where official APIs permit.
+- Analytics ingestion, reporting, and content comparisons.
+- Recommendation loop for future content experiments.
+- Agency/client workspaces and role-based collaboration foundations.
+
+**Exit criteria:** Supported connected accounts can be managed with explicit scopes, clear limitations, secure token lifecycle, reliable scheduling, and verifiable analytics provenance.
+
+### Phase 4 — Dubbing Studio Alpha
+**Target:** April – May 2027  
+**Classification:** Product capability
+
+- Media intake and project management.
+- Transcription, timestamps, and speaker diarization.
+- Editable transcript and translation workflow.
+- Character-to-speaker mapping and approved voice selection.
+- Initial multilingual speech generation through replaceable adapters.
+- Dialogue timing, subtitles, audio assembly, and export.
+- Per-line review, retakes, quality checks, and resumable processing.
+- Rights/consent declarations and voice-use controls.
+
+**Exit criteria:** A rights-cleared test video can be processed through a complete reviewable dubbing pipeline for a validated language pair; quality limitations are measurable and visible.
+
+### Phase 5 — Commercial hardening and June 2027 readiness
+**Target:** May – June 2027  
+**Classification:** Infrastructure + launch readiness
+
+- Security review, tenant isolation tests, permission and OAuth scope review.
+- Load, concurrency, long-running media, interruption, recovery, and backup/restore tests.
+- Cost controls, transparent usage metering, quotas, subscription entitlements, and billing integration plan.
+- Operational dashboards, incident procedures, customer support workflows, and service limitations.
+- Legal review for platform terms, content rights, voice consent, privacy, and data retention.
+- Closed beta, feedback, quality improvements, and launch acceptance review.
+
+**Commercial-readiness rule:** June 2027 is the target for a controlled commercial launch of validated capabilities, not a claim that every planned integration, language, or advanced media feature will be universally available. Launch scope must be based on passed acceptance tests and actual platform/provider access.
+
+### Phase 6 — Post-launch expansion
+**Target:** After June 2027  
+**Classification:** Product expansion
+
+- Broader social platform coverage and additional account operations as APIs allow.
+- Advanced campaign automation, experimentation, and performance-informed optimization.
+- More language pairs, higher-quality expressive dubbing, improved speaker separation, and optional lip-sync.
+- Long-form film/series localization, episodic voice consistency, team collaboration, and enterprise workflows.
+- Creator/agency marketplace for workflows, templates, voice packs, and specialized agents, subject to rights and licensing.
+- Deeper integrations with VCS character creation, video production, and agent marketplace.
+
+## 4. Cross-cutting acceptance requirements
+
+A feature is not commercially ready merely because a demo works. Each critical workflow must have:
+
+- Explicit user-visible states and durable server-side task identity.
+- Idempotent submissions and safe handling of duplicate messages.
+- Bounded retries, checkpointing, cancellation, and recovery.
+- Reconciliation for uncertain external side effects; never blindly repeat publishing or paid generation.
+- Per-user, per-workspace, per-project, and global cost controls as appropriate.
+- Least-privilege permissions, tenant isolation, encrypted credentials, audit events, and revocation.
+- Human approval controls for publishing, external communications, voice cloning, and other sensitive actions.
+- Quality checks, provenance, error reporting, and human correction paths.
+- Documented provider/platform limitations and graceful degradation.
+- Tests and operational evidence appropriate to the risk of the capability.
+
+## 5. Product and revenue model candidates
+
+These are candidates for validation, not finalized pricing:
+
+- Content Factory subscriptions by workspace, connected accounts, seats, and usage tier.
+- Usage credits for image, video, audio, and other metered generation.
+- Premium social automation and analytics tiers for creators and agencies.
+- Dubbing priced by processed media duration, target language, quality tier, and optional services.
+- Business/agency plans with client workspaces, collaboration, approvals, and reporting.
+- Marketplace revenue from licensed templates, workflows, agent packages, and authorized voice assets.
+
+Pricing must reflect provider costs, storage/egress, processing time, platform limits, support, and gross-margin targets. No paid provider fallback or unbounded processing without explicit budget policy.
+
+## 6. Governance and roadmap change control
+
+- The roadmap records intended scope; it does not itself authorize code changes, production deployment, account connection, provider activation, spending, or external publishing.
+- Build infrastructure before dependent product automation.
+- Keep VCS business logic and workflow orchestration provider-independent.
+- Add new capabilities through reviewed feature branches and pull requests.
+- Require explicit owner approval for each PR merge and separate approval for Production or sensitive remote actions.
+- Mark a feature complete only after implementation, tests, operational verification, and owner confirmation.
+- Revisit priorities using user value, revenue potential, technical risk, cost, API feasibility, and June 2027 launch readiness.
