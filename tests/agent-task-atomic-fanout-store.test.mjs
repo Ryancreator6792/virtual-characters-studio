@@ -143,6 +143,42 @@ test("event identity collision with nullable child identity rejects before commi
   native.close();
 });
 
+
+test("null child fingerprint is treated as an immutable identity conflict", async () => {
+  const { native, db } = setup();
+  const plan = makePlan();
+  const child = plan.children[0];
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, idempotency_scope, idempotency_key, request_fingerprint, recovery_state) VALUES (?, ?, ?, 'queued', ?, ?, ?, NULL, 'ready')")
+    .run(child.agentId, child.taskType, child.inputDataJson, child.priority, child.idempotencyScope, child.idempotencyKey);
+  await assert.rejects(
+    () => commitAtomicAgentTaskFanOut({ db, plan, now: "2026-12-19T10:00:00.000Z" }),
+    /parent lease is stale/
+  );
+  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+
+test("outbox event identity collision with a different task rejects before commit", async () => {
+  const { native, db } = setup();
+  const plan = makePlan();
+  const child = plan.children[0];
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, idempotency_scope, idempotency_key, request_fingerprint, recovery_state) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, 'ready')")
+    .run(child.agentId, child.taskType, child.inputDataJson, child.priority, child.idempotencyScope, child.idempotencyKey, child.requestFingerprint);
+  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type, lease_generation, stage_key, correlation_id, details_json) VALUES (?, 2, ?, 4, ?, ?, ?)")
+    .run(child.eventId, child.eventType, plan.stage.key, String(plan.parent.taskId), child.eventDetails);
+  native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json) VALUES (?, 1, ?, ?, ?)")
+    .run(child.eventId, child.outboxDedupeKey, child.outboxEventType, child.outboxPayload);
+  await assert.rejects(
+    () => commitAtomicAgentTaskFanOut({ db, plan, now: "2026-12-19T10:00:00.000Z" }),
+    /event\/outbox identity conflicts/
+  );
+  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 1);
+  native.close();
+});
+
 test("later statement failure rolls back every preceding write", async () => {
   const { native, db } = setup();
   native.exec("CREATE TRIGGER force_event_failure BEFORE INSERT ON agent_task_events BEGIN SELECT RAISE(ABORT, 'forced event failure'); END;");
