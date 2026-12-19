@@ -7,6 +7,10 @@ import {
   createTrustedAgentTaskQueueBatchHandler
 } from "../src/agents/trusted-agent-task-queue-batch-handler.js";
 
+import {
+  createTrustedDurableQueueWorkerEventHandler
+} from "../src/agents/trusted-durable-queue-worker-event-handler.js";
+
 const recoveryMigration = fs.readFileSync(
   new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url),
   "utf8"
@@ -218,5 +222,46 @@ test("retries a trusted task that is not yet queued and preserves its inbox rese
       .get(envelope.eventId).state,
     "processing"
   );
+  native.close();
+});
+
+
+test("runs an allowlisted task end-to-end through the Worker Queue event adapter", async () => {
+  const { native, db } = setup();
+  const envelope = seedDispatch(native, {
+    taskType: "agent_registry_snapshot"
+  });
+  const delivery = queueMessage(envelope);
+  const handleQueueBatch = createTrustedDurableQueueWorkerEventHandler({
+    env: { DB: db },
+    clock: () => fixedNow,
+    now: () => fixedNow,
+    retryDelaySeconds: 43
+  });
+
+  const result = await handleQueueBatch({ messages: [delivery] });
+
+  assert.deepEqual(result, {
+    received: 1,
+    acknowledged: 1,
+    retried: 0
+  });
+  assert.deepEqual(delivery.calls, ["ack"]);
+
+  const task = native.prepare(
+    "SELECT status, output_data FROM agent_tasks WHERE id = ?"
+  ).get(envelope.taskId);
+  assert.equal(task.status, "completed");
+
+  const output = JSON.parse(task.output_data);
+  assert.ok(output.totalAgents > 0);
+  assert.ok(Array.isArray(output.agents));
+  assert.ok(output.agents.some(agent => agent.id === "system_observer"));
+
+  const inbox = native.prepare(
+    "SELECT state, outcome FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(envelope.eventId);
+  assert.equal(inbox.state, "processed");
+  assert.equal(inbox.outcome, "executed");
   native.close();
 });
