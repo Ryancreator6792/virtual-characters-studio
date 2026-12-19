@@ -1,6 +1,13 @@
 name: VCS Nonprod Agent Queue Resource Provisioning
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/provision-agent-queue-nonprod-resources.mjs"
+      - "tests/nonprod-queue-resource-provisioning.test.mjs"
+      - ".github/workflows/nonprod-agent-queue-resource-provisioning.yml"
+      - "docs/nonprod-agent-queue-provisioning.md"
   workflow_dispatch:
 
 permissions:
