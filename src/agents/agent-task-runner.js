@@ -1026,3 +1026,45 @@ export async function runAgentTask({
     }
   }
 }
+
+
+/**
+ * Creates the trusted server-side executor used by the durable Queue consumer.
+ * The returned closure exposes task identity only; handlers and task loading
+ * remain private to this module and the durable executor's fixed allowlist.
+ */
+export function createTrustedDurableQueueTaskExecutor({
+  db,
+  env,
+  clock = () => new Date().toISOString()
+} = {}) {
+  validateDatabase(db);
+  if (typeof clock !== "function") {
+    throw new Error("A trusted clock function is required.");
+  }
+
+  return async ({ taskId, agentId } = {}) => {
+    if (!Number.isSafeInteger(taskId) || taskId < 1) {
+      throw new Error("A valid taskId is required.");
+    }
+    if (typeof agentId !== "string" || !agentId.trim()) {
+      throw new Error("A valid agentId is required.");
+    }
+
+    const now = clock();
+    if (typeof now !== "string" || !Number.isFinite(Date.parse(now))) {
+      throw new Error("The trusted clock must return a valid timestamp.");
+    }
+
+    return runAllowlistedDurableAgentTask({
+      db,
+      env,
+      taskId,
+      agentId: agentId.trim(),
+      loadTask: getAgentTask,
+      handlers: DURABLE_OBSERVER_HANDLERS,
+      now,
+      clock
+    });
+  };
+}
