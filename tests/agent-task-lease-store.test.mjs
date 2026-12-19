@@ -26,7 +26,7 @@ function createDatabase(seed = {}) {
     created_at: "2026-12-19T00:00:00.000Z",
     started_at: null,
     completed_at: null,
-    recovery_state: "legacy",
+    recovery_state: "ready",
     lease_generation: 0,
     lease_token: null,
     lease_expires_at: null,
@@ -56,7 +56,7 @@ function createDatabase(seed = {}) {
             if (
               task.id !== taskId || task.agent_role !== agentId ||
               task.status !== "queued" ||
-              !["legacy", "ready", "retry_wait"].includes(task.recovery_state) ||
+              !["ready", "retry_wait"].includes(task.recovery_state) ||
               (task.next_attempt_at && task.next_attempt_at > now) ||
               task.attempts >= maxAttempts
             ) return { meta: { changes: 0 } };
@@ -144,6 +144,16 @@ test("claims queued task with a cryptographically scoped lease identity", async 
   assert.equal(rows.get(1).status, "processing");
   assert.equal(rows.get(1).recovery_state, "ready");
   assert.equal(result.task.leaseToken, undefined);
+});
+
+test("legacy queued tasks are never automatically reclaimed", async () => {
+  const { db, rows } = createDatabase({ recovery_state: "legacy" });
+  const result = await claim(db);
+  assert.equal(result.claimed, false);
+  assert.equal(rows.get(1).status, "queued");
+  assert.equal(rows.get(1).recovery_state, "legacy");
+  assert.equal(rows.get(1).attempts, 0);
+  assert.equal(rows.get(1).lease_token, null);
 });
 
 test("only one concurrent claim can acquire the queued task", async () => {

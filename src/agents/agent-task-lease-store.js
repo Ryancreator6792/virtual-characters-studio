@@ -189,7 +189,7 @@ export async function claimAgentTaskWithLease({
       id = ?
       AND agent_role = ?
       AND status = 'queued'
-      AND recovery_state IN ('legacy', 'ready', 'retry_wait')
+      AND recovery_state IN ('ready', 'retry_wait')
       AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
       AND attempts < ?
   `).bind(
