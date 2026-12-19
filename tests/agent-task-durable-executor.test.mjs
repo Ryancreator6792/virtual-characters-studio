@@ -137,6 +137,31 @@ test("agent mismatch is rejected before a durable lease is claimed", async () =>
   native.close();
 });
 
+test("revalidates the claimed database task type before invoking a handler", async () => {
+  const { native, db, loadTask } = setup({ agentId: "system_observer", taskType: "episode_outline_draft" });
+  let handlerCalled = false;
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask: async args => ({ ...(await loadTask(args)), taskType: "task_queue_summary" }),
+    handlers: {
+      task_queue_summary: async () => {
+        handlerCalled = true;
+        return { queued: 0 };
+      }
+    },
+    now: fixedNow,
+    clock: () => "2026-12-19T12:00:01.000Z"
+  });
+  assert.equal(result.reason, "claimed_task_contract_mismatch");
+  assert.equal(handlerCalled, false);
+  const row = native.prepare("SELECT status, recovery_state FROM agent_tasks WHERE id=1").get();
+  assert.equal(row.status, "failed");
+  assert.equal(row.recovery_state, "awaiting_reconciliation");
+  native.close();
+});
+
 test("unknown handler outcome is quarantined for reconciliation, not retried", async () => {
   const { native, db, loadTask } = setup();
   const result = await runAllowlistedDurableAgentTask({
