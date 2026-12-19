@@ -34,24 +34,88 @@ async function cloudflareRequest(fetchImpl, token, path, options = {}) {
   return payload.result;
 }
 
+async function cloudflareListRequest(fetchImpl, token, path) {
+  const response = await fetchImpl(`${API_BASE}${path}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    }
+  });
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error(`Cloudflare returned non-JSON inventory response (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok || payload?.success !== true) {
+    const detail = Array.isArray(payload?.errors)
+      ? payload.errors.map(item => item.message || item.code).join("; ")
+      : "Unknown Cloudflare API error";
+    throw new Error(`Cloudflare inventory request failed (HTTP ${response.status}): ${detail}`);
+  }
+
+  assert(Array.isArray(payload.result), "Cloudflare inventory response was not an array.");
+  assert(payload.result_info && typeof payload.result_info === "object",
+    "Cloudflare inventory pagination metadata is missing; refusing to create resources.");
+  return { items: payload.result, info: payload.result_info };
+}
+
+async function listAllPages(fetchImpl, token, path, perPage) {
+  const items = [];
+  let page = 1;
+  let totalPages;
+
+  do {
+    const separator = path.includes("?") ? "&" : "?";
+    const { items: pageItems, info } = await cloudflareListRequest(
+      fetchImpl,
+      token,
+      `${path}${separator}page=${page}&per_page=${perPage}`
+    );
+
+    items.push(...pageItems);
+
+    if (totalPages === undefined) {
+      const reportedPerPage = Number(info.per_page);
+      const reportedTotalCount = Number(info.total_count);
+      const reportedTotalPages = Number(info.total_pages);
+
+      if (Number.isInteger(reportedTotalPages) && reportedTotalPages >= 1) {
+        totalPages = reportedTotalPages;
+      } else {
+        assert(Number.isFinite(reportedTotalCount) && reportedTotalCount >= 0,
+          "Cloudflare inventory total_count is missing; refusing to create resources.");
+        assert(Number.isFinite(reportedPerPage) && reportedPerPage >= 1,
+          "Cloudflare inventory per_page is missing; refusing to create resources.");
+        totalPages = Math.max(1, Math.ceil(reportedTotalCount / reportedPerPage));
+      }
+      assert(totalPages <= 10000, "Cloudflare inventory reported an unreasonable page count.");
+    }
+
+    page += 1;
+  } while (page <= totalPages);
+
+  return items;
+}
+
 async function listDatabases(fetchImpl, token) {
-  const result = await cloudflareRequest(
+  return listAllPages(
     fetchImpl,
     token,
-    `/accounts/${ACCOUNT_ID}/d1/database`
+    `/accounts/${ACCOUNT_ID}/d1/database`,
+    10000
   );
-  assert(Array.isArray(result), "Cloudflare D1 list response was not an array.");
-  return result;
 }
 
 async function listQueues(fetchImpl, token) {
-  const result = await cloudflareRequest(
+  return listAllPages(
     fetchImpl,
     token,
-    `/accounts/${ACCOUNT_ID}/queues`
+    `/accounts/${ACCOUNT_ID}/queues`,
+    500
   );
-  assert(Array.isArray(result), "Cloudflare Queues list response was not an array.");
-  return result;
 }
 
 export async function provisionNonprodQueueResources({
@@ -62,7 +126,8 @@ export async function provisionNonprodQueueResources({
   assert(typeof token === "string" && token.trim().length > 0, "CLOUDFLARE_NONPROD_PROVISION_TOKEN is required.");
   assert(typeof fetchImpl === "function", "A fetch implementation is required.");
 
-  // Read both inventories before creating anything. Any list failure aborts safely.
+  // Read every inventory page before creating anything. Any incomplete or failed
+  // inventory read aborts safely before the first write.
   const [databases, queues] = await Promise.all([
     listDatabases(fetchImpl, token),
     listQueues(fetchImpl, token)
