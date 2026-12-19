@@ -1,0 +1,47 @@
+name: VCS Allowlisted Durable Agent Executor Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-durable-executor.js"
+      - "src/agents/agent-task-lease-store.js"
+      - "src/agents/agent-task-runtime-authorization.js"
+      - "src/agents/agent-task-allocation-policy.js"
+      - "src/agents/agent-registry.js"
+      - "migrations/0006_durable_agent_task_recovery.sql"
+      - "tests/agent-task-durable-executor.test.mjs"
+      - ".github/workflows/durable-agent-executor-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-durable-executor.js"
+      - "src/agents/agent-task-lease-store.js"
+      - "src/agents/agent-task-runtime-authorization.js"
+      - "src/agents/agent-task-allocation-policy.js"
+      - "src/agents/agent-registry.js"
+      - "migrations/0006_durable_agent_task_recovery.sql"
+      - "tests/agent-task-durable-executor.test.mjs"
+      - ".github/workflows/durable-agent-executor-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-allowlisted-durable-agent-executor
+  cancel-in-progress: false
+
+jobs:
+  durable-executor-tests:
+    name: Validate allowlisted durable executor and lease fencing
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run allowlisted durable executor tests
+        run: node --test tests/agent-task-durable-executor.test.mjs
