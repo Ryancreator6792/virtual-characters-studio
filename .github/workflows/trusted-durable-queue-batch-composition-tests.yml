@@ -18,6 +18,8 @@ on:
       - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
       - "tests/trusted-durable-queue-worker-event-handler.test.mjs"
       - ".github/workflows/trusted-durable-queue-batch-composition-tests.yml"
+      - "scripts/provision-agent-queue-nonprod-resources.mjs"
+      - "tests/nonprod-queue-resource-provisioning.test.mjs"
   push:
     branches: [main]
     paths:
@@ -35,6 +37,8 @@ on:
       - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
       - "tests/trusted-durable-queue-worker-event-handler.test.mjs"
       - ".github/workflows/trusted-durable-queue-batch-composition-tests.yml"
+      - "scripts/provision-agent-queue-nonprod-resources.mjs"
+      - "tests/nonprod-queue-resource-provisioning.test.mjs"
 
 permissions:
   contents: read
@@ -57,3 +61,6 @@ jobs:
           node-version: 22
       - name: Run isolated trusted composition tests
         run: node --test tests/trusted-agent-task-queue-batch-handler.test.mjs tests/trusted-agent-task-queue-batch-integration.test.mjs tests/trusted-durable-queue-worker-event-handler.test.mjs
+
+      - name: Run isolated Nonprod resource provisioning tests
+        run: node --test tests/nonprod-queue-resource-provisioning.test.mjs
