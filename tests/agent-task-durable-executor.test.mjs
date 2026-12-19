@@ -82,7 +82,8 @@ test("executes an allowlisted task with fenced heartbeat, checkpoint and complet
     agentId: "system_observer",
     loadTask,
     handlers: {
-      task_queue_summary: async ({ task, heartbeat, checkpoint }) => {
+      task_queue_summary: async ({ db: handlerDb, task, heartbeat, checkpoint }) => {
+        assert.equal(handlerDb, db);
         assert.equal(task.id, 1);
         assert.equal((await heartbeat()).renewed, true);
         assert.equal((await checkpoint({
