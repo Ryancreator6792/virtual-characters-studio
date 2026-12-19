@@ -1,0 +1,195 @@
+import {
+  claimAgentTaskWithLease,
+  heartbeatAgentTaskLease,
+  checkpointAgentTaskLease,
+  completeAgentTaskWithLease,
+  failAgentTaskWithLease
+} from "./agent-task-lease-store.js";
+
+import {
+  authorizeAgentTaskExecution
+} from "./agent-task-runtime-authorization.js";
+
+// Initial rollout is intentionally restricted to read-only System Observer work.
+// Adding task types requires a separate reviewed change and corresponding tests.
+const DURABLE_EXECUTOR_ALLOWLIST = Object.freeze({
+  system_health_check: "system_observer",
+  agent_registry_snapshot: "system_observer",
+  task_queue_summary: "system_observer"
+});
+
+function positiveTaskId(value) {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error("taskId must be a positive integer.");
+  }
+  return value;
+}
+
+function requiredText(value, field, maxLength = 128) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(field + " is required.");
+  }
+  const normalized = value.trim();
+  if (normalized.length > maxLength) {
+    throw new Error(field + " exceeds the maximum length.");
+  }
+  return normalized;
+}
+
+function validLease(lease) {
+  return Boolean(
+    lease &&
+    typeof lease.token === "string" &&
+    lease.token.length >= 16 &&
+    Number.isSafeInteger(lease.generation) &&
+    lease.generation >= 1
+  );
+}
+
+/**
+ * Runs one explicitly allowlisted task under a durable, fenced D1 lease.
+ *
+ * This module is deliberately not connected to the HTTP task runner or a Queue.
+ * The caller supplies a trusted server-side task loader and handler registry.
+ * Lease credentials remain inside closures and are never passed to handlers.
+ */
+export async function runAllowlistedDurableAgentTask({
+  db,
+  taskId,
+  agentId,
+  loadTask,
+  handlers,
+  env,
+  ownerApproved = false,
+  now = Date.now(),
+  clock = () => Date.now(),
+  leaseDurationMs = 60000
+} = {}) {
+  if (!db || typeof db.prepare !== "function") {
+    throw new Error("A valid D1 database is required.");
+  }
+  const id = positiveTaskId(taskId);
+  const safeAgentId = requiredText(agentId, "agentId");
+  if (typeof loadTask !== "function") {
+    throw new Error("A trusted server-side loadTask function is required.");
+  }
+  if (!handlers || typeof handlers !== "object" || Array.isArray(handlers)) {
+    throw new Error("A server-side handler registry is required.");
+  }
+
+  const existingTask = await loadTask({ db, taskId: id });
+  if (!existingTask) {
+    return { executed: false, reason: "task_not_found", task: null };
+  }
+  if (existingTask.status !== "queued") {
+    return { executed: false, reason: "task_not_queued", task: existingTask };
+  }
+  if (existingTask.agentId !== safeAgentId) {
+    return { executed: false, reason: "agent_mismatch", task: existingTask };
+  }
+
+  const allowedAgentId = DURABLE_EXECUTOR_ALLOWLIST[existingTask.taskType];
+  if (!allowedAgentId || allowedAgentId !== safeAgentId) {
+    return { executed: false, reason: "durable_executor_task_not_allowlisted", task: existingTask };
+  }
+
+  const handler = handlers[existingTask.taskType];
+  if (typeof handler !== "function") {
+    return { executed: false, reason: "durable_executor_handler_unavailable", task: existingTask };
+  }
+
+  const authorization = authorizeAgentTaskExecution({
+    taskType: existingTask.taskType,
+    agentId: safeAgentId,
+    ownerApproved
+  });
+  if (!authorization.allowed) {
+    return {
+      executed: false,
+      reason: authorization.reason,
+      authorization,
+      task: existingTask
+    };
+  }
+
+  const claim = await claimAgentTaskWithLease({
+    db,
+    taskId: id,
+    agentId: safeAgentId,
+    now,
+    leaseDurationMs
+  });
+  if (!claim.claimed) {
+    return { executed: false, reason: "task_not_claimable", task: claim.task };
+  }
+  if (!validLease(claim.lease)) {
+    // Fail closed. Never fall back to the legacy, unfenced completion path.
+    return { executed: false, reason: "durable_lease_identity_unavailable", taskId: id };
+  }
+
+  const leaseIdentity = {
+    taskId: id,
+    agentId: safeAgentId,
+    leaseToken: claim.lease.token,
+    leaseGeneration: claim.lease.generation
+  };
+
+  const context = {
+    env,
+    task: claim.task,
+    heartbeat: async () => heartbeatAgentTaskLease({
+      db,
+      ...leaseIdentity,
+      now: clock(),
+      leaseDurationMs
+    }),
+    checkpoint: async ({ stageKey, stageVersion = "1", checkpoint } = {}) =>
+      checkpointAgentTaskLease({
+        db,
+        ...leaseIdentity,
+        stageKey,
+        stageVersion,
+        checkpoint,
+        now: clock()
+      })
+  };
+
+  try {
+    const outputData = await handler(context);
+    const completed = await completeAgentTaskWithLease({
+      db,
+      ...leaseIdentity,
+      outputData,
+      now: clock()
+    });
+    return { executed: true, task: completed.task };
+  } catch {
+    try {
+      // Unknown execution outcomes are quarantined for reconciliation.
+      // This first slice deliberately does not schedule automatic retries.
+      const failed = await failAgentTaskWithLease({
+        db,
+        ...leaseIdentity,
+        errorMessage: "Durable task execution failed; reconciliation is required.",
+        recoveryState: "awaiting_reconciliation",
+        now: clock()
+      });
+      return {
+        executed: false,
+        failed: true,
+        reason: "task_requires_reconciliation",
+        task: failed.task
+      };
+    } catch {
+      // A stale/expired executor must never write through the legacy store.
+      return { executed: false, failed: true, reason: "durable_lease_lost", taskId: id };
+    }
+  }
+}
+
+export function getDurableExecutorAllowlist() {
+  return Object.entries(DURABLE_EXECUTOR_ALLOWLIST).map(([taskType, agentId]) => ({
+    taskType,
+    agentId
+  }));
+}
