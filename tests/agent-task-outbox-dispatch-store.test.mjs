@@ -122,6 +122,34 @@ test("expired worker cannot release an event after lease expiry", async () => {
   native.close();
 });
 
+
+test("an expired final-attempt lease is dead-lettered instead of being claimed again", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET delivery_state='delivering', lease_token=?, lease_expires_at=?, attempt_count=8")
+    .run("c".repeat(48), "2026-12-19T10:00:00.000Z");
+  const claimed = await claimNextAgentTaskOutbox({
+    db, now: "2026-12-19T10:00:01.000Z", maxAttempts: 8, cryptoProvider: fixedCrypto
+  });
+  assert.equal(claimed, null);
+  const row = native.prepare("SELECT delivery_state, lease_token, lease_expires_at, attempt_count FROM agent_task_outbox").get();
+  assert.equal(row.delivery_state, "dead_letter");
+  assert.equal(row.lease_token, null);
+  assert.equal(row.lease_expires_at, null);
+  assert.equal(row.attempt_count, 8);
+  native.close();
+});
+
+test("a pending event already at its attempt cap is dead-lettered before claim", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET attempt_count=8").run();
+  const claimed = await claimNextAgentTaskOutbox({
+    db, now: "2026-12-19T10:00:00.000Z", maxAttempts: 8, cryptoProvider: fixedCrypto
+  });
+  assert.equal(claimed, null);
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
+  native.close();
+});
+
 test("rejects an oversized lease duration and missing secure randomness", async () => {
   const { native, db } = setup();
   await assert.rejects(() => claimNextAgentTaskOutbox({ db, leaseMs: 300001, cryptoProvider: fixedCrypto }), /leaseMs is invalid/);
