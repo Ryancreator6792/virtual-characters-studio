@@ -228,10 +228,11 @@ test("lease credentials stay server-side and are absent from handler context and
 
   assert.equal(result.executed, true);
   assert.ok(observedContext);
-  for (const forbiddenKey of ["leaseToken", "leaseGeneration", "leaseIdentity", "token", "generation"]) {
+  for (const forbiddenKey of ["leaseToken", "leaseGeneration", "leaseExpiresAt", "heartbeatAt", "checkpoint", "leaseIdentity", "token", "generation"]) {
     assert.equal(Object.hasOwn(observedContext, forbiddenKey), false, forbiddenKey);
+    assert.equal(Object.hasOwn(observedContext.task, forbiddenKey), false, "handler task " + forbiddenKey);
     assert.equal(Object.hasOwn(result, forbiddenKey), false, forbiddenKey);
-    assert.equal(Object.hasOwn(result.task, forbiddenKey), false, forbiddenKey);
+    assert.equal(Object.hasOwn(result.task, forbiddenKey), false, "result task " + forbiddenKey);
   }
 
   const stored = native.prepare(
