@@ -59,7 +59,7 @@ test("rejects unsupported event types", () => {
 });
 
 test("rejects malformed, oversized, non-object, and extended payloads", () => {
-  assert.equal(validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: "{" })).reason, "payload_json_invalid");
+  assert.equal(validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: "{invalid}" })).reason, "payload_json_invalid");
   assert.equal(validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: "x".repeat(4001) })).reason, "payload_size_invalid");
   assert.equal(validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: "[]" })).reason, "payload_must_be_object");
   assert.equal(
