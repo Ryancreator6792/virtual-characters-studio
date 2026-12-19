@@ -7,6 +7,8 @@ import {
   createTrustedAgentTaskQueueBatchHandler
 } from "../src/agents/trusted-agent-task-queue-batch-handler.js";
 
+import { createNonprodAgentQueueOutboxDispatcher } from "../src/agents/agent-queue-nonprod-outbox-dispatcher.js";
+
 import {
   createTrustedDurableQueueWorkerEventHandler
 } from "../src/agents/trusted-durable-queue-worker-event-handler.js";
@@ -263,5 +265,114 @@ test("runs an allowlisted task end-to-end through the Worker Queue event adapter
   ).get(envelope.eventId);
   assert.equal(inbox.state, "processed");
   assert.equal(inbox.outcome, "executed");
+  native.close();
+});
+
+
+test("delivers a real D1 outbox event through the Nonprod publisher and trusted Worker consumer", async () => {
+  const { native, db } = setup();
+  const envelope = seedDispatch(native, {
+    taskType: "agent_registry_snapshot"
+  });
+  const sent = [];
+  const dispatcher = createNonprodAgentQueueOutboxDispatcher({
+    env: {
+      DB: db,
+      AGENT_TASK_QUEUE: {
+        async send(message) { sent.push(message); }
+      }
+    },
+    clock: () => fixedNow
+  });
+
+  const publishResult = await dispatcher();
+  assert.equal(publishResult.outcomes[0].reason, "delivered");
+  assert.deepEqual(sent, [envelope]);
+
+  const delivery = queueMessage(sent[0]);
+  const duplicate = queueMessage(sent[0]);
+  const handleQueueBatch = createTrustedDurableQueueWorkerEventHandler({
+    env: { DB: db },
+    clock: () => fixedNow,
+    now: () => fixedNow,
+    retryDelaySeconds: 43
+  });
+
+  const firstResult = await handleQueueBatch({ messages: [delivery] });
+  const duplicateResult = await handleQueueBatch({ messages: [duplicate] });
+
+  assert.deepEqual(firstResult, { received: 1, acknowledged: 1, retried: 0 });
+  assert.deepEqual(duplicateResult, { received: 1, acknowledged: 1, retried: 0 });
+  assert.deepEqual(delivery.calls, ["ack"]);
+  assert.deepEqual(duplicate.calls, ["ack"]);
+
+  const outbox = native.prepare(
+    "SELECT delivery_state, attempt_count FROM agent_task_outbox WHERE event_id = ?"
+  ).get(envelope.eventId);
+  assert.equal(outbox.delivery_state, "delivered");
+  assert.equal(outbox.attempt_count, 1);
+
+  const task = native.prepare(
+    "SELECT status, output_data FROM agent_tasks WHERE id = ?"
+  ).get(envelope.taskId);
+  assert.equal(task.status, "completed");
+  const output = JSON.parse(task.output_data);
+  assert.ok(Array.isArray(output.agents));
+  assert.ok(output.agents.some(agent => agent.id === "system_observer"));
+
+  const inbox = native.prepare(
+    "SELECT state, outcome, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(envelope.eventId);
+  assert.equal(inbox.state, "processed");
+  assert.equal(inbox.outcome, "executed");
+  assert.equal(inbox.attempt_count, 1);
+  native.close();
+});
+
+test("recovers a failed Queue send through bounded outbox retry before successful delivery", async () => {
+  const { native, db } = setup();
+  const envelope = seedDispatch(native, {
+    taskType: "agent_registry_snapshot"
+  });
+  let currentNow = fixedNow;
+  let sendAttempts = 0;
+  const sent = [];
+  const dispatcher = createNonprodAgentQueueOutboxDispatcher({
+    env: {
+      DB: db,
+      AGENT_TASK_QUEUE: {
+        async send(message) {
+          sendAttempts += 1;
+          if (sendAttempts === 1) throw new Error("simulated transport failure");
+          sent.push(message);
+        }
+      }
+    },
+    clock: () => currentNow
+  });
+
+  const failed = await dispatcher();
+  assert.equal(failed.outcomes[0].reason, "retry_scheduled");
+  assert.equal(failed.outcomes[1].reason, "no_due_event");
+  assert.equal(sent.length, 0);
+
+  const pending = native.prepare(
+    "SELECT delivery_state, attempt_count, available_at FROM agent_task_outbox WHERE event_id = ?"
+  ).get(envelope.eventId);
+  assert.equal(pending.delivery_state, "pending");
+  assert.equal(pending.attempt_count, 1);
+  assert.equal(pending.available_at, "2026-12-19T16:00:30.000Z");
+
+  currentNow = "2026-12-19T16:00:30.000Z";
+  const recovered = await dispatcher();
+  assert.equal(recovered.outcomes[0].reason, "delivered");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0], envelope);
+
+  const finalOutbox = native.prepare(
+    "SELECT delivery_state, attempt_count FROM agent_task_outbox WHERE event_id = ?"
+  ).get(envelope.eventId);
+  assert.equal(finalOutbox.delivery_state, "delivered");
+  assert.equal(finalOutbox.attempt_count, 2);
   native.close();
 });
