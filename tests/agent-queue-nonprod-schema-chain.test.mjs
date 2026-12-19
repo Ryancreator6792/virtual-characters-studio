@@ -49,6 +49,9 @@ test("fresh isolated baseline upgrades through migrations 0006 and 0007", () => 
   ]) assert.ok(names.has(name), `Missing schema object: ${name}`);
 
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  db.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type, lease_generation) VALUES (?, ?, ?, ?)").run(
+    "event-fixture-0001", 101, "fixture", 0
+  );
   assert.throws(() => db.exec("UPDATE agent_task_events SET event_type = 'tampered'"),
     /append-only/);
   assert.throws(() => db.exec("DELETE FROM agent_task_events"), /append-only/);
