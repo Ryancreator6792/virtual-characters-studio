@@ -206,3 +206,45 @@ test("stale executor never falls back to an unfenced legacy write", async () => 
   assert.equal(row.lease_token, "replacement-lease-token-000000000");
   native.close();
 });
+
+
+test("lease credentials stay server-side and are absent from handler context and result", async () => {
+  const { native, db, loadTask } = setup();
+  let observedContext;
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {
+      task_queue_summary: async context => {
+        observedContext = context;
+        return { queued: 0 };
+      }
+    },
+    now: fixedNow,
+    clock: () => "2026-12-19T12:00:01.000Z"
+  });
+
+  assert.equal(result.executed, true);
+  assert.ok(observedContext);
+  // The checkpoint callback is an intentional handler capability; only
+  // checkpoint metadata must stay out of the task projection and result.
+  assert.equal(typeof observedContext.checkpoint, "function");
+  for (const forbiddenKey of ["leaseToken", "leaseGeneration", "leaseExpiresAt", "heartbeatAt", "leaseIdentity", "token", "generation"]) {
+    assert.equal(Object.hasOwn(observedContext, forbiddenKey), false, forbiddenKey);
+    assert.equal(Object.hasOwn(observedContext.task, forbiddenKey), false, "handler task " + forbiddenKey);
+    assert.equal(Object.hasOwn(result, forbiddenKey), false, forbiddenKey);
+    assert.equal(Object.hasOwn(result.task, forbiddenKey), false, "result task " + forbiddenKey);
+  }
+  assert.equal(Object.hasOwn(observedContext.task, "checkpoint"), false, "handler task checkpoint");
+  assert.equal(Object.hasOwn(result.task, "checkpoint"), false, "result task checkpoint");
+
+  const stored = native.prepare(
+    "SELECT lease_token, lease_generation, status FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(stored.lease_token, null);
+  assert.equal(stored.lease_generation, 1);
+  assert.equal(stored.status, "completed");
+  native.close();
+});

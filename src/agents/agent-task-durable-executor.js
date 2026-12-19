@@ -36,6 +36,18 @@ function requiredText(value, field, maxLength = 128) {
   return normalized;
 }
 
+function withoutLeaseMetadata(task) {
+  if (!task) return null;
+  const {
+    leaseGeneration,
+    leaseExpiresAt,
+    heartbeatAt,
+    checkpoint,
+    ...safeTask
+  } = task;
+  return safeTask;
+}
+
 function validLease(lease) {
   return Boolean(
     lease &&
@@ -118,7 +130,7 @@ export async function runAllowlistedDurableAgentTask({
     leaseDurationMs
   });
   if (!claim.claimed) {
-    return { executed: false, reason: "task_not_claimable", task: claim.task };
+    return { executed: false, reason: "task_not_claimable", task: withoutLeaseMetadata(claim.task) };
   }
   if (!validLease(claim.lease)) {
     // Fail closed. Never fall back to the legacy, unfenced completion path.
@@ -154,7 +166,7 @@ export async function runAllowlistedDurableAgentTask({
   const context = {
     db,
     env,
-    task: claim.task,
+    task: withoutLeaseMetadata(claim.task),
     heartbeat: async () => heartbeatAgentTaskLease({
       db,
       ...leaseIdentity,
@@ -180,7 +192,7 @@ export async function runAllowlistedDurableAgentTask({
       outputData,
       now: clock()
     });
-    return { executed: true, task: completed.task };
+    return { executed: true, task: withoutLeaseMetadata(completed.task) };
   } catch {
     try {
       // Unknown execution outcomes are quarantined for reconciliation.
@@ -196,7 +208,7 @@ export async function runAllowlistedDurableAgentTask({
         executed: false,
         failed: true,
         reason: "task_requires_reconciliation",
-        task: failed.task
+        task: withoutLeaseMetadata(failed.task)
       };
     } catch {
       // A stale/expired executor must never write through the legacy store.
