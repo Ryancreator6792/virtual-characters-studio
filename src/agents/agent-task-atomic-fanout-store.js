@@ -84,8 +84,8 @@ export async function commitAtomicAgentTaskFanOut({
     conflictBindings.push(c.scope, c.key, c.fingerprint);
     conflicts.push("EXISTS (SELECT 1 FROM agent_task_events e JOIN agent_tasks child ON child.id = e.task_id " +
       "WHERE e.event_id = ? AND (e.event_type IS NOT ? OR e.stage_key IS NOT ? OR e.correlation_id IS NOT ? " +
-      "OR child.idempotency_scope <> ? OR child.idempotency_key <> ? OR child.request_fingerprint <> ?))");
-    conflictBindings.push(c.eventId, c.eventType, s.key, String(p.taskId), c.scope, c.key, c.fingerprint);
+      "OR e.details_json IS NOT ? OR child.idempotency_scope IS NOT ? OR child.idempotency_key IS NOT ? OR child.request_fingerprint IS NOT ?))");
+    conflictBindings.push(c.eventId, c.eventType, s.key, String(p.taskId), c.eventDetails, c.scope, c.key, c.fingerprint);
     conflicts.push("EXISTS (SELECT 1 FROM agent_task_outbox x WHERE " +
       "(x.event_id = ? AND (x.dedupe_key <> ? OR x.event_type <> ? OR x.payload_json <> ?)) " +
       "OR (x.dedupe_key = ? AND x.event_id <> ?))");
@@ -143,10 +143,11 @@ export async function commitAtomicAgentTaskFanOut({
   const committed = [];
   for (const c of safe.children) {
     const row = await db.prepare("SELECT id, request_fingerprint FROM agent_tasks WHERE idempotency_scope = ? AND idempotency_key = ? LIMIT 1").bind(c.scope, c.key).first();
-    const event = await db.prepare("SELECT event_id, task_id, event_type, stage_key, correlation_id FROM agent_task_events WHERE event_id = ? LIMIT 1").bind(c.eventId).first();
+    const event = await db.prepare("SELECT event_id, task_id, event_type, stage_key, correlation_id, details_json FROM agent_task_events WHERE event_id = ? LIMIT 1").bind(c.eventId).first();
     const outbox = await db.prepare("SELECT event_id, task_id, dedupe_key, event_type, payload_json FROM agent_task_outbox WHERE event_id = ? LIMIT 1").bind(c.eventId).first();
     if (!row || row.request_fingerprint !== c.fingerprint || !event || event.task_id !== row.id ||
         event.event_type !== c.eventType || event.stage_key !== s.key || event.correlation_id !== String(p.taskId) ||
+        event.details_json !== c.eventDetails ||
         !outbox || outbox.task_id !== row.id || outbox.dedupe_key !== c.dedupeKey ||
         outbox.event_type !== c.outboxEventType || outbox.payload_json !== c.outboxPayload) {
       throw new Error("Fan-out post-commit verification failed.");
