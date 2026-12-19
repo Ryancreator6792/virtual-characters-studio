@@ -67,6 +67,27 @@ Shared infrastructure and product services used by both tracks:
 - Observability for queue age, stage duration, retries, provider failures, publishing outcomes, media processing, and cost.
 - Reusable character identity and voice identity services, subject to consent, rights, and platform policy.
 
+### Track D — Creator Economy & Media Marketplace
+
+**Product goal:** A multi-vendor international marketplace where VCS and independent creators can create, list, license, sell, rent, subscribe to, and distribute authorized digital creative assets and media. This expands the existing character marketplace into a broader creator-commerce ecosystem.
+
+Planned marketplace domains:
+
+- **Character Marketplace:** AI characters, customizable character packages, approved personas, skills, behavior packs, and character-related assets.
+- **Digital Content Marketplace:** licensed images, videos, short-form clips, advertising creatives, scripts, stories, storyboards, templates, production assets, and creator bundles.
+- **Film & Series Marketplace:** creator-owned short films, feature-length productions, episodic series, pilots, and serialized story worlds, with listings for purchase, rental, subscription, or explicitly licensed access.
+- **Creator storefronts:** public creator profiles, portfolios, product catalogs, pricing, offers, customer orders, sales analytics, and optional professional storefront tiers.
+- **Creation-to-commerce workflow:** connect VCS character, content, video, Content Factory, and Dubbing Studio workflows to creator listings, so creators can produce, package, review, license, and offer works without leaving the ecosystem.
+- **Distribution preparation:** downloadable and platform-ready exports, metadata, captions, subtitles, and format variants. Direct social publishing is available only through supported official APIs and granted scopes.
+- **Marketplace discovery:** search, categories, collections, recommendations, verified creator signals, reviews, and transparent product/version information.
+- **Commerce operations:** catalog, orders, entitlements, payment-provider adapters, commissions, refunds, creator balances, payout eligibility, tax/compliance records, and dispute workflows.
+- **Licensing and rights management:** distinguish ownership claims from licenses granted to buyers; define permitted use, commercial use, modification, redistribution, resale, derivative works, territory, duration, exclusivity, and attribution per listing. Require rights/consent declarations and provide infringement reporting and takedown processes.
+- **Trust and safety:** moderation, fraud controls, prohibited-content rules, seller verification where required, transaction audit trails, buyer support, and dispute resolution.
+
+**Ownership and legal rule:** A creator listing an item must have the rights and permissions needed to offer it. VCS must not imply that AI generation automatically grants copyright or unrestricted commercial rights. Terms, provenance, licenses, voice/likeness consent, source-media rights, and jurisdiction-specific obligations require clear handling and legal review. Payment and payout availability depends on supported providers and country eligibility.
+
+**Revenue candidates:** transaction commissions, creator subscriptions/storefront plans, promoted discovery placements, premium listing tools, licensed content bundles, and metered VCS production services. Pricing and commission rates remain subject to market, payment, tax, and margin validation.
+
 ## 3. Delivery phases
 
 Dates are planning targets, not promises of completion. Work may move between phases based on test evidence, platform API access, cost, and safety requirements.
