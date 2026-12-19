@@ -54,60 +54,6 @@ async function listQueues(fetchImpl, token) {
   return result;
 }
 
-async function ensureDatabase(fetchImpl, token) {
-  const existing = (await listDatabases(fetchImpl, token))
-    .filter(item => item.name === DATABASE_NAME);
-
-  assert(existing.length <= 1, "More than one D1 database has the reserved non-production name.");
-  if (existing.length === 1) {
-    assert(existing[0].uuid, "Existing D1 database is missing its UUID.");
-    return { created: false, name: DATABASE_NAME, id: existing[0].uuid };
-  }
-
-  const created = await cloudflareRequest(
-    fetchImpl,
-    token,
-    `/accounts/${ACCOUNT_ID}/d1/database`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        name: DATABASE_NAME,
-        primary_location_hint: "weur",
-        read_replication: { mode: "disabled" }
-      })
-    }
-  );
-
-  assert(created?.name === DATABASE_NAME, "Cloudflare created a D1 database with an unexpected name.");
-  assert(typeof created?.uuid === "string" && created.uuid.length > 0, "Cloudflare did not return a D1 UUID.");
-  return { created: true, name: DATABASE_NAME, id: created.uuid };
-}
-
-async function ensureQueue(fetchImpl, token) {
-  const existing = (await listQueues(fetchImpl, token))
-    .filter(item => item.queue_name === QUEUE_NAME);
-
-  assert(existing.length <= 1, "More than one Queue has the reserved non-production name.");
-  if (existing.length === 1) {
-    assert(existing[0].queue_id, "Existing Queue is missing its queue ID.");
-    return { created: false, name: QUEUE_NAME, id: existing[0].queue_id };
-  }
-
-  const created = await cloudflareRequest(
-    fetchImpl,
-    token,
-    `/accounts/${ACCOUNT_ID}/queues`,
-    {
-      method: "POST",
-      body: JSON.stringify({ queue_name: QUEUE_NAME })
-    }
-  );
-
-  assert(created?.queue_name === QUEUE_NAME, "Cloudflare created a Queue with an unexpected name.");
-  assert(typeof created?.queue_id === "string" && created.queue_id.length > 0, "Cloudflare did not return a Queue ID.");
-  return { created: true, name: QUEUE_NAME, id: created.queue_id };
-}
-
 export async function provisionNonprodQueueResources({
   token,
   fetchImpl = fetch,
