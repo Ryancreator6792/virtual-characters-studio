@@ -26,20 +26,23 @@ function setup() {
   native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
   native.exec(migration);
   native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('system_observer', 'task_queue_summary', '{}')").run();
-  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES ('evt_orchestrator_0001', 1, 'task_ready')").run();
-  native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES ('evt_orchestrator_0001', 1, 'task:1:dispatch:v1', 'agent_task_dispatch', '{\\"version\\":1}', '2026-12-19T10:00:00.000Z')").run();
+  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES (?, ?, ?)")
+    .run("evt_orchestrator_0001", 1, "task_ready");
+  native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("evt_orchestrator_0001", 1, "task:1:dispatch:v1", "agent_task_dispatch", JSON.stringify({ version: 1 }), "2026-12-19T10:00:00.000Z");
   return { native, db: new D1Adapter(native) };
 }
 const fixedCrypto = { getRandomValues(bytes) { bytes.fill(9); return bytes; } };
 const now = "2026-12-19T10:00:00.000Z";
-const retryAt = async ({ attemptCount }) => new Date(Date.parse(now) + attemptCount * 60_000).toISOString();
+const clock = () => now;
+const retryAt = async ({ attemptCount, now: base }) => new Date(Date.parse(base) + attemptCount * 60_000).toISOString();
 
 test("returns idle without calling the transport when no event is due", async () => {
   const { native, db } = setup();
   native.prepare("UPDATE agent_task_outbox SET available_at = ?").run("2026-12-19T10:01:00.000Z");
   let published = false;
   const result = await dispatchNextAgentTaskOutbox({
-    db, now, retryAt, cryptoProvider: fixedCrypto,
+    db, now, clock, retryAt, cryptoProvider: fixedCrypto,
     publish: async () => { published = true; }
   });
   assert.deepEqual(result, { dispatched: false, reason: "no_due_event" });
@@ -51,7 +54,7 @@ test("publishes stable dedupe identity then fenced-acknowledges without exposing
   const { native, db } = setup();
   let envelope;
   const result = await dispatchNextAgentTaskOutbox({
-    db, now, retryAt, cryptoProvider: fixedCrypto,
+    db, now, clock, retryAt, cryptoProvider: fixedCrypto,
     publish: async value => { envelope = value; }
   });
   assert.deepEqual(envelope, {
@@ -75,7 +78,7 @@ test("publishes stable dedupe identity then fenced-acknowledges without exposing
 test("schedules a bounded retry when transport rejects the delivery", async () => {
   const { native, db } = setup();
   const result = await dispatchNextAgentTaskOutbox({
-    db, now, retryAt, cryptoProvider: fixedCrypto,
+    db, now, clock, retryAt, cryptoProvider: fixedCrypto,
     publish: async () => { throw new Error("transport failure"); }
   });
   assert.equal(result.dispatched, false);
@@ -90,7 +93,7 @@ test("schedules a bounded retry when transport rejects the delivery", async () =
 test("does not release a delivery when retry policy cannot produce a valid time", async () => {
   const { native, db } = setup();
   const result = await dispatchNextAgentTaskOutbox({
-    db, now, retryAt: async () => "not-a-date", cryptoProvider: fixedCrypto,
+    db, now, clock, retryAt: async () => "not-a-date", cryptoProvider: fixedCrypto,
     publish: async () => { throw new Error("ambiguous transport outcome"); }
   });
   assert.equal(result.reason, "retry_policy_unavailable");
@@ -100,10 +103,25 @@ test("does not release a delivery when retry policy cannot produce a valid time"
   native.close();
 });
 
-test("reports published-but-ack-lost when ownership changes during transport", async () => {
+test("does not acknowledge after the delivery lease expires during transport", async () => {
+  const { native, db } = setup();
+  let currentTime = now;
+  const result = await dispatchNextAgentTaskOutbox({
+    db, now, clock: () => currentTime, retryAt, leaseMs: 1000,
+    cryptoProvider: fixedCrypto,
+    publish: async () => { currentTime = "2026-12-19T10:00:01.001Z"; }
+  });
+  assert.equal(result.dispatched, true);
+  assert.equal(result.acknowledged, false);
+  assert.equal(result.reason, "published_ack_lost");
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "delivering");
+  native.close();
+});
+
+test("reports published-but-ack-lost when another dispatcher replaces ownership", async () => {
   const { native, db } = setup();
   const result = await dispatchNextAgentTaskOutbox({
-    db, now, retryAt, cryptoProvider: fixedCrypto,
+    db, now, clock, retryAt, cryptoProvider: fixedCrypto,
     publish: async () => {
       native.prepare("UPDATE agent_task_outbox SET lease_token = ?, lease_expires_at = ?")
         .run("a".repeat(48), "2026-12-19T10:05:00.000Z");
@@ -116,9 +134,10 @@ test("reports published-but-ack-lost when ownership changes during transport", a
   native.close();
 });
 
-test("requires trusted transport and explicit retry policy", async () => {
+test("requires trusted transport, clock, and explicit retry policy", async () => {
   const { native, db } = setup();
-  await assert.rejects(() => dispatchNextAgentTaskOutbox({ db, retryAt }), /publish function/);
-  await assert.rejects(() => dispatchNextAgentTaskOutbox({ db, publish: async () => {} }), /retryAt policy/);
+  await assert.rejects(() => dispatchNextAgentTaskOutbox({ db, retryAt, clock }), /publish function/);
+  await assert.rejects(() => dispatchNextAgentTaskOutbox({ db, publish: async () => {}, clock }), /retryAt policy/);
+  await assert.rejects(() => dispatchNextAgentTaskOutbox({ db, publish: async () => {}, retryAt, clock: 1 }), /clock function/);
   native.close();
 });
