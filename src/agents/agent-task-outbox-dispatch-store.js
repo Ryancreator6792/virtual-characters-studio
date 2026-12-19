@@ -58,7 +58,7 @@ export async function claimNextAgentTaskOutbox({
     "delivery_state = 'pending' OR " +
     "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)) " +
     "ORDER BY available_at, created_at, event_id LIMIT 1" +
-    ") AND available_at <= ? AND (" +
+    ") AND attempt_count < ? AND available_at <= ? AND (" +
     "delivery_state = 'pending' OR " +
     "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)" +
     ") RETURNING event_id, task_id, dedupe_key, event_type, payload_json, attempt_count, lease_token, lease_expires_at"
