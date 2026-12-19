@@ -9,26 +9,23 @@ This workflow provisions or reuses exactly these account resources:
 
 The D1 primary-location hint is Western Europe (`weur`) and read replication is disabled for this isolated test database.
 
-The workflow does not create or deploy a Worker, bind resources to any Worker, apply SQL migrations, publish Queue messages, activate a consumer, or modify Production resources. It never deletes resources. It is idempotent for the two exact names and fails closed if inventory reads fail or duplicate reserved names are returned.
+The workflow does not create or deploy a Worker, bind resources to any Worker, apply SQL migrations, publish Queue messages, activate a consumer, or modify Production resources. It never deletes resources. Before any create request, it reads every page of both Cloudflare resource inventories and fails closed if an inventory request or its pagination metadata is incomplete. It is idempotent for the two exact names and rejects duplicate reserved names.
 
 ## One-time GitHub setup
 
 1. In GitHub, open **Settings → Environments**.
 2. Create the environment `vcs-agent-queue-provisioning-nonprod`.
 3. Add a required reviewer (the repository owner) and save.
-4. Open **Settings → Secrets and variables → Actions → Environments**.
-5. Select that environment and add secret `CLOUDFLARE_NONPROD_PROVISION_TOKEN`.
+4. Select that environment and add secret `CLOUDFLARE_NONPROD_PROVISION_TOKEN`.
 
 ## Cloudflare token scope
 
-Create a custom Cloudflare API token scoped to the one VCS Cloudflare account only. Grant only these permissions:
+Create a custom Cloudflare API token scoped to the one VCS Cloudflare account only. Grant these two account permissions:
 
-- Account → D1 → Read
 - Account → D1 → Edit
-- Account → Queues → Read
 - Account → Queues → Edit
 
-Cloudflare's Edit permissions are broader than the two create calls and can include destructive operations. Therefore this is a one-time provisioning credential: keep it only in the protected GitHub environment, run the workflow once, verify the outputs, and then revoke the token in Cloudflare. Never put the token in source code, workflow logs, issues, or chat.
+Cloudflare's dashboard labels these permissions **Edit**; the corresponding API permission groups are write permissions. Edit grants create, read, update, and delete access, so this token is broader than the two create calls. It is therefore a one-time provisioning credential: keep it only in the protected GitHub environment, run the workflow once, verify the outputs, and then revoke the token in Cloudflare. Never put the token in source code, workflow logs, issues, or chat.
 
 The account ID used by this workflow is fixed in the script:
 `a1e4daaab4f7530b73066d440323d390`.
