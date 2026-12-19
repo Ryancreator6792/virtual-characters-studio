@@ -18,10 +18,12 @@ on:
     paths:
       - "src/agents/agent-task-idempotency-store.js"
       - "src/agents/agent-task-fanout-planner.js"
+      - "src/agents/agent-task-atomic-fanout-store.js"
       - "src/agents/agent-task-recovery-policy.js"
       - "src/agents/agent-registry.js"
       - "tests/agent-task-idempotency-store.test.mjs"
       - "tests/agent-task-fanout-planner.test.mjs"
+      - "tests/agent-task-atomic-fanout-store.test.mjs"
       - ".github/workflows/durable-task-idempotency-store-tests.yml"
 
 permissions:
