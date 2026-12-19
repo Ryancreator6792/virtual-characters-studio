@@ -80,16 +80,17 @@ export async function commitAtomicAgentTaskFanOut({
   const conflicts = [];
   const conflictBindings = [];
   for (const c of safe.children) {
-    conflicts.push("EXISTS (SELECT 1 FROM agent_tasks x WHERE x.idempotency_scope = ? AND x.idempotency_key = ? AND x.request_fingerprint <> ?)");
+    conflicts.push("EXISTS (SELECT 1 FROM agent_tasks x WHERE x.idempotency_scope = ? AND x.idempotency_key = ? AND x.request_fingerprint IS NOT ?)");
     conflictBindings.push(c.scope, c.key, c.fingerprint);
     conflicts.push("EXISTS (SELECT 1 FROM agent_task_events e JOIN agent_tasks child ON child.id = e.task_id " +
       "WHERE e.event_id = ? AND (e.event_type IS NOT ? OR e.stage_key IS NOT ? OR e.correlation_id IS NOT ? " +
       "OR e.details_json IS NOT ? OR child.idempotency_scope IS NOT ? OR child.idempotency_key IS NOT ? OR child.request_fingerprint IS NOT ?))");
     conflictBindings.push(c.eventId, c.eventType, s.key, String(p.taskId), c.eventDetails, c.scope, c.key, c.fingerprint);
     conflicts.push("EXISTS (SELECT 1 FROM agent_task_outbox x WHERE " +
-      "(x.event_id = ? AND (x.dedupe_key <> ? OR x.event_type <> ? OR x.payload_json <> ?)) " +
+      "(x.event_id = ? AND (x.dedupe_key <> ? OR x.event_type <> ? OR x.payload_json <> ? OR " +
+      "x.task_id IS NOT (SELECT task_id FROM agent_task_events WHERE event_id = ?))) " +
       "OR (x.dedupe_key = ? AND x.event_id <> ?))");
-    conflictBindings.push(c.eventId, c.dedupeKey, c.outboxEventType, c.outboxPayload, c.dedupeKey, c.eventId);
+    conflictBindings.push(c.eventId, c.dedupeKey, c.outboxEventType, c.outboxPayload, c.eventId, c.dedupeKey, c.eventId);
   }
 
   const first = db.prepare(
