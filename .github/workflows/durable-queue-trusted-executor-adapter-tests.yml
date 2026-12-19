@@ -1,0 +1,23 @@
+name: VCS Trusted Durable Queue Executor Adapter Tests
+
+on:
+  pull_request:
+    paths:
+      - "src/agents/agent-task-runner.js"
+      - "src/agents/agent-task-durable-executor.js"
+      - "tests/agent-task-queue-trusted-executor.test.mjs"
+      - ".github/workflows/durable-queue-trusted-executor-adapter-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trusted-queue-executor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/agent-task-queue-trusted-executor.test.mjs
