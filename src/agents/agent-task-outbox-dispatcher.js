@@ -28,6 +28,7 @@ export async function dispatchNextAgentTaskOutbox({
   publish,
   retryAt,
   now = Date.now(),
+  clock = () => Date.now(),
   leaseMs = 30_000,
   maxAttempts = 8,
   cryptoProvider = globalThis.crypto
@@ -37,6 +38,9 @@ export async function dispatchNextAgentTaskOutbox({
   }
   if (typeof retryAt !== "function") {
     throw new Error("A bounded retryAt policy function is required.");
+  }
+  if (typeof clock !== "function") {
+    throw new Error("A trusted clock function is required.");
   }
 
   const nowIso = validTimestamp(now, "now");
@@ -64,15 +68,17 @@ export async function dispatchNextAgentTaskOutbox({
       payloadJson: claimed.payload_json
     });
   } catch {
+    let settledAt;
     let nextAttemptAt;
     try {
+      settledAt = validTimestamp(clock(), "clock result");
       nextAttemptAt = validTimestamp(
-        await retryAt({ attemptCount, eventId, now: nowIso }),
+        await retryAt({ attemptCount, eventId, now: settledAt }),
         "retryAt result"
       );
     } catch {
       // Keep the claim fenced until expiry rather than releasing work without
-      // a valid retry policy. The next dispatcher can reclaim it after expiry.
+      // a valid current time and retry policy.
       return {
         dispatched: false,
         reason: "retry_policy_unavailable",
@@ -85,7 +91,7 @@ export async function dispatchNextAgentTaskOutbox({
       db,
       eventId,
       leaseToken: claimed.lease_token,
-      now: nowIso,
+      now: settledAt,
       retryAt: nextAttemptAt,
       maxAttempts
     });
@@ -98,11 +104,14 @@ export async function dispatchNextAgentTaskOutbox({
     };
   }
 
+  // Use the time after transport completion, not the claim timestamp. A slow
+  // publish must not let an expired lease acknowledge or overwrite newer work.
+  const acknowledgedAt = validTimestamp(clock(), "clock result");
   const acknowledged = await markAgentTaskOutboxDelivered({
     db,
     eventId,
     leaseToken: claimed.lease_token,
-    now: nowIso
+    now: acknowledgedAt
   });
 
   return {
