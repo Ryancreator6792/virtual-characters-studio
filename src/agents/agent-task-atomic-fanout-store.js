@@ -97,6 +97,7 @@ export async function commitAtomicAgentTaskFanOut({
     contentId: c.contentId,
     priority: c.priority,
     eventId: c.eventId,
+    leaseGeneration: p.leaseGeneration,
     eventType: c.eventType,
     eventDetails: c.eventDetails,
     correlationId: String(p.taskId),
@@ -126,7 +127,8 @@ export async function commitAtomicAgentTaskFanOut({
     "AND NOT EXISTS (SELECT 1 FROM json_each(?) AS item " +
     "JOIN agent_task_events e ON e.event_id = json_extract(item.value, '$.eventId') " +
     "JOIN agent_tasks child ON child.id = e.task_id " +
-    "WHERE e.event_type IS NOT json_extract(item.value, '$.eventType') " +
+    "WHERE e.lease_generation IS NOT json_extract(item.value, '$.leaseGeneration') " +
+    "OR e.event_type IS NOT json_extract(item.value, '$.eventType') " +
     "OR e.stage_key IS NOT json_extract(item.value, '$.stageKey') " +
     "OR e.correlation_id IS NOT json_extract(item.value, '$.correlationId') " +
     "OR e.details_json IS NOT json_extract(item.value, '$.eventDetails') " +
@@ -195,13 +197,14 @@ export async function commitAtomicAgentTaskFanOut({
   const committed = [];
   for (const c of safe.children) {
     const row = await db.prepare("SELECT id, request_fingerprint, agent_role, task_type, input_data, project_id, character_id, content_id, priority FROM agent_tasks WHERE idempotency_scope = ? AND idempotency_key = ? LIMIT 1").bind(c.scope, c.key).first();
-    const event = await db.prepare("SELECT event_id, task_id, event_type, stage_key, correlation_id, details_json FROM agent_task_events WHERE event_id = ? LIMIT 1").bind(c.eventId).first();
+    const event = await db.prepare("SELECT event_id, task_id, event_type, lease_generation, stage_key, correlation_id, details_json FROM agent_task_events WHERE event_id = ? LIMIT 1").bind(c.eventId).first();
     const outbox = await db.prepare("SELECT event_id, task_id, dedupe_key, event_type, payload_json FROM agent_task_outbox WHERE event_id = ? LIMIT 1").bind(c.eventId).first();
     if (!row || row.request_fingerprint !== c.fingerprint || row.agent_role !== c.agentId ||
         row.task_type !== c.taskType || row.input_data !== c.inputDataJson ||
         row.project_id !== c.projectId || row.character_id !== c.characterId ||
         row.content_id !== c.contentId || row.priority !== c.priority || !event || event.task_id !== row.id ||
-        event.event_type !== c.eventType || event.stage_key !== s.key || event.correlation_id !== String(p.taskId) ||
+        event.event_type !== c.eventType || event.lease_generation !== p.leaseGeneration ||
+        event.stage_key !== s.key || event.correlation_id !== String(p.taskId) ||
         event.details_json !== c.eventDetails ||
         !outbox || outbox.task_id !== row.id || outbox.dedupe_key !== c.dedupeKey ||
         outbox.event_type !== c.outboxEventType || outbox.payload_json !== c.outboxPayload) {
