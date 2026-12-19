@@ -98,9 +98,11 @@ export async function commitAtomicAgentTaskFanOut({
 
   const first = db.prepare(
     "UPDATE agent_tasks SET stage_key = ?, stage_version = ?, heartbeat_at = ?, " +
-    "checkpoint_json = json_set(CASE WHEN json_valid(checkpoint_json) THEN checkpoint_json ELSE '{}' END, '$.__fanout_commit_token', ?) " +
+    "checkpoint_json = json_set(CASE WHEN checkpoint_json IS NULL THEN '{}' ELSE checkpoint_json END, '$.__fanout_commit_token', ?) " +
     "WHERE id = ? AND agent_role = ? AND status = 'processing' AND lease_token = ? " +
-    "AND lease_generation = ? AND lease_expires_at > ? AND NOT (" + conflicts.join(" OR ") + ")"
+    "AND lease_generation = ? AND lease_expires_at > ? " +
+    "AND (checkpoint_json IS NULL OR (json_valid(checkpoint_json) AND json_type(checkpoint_json) = 'object')) " +
+    "AND NOT (" + conflicts.join(" OR ") + ")"
   ).bind(s.key, s.version, nowIso, marker, p.taskId, p.agentId, p.leaseToken,
     p.leaseGeneration, nowIso, ...conflictBindings);
 
