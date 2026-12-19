@@ -177,8 +177,15 @@ export async function commitAtomicAgentTaskFanOut({
   const results = await db.batch(statements);
   if (Number(results && results[0] && results[0].meta && results[0].meta.changes || 0) !== 1) {
     for (const c of safe.children) {
-      const existing = await db.prepare("SELECT request_fingerprint FROM agent_tasks WHERE idempotency_scope = ? AND idempotency_key = ? LIMIT 1").bind(c.scope, c.key).first();
-      if (existing && existing.request_fingerprint !== c.fingerprint) {
+      const existing = await db.prepare(
+        "SELECT request_fingerprint, agent_role, task_type, input_data, project_id, character_id, content_id, priority " +
+        "FROM agent_tasks WHERE idempotency_scope = ? AND idempotency_key = ? LIMIT 1"
+      ).bind(c.scope, c.key).first();
+      if (existing && (existing.request_fingerprint !== c.fingerprint ||
+          existing.agent_role !== c.agentId || existing.task_type !== c.taskType ||
+          existing.input_data !== c.inputDataJson || existing.project_id !== c.projectId ||
+          existing.character_id !== c.characterId || existing.content_id !== c.contentId ||
+          existing.priority !== c.priority)) {
         throw new Error("Fan-out conflict: child identity has different immutable input.");
       }
     }
