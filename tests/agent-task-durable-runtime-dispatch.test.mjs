@@ -116,8 +116,7 @@ test("durable opt-in cannot bypass owner approval for restricted tasks", async (
     const result = await runAgentTask({
       db,
       env: {
-        DURABLE_AGENT_EXECUTOR_ENABLED: "true",
-        SUBTITLE_TRANSLATION_MAX_COST_USD: "1"
+        DURABLE_AGENT_EXECUTOR_ENABLED: "true"
       },
       taskId: 1,
       agentId: "localization_manager"
