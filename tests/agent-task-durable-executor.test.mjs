@@ -1,0 +1,182 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+import {
+  runAllowlistedDurableAgentTask,
+  getDurableExecutorAllowlist
+} from "../src/agents/agent-task-durable-executor.js";
+
+const migration = fs.readFileSync(
+  new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url),
+  "utf8"
+);
+
+class Statement {
+  constructor(db, sql) { this.db = db; this.sql = sql; this.values = []; }
+  bind(...values) { this.values = values; return this; }
+  async first() { return this.db.prepare(this.sql).get(...this.values) ?? null; }
+  async run() {
+    const result = this.db.prepare(this.sql).run(...this.values);
+    return { meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) } };
+  }
+}
+
+class D1Adapter {
+  constructor(native) { this.native = native; }
+  prepare(sql) { return new Statement(this.native, sql); }
+}
+
+function setup({ agentId = "system_observer", taskType = "task_queue_summary" } = {}) {
+  const native = new DatabaseSync(":memory:");
+  native.exec("PRAGMA foreign_keys = ON;");
+  native.exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE content (id INTEGER PRIMARY KEY, name TEXT);");
+  native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
+  native.exec(migration);
+  native.prepare(
+    "INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, attempts, recovery_state) VALUES (?, ?, '{}', 'queued', 5, 0, 'ready')"
+  ).run(agentId, taskType);
+
+  const db = new D1Adapter(native);
+  const loadTask = async ({ taskId }) => {
+    const row = await db.prepare(
+      "SELECT id, project_id, character_id, content_id, agent_role, task_type, input_data, output_data, status, priority, attempts FROM agent_tasks WHERE id = ? LIMIT 1"
+    ).bind(taskId).first();
+    if (!row) return null;
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      characterId: row.character_id,
+      contentId: row.content_id,
+      agentId: row.agent_role,
+      taskType: row.task_type,
+      inputData: JSON.parse(row.input_data),
+      outputData: row.output_data ? JSON.parse(row.output_data) : null,
+      status: row.status,
+      priority: row.priority,
+      attempts: row.attempts
+    };
+  };
+  return { native, db, loadTask };
+}
+
+const fixedNow = "2026-12-19T12:00:00.000Z";
+
+test("durable executor allowlist contains only read-only System Observer tasks", () => {
+  assert.deepEqual(getDurableExecutorAllowlist(), [
+    { taskType: "system_health_check", agentId: "system_observer" },
+    { taskType: "agent_registry_snapshot", agentId: "system_observer" },
+    { taskType: "task_queue_summary", agentId: "system_observer" }
+  ]);
+});
+
+test("executes an allowlisted task with fenced heartbeat, checkpoint and completion", async () => {
+  const { native, db, loadTask } = setup();
+  let tick = 0;
+  const clock = () => new Date(Date.parse(fixedNow) + (++tick * 1000)).toISOString();
+
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {
+      task_queue_summary: async ({ task, heartbeat, checkpoint }) => {
+        assert.equal(task.id, 1);
+        assert.equal((await heartbeat()).renewed, true);
+        assert.equal((await checkpoint({
+          stageKey: "summary-read",
+          stageVersion: "1",
+          checkpoint: { cursor: "complete" }
+        })).checkpointed, true);
+        return { queued: 0, processing: 0 };
+      }
+    },
+    now: fixedNow,
+    clock
+  });
+
+  assert.equal(result.executed, true);
+  assert.equal(result.task.status, "completed");
+  assert.equal(result.task.leaseToken, undefined);
+  assert.equal(native.prepare("SELECT status FROM agent_tasks WHERE id=1").get().status, "completed");
+  native.close();
+});
+
+test("does not claim a task type outside the durable allowlist", async () => {
+  const { native, db, loadTask } = setup({ agentId: "scriptwriter", taskType: "episode_outline_draft" });
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "scriptwriter",
+    loadTask,
+    handlers: { episode_outline_draft: async () => ({ draft: true }) },
+    now: fixedNow
+  });
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "durable_executor_task_not_allowlisted");
+  assert.equal(native.prepare("SELECT status, attempts FROM agent_tasks WHERE id=1").get().status, "queued");
+  assert.equal(native.prepare("SELECT attempts FROM agent_tasks WHERE id=1").get().attempts, 0);
+  native.close();
+});
+
+test("agent mismatch is rejected before a durable lease is claimed", async () => {
+  const { native, db, loadTask } = setup();
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "technology_operator",
+    loadTask,
+    handlers: { task_queue_summary: async () => ({}) },
+    now: fixedNow
+  });
+  assert.equal(result.reason, "agent_mismatch");
+  assert.equal(native.prepare("SELECT status, attempts FROM agent_tasks WHERE id=1").get().status, "queued");
+  assert.equal(native.prepare("SELECT attempts FROM agent_tasks WHERE id=1").get().attempts, 0);
+  native.close();
+});
+
+test("unknown handler outcome is quarantined for reconciliation, not retried", async () => {
+  const { native, db, loadTask } = setup();
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: { task_queue_summary: async () => { throw new Error("simulated failure"); } },
+    now: fixedNow,
+    clock: () => "2026-12-19T12:00:01.000Z"
+  });
+  assert.equal(result.failed, true);
+  assert.equal(result.reason, "task_requires_reconciliation");
+  const row = native.prepare("SELECT status, recovery_state, lease_token FROM agent_tasks WHERE id=1").get();
+  assert.equal(row.status, "failed");
+  assert.equal(row.recovery_state, "awaiting_reconciliation");
+  assert.equal(row.lease_token, null);
+  native.close();
+});
+
+test("stale executor never falls back to an unfenced legacy write", async () => {
+  const { native, db, loadTask } = setup();
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {
+      task_queue_summary: async () => {
+        native.prepare("UPDATE agent_tasks SET lease_token = ? WHERE id = 1").run("replacement-lease-token-000000000");
+        return { queued: 0 };
+      }
+    },
+    now: fixedNow,
+    clock: () => "2026-12-19T12:00:01.000Z"
+  });
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "durable_lease_lost");
+  const row = native.prepare("SELECT status, lease_token FROM agent_tasks WHERE id=1").get();
+  assert.equal(row.status, "processing");
+  assert.equal(row.lease_token, "replacement-lease-token-000000000");
+  native.close();
+});
