@@ -104,3 +104,39 @@ test("durable dispatch remains disabled unless trusted server configuration is e
     native.close();
   }
 });
+
+
+test("durable opt-in cannot bypass owner approval for restricted tasks", async () => {
+  const { native, db } = setup();
+  try {
+    native.prepare(
+      "UPDATE agent_tasks SET agent_role = 'localization_manager', task_type = 'episode_subtitle_translation_create' WHERE id = 1"
+    ).run();
+
+    const result = await runAgentTask({
+      db,
+      env: {
+        DURABLE_AGENT_EXECUTOR_ENABLED: "true",
+        SUBTITLE_TRANSLATION_MAX_COST_USD: "1"
+      },
+      taskId: 1,
+      agentId: "localization_manager"
+    });
+
+    assert.equal(result.executed, false);
+    assert.equal(result.reason, "owner_approval_required");
+    assert.equal(result.authorization.allowed, false);
+    assert.equal(result.authorization.requiresOwnerApproval, true);
+    assert.equal(db.legacyClaimWrites, 0);
+
+    const row = native.prepare(
+      "SELECT status, lease_generation, lease_token, attempts FROM agent_tasks WHERE id = 1"
+    ).get();
+    assert.equal(row.status, "queued");
+    assert.equal(row.lease_generation, 0);
+    assert.equal(row.lease_token, null);
+    assert.equal(row.attempts, 0);
+  } finally {
+    native.close();
+  }
+});
