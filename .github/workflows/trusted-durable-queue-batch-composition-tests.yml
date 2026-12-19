@@ -22,6 +22,7 @@ on:
     branches: [main]
     paths:
       - "src/agents/trusted-agent-task-queue-batch-handler.js"
+      - "src/agents/trusted-durable-queue-worker-event-handler.js"
       - "src/agents/agent-task-queue-batch-handler.js"
       - "src/agents/agent-task-queue-consumer.js"
       - "src/agents/agent-task-queue-inbox-store.js"
@@ -32,6 +33,7 @@ on:
       - "migrations/0007_durable_agent_task_queue_inbox.sql"
       - "tests/trusted-agent-task-queue-batch-handler.test.mjs"
       - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
+      - "tests/trusted-durable-queue-worker-event-handler.test.mjs"
       - ".github/workflows/trusted-durable-queue-batch-composition-tests.yml"
 
 permissions:
