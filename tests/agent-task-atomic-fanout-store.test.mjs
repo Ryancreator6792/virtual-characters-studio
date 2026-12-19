@@ -196,6 +196,23 @@ test("same child fingerprint with different immutable columns is rejected", asyn
   native.close();
 });
 
+
+test("malformed parent checkpoint is rejected without overwriting existing data", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_tasks SET checkpoint_json = ? WHERE id = 1").run("{not-json");
+  await assert.rejects(
+    () => commitAtomicAgentTaskFanOut({ db, plan: makePlan(), now: "2026-12-19T10:00:00.000Z" }),
+    /parent lease is stale/
+  );
+  const parent = native.prepare("SELECT stage_key, checkpoint_json FROM agent_tasks WHERE id=1").get();
+  assert.equal(parent.stage_key, null);
+  assert.equal(parent.checkpoint_json, "{not-json");
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+
 test("later statement failure rolls back every preceding write", async () => {
   const { native, db } = setup();
   native.exec("CREATE TRIGGER force_event_failure BEFORE INSERT ON agent_task_events BEGIN SELECT RAISE(ABORT, 'forced event failure'); END;");
