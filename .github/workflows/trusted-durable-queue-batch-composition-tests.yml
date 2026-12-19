@@ -21,6 +21,7 @@ on:
       - "src/agents/agent-queue-nonprod-outbox-dispatcher.js"
       - "src/agents/cloudflare-agent-queue-outbox-publisher.js"
       - "wrangler.agent-queue-nonprod-worker.jsonc"
+      - "tests/agent-queue-nonprod-worker-runtime.test.mjs"
       - "docs/agent-queue-nonprod-worker-runtime.md"
       - "migrations/0006_durable_agent_task_recovery.sql"
       - "migrations/0007_durable_agent_task_queue_inbox.sql"
