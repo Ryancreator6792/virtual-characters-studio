@@ -82,3 +82,32 @@ export async function completeAgentTaskQueueInbox({
   `).bind(safeOutcome, nowIso, safeEventId, taskId, safeKey, safeToken, nowIso).run();
   return Number(result?.meta?.changes ?? 0) === 1;
 }
+
+/** Reloads dispatch authority exclusively from the matching D1 outbox and task rows. */
+export async function loadTrustedAgentTaskDispatch({
+  db, eventId, taskId, idempotencyKey, eventType
+} = {}) {
+  validateDatabase(db);
+  const safeEventId = requiredText(eventId, "eventId", 128);
+  const safeKey = requiredText(idempotencyKey, "idempotencyKey", 256);
+  if (!Number.isSafeInteger(taskId) || taskId < 1) throw new Error("taskId must be a positive integer.");
+  if (eventType !== "agent_task_dispatch") return null;
+
+  const row = await db.prepare(`
+    SELECT t.id, t.agent_role, t.task_type, t.status, t.recovery_state
+    FROM agent_task_outbox o
+    INNER JOIN agent_tasks t ON t.id = o.task_id
+    WHERE o.event_id = ? AND o.task_id = ? AND o.dedupe_key = ?
+      AND o.event_type = 'agent_task_dispatch'
+    LIMIT 1
+  `).bind(safeEventId, taskId, safeKey).first();
+
+  if (!row || row.id !== taskId) return null;
+  return {
+    taskId: row.id,
+    agentId: row.agent_role,
+    taskType: row.task_type,
+    status: row.status,
+    recoveryState: row.recovery_state
+  };
+}
