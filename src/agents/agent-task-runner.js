@@ -18,6 +18,10 @@ import {
 } from "./agent-task-runtime-authorization.js";
 
 import {
+  runAllowlistedDurableAgentTask
+} from "./agent-task-durable-executor.js";
+
+import {
   getAgentTaskSummary
 } from "./agent-task-store.js";
 
@@ -733,6 +737,23 @@ const TASK_HANDLERS = {
   }
 };
 
+const DURABLE_OBSERVER_TASK_TYPES = Object.freeze([
+  "system_health_check",
+  "agent_registry_snapshot",
+  "task_queue_summary"
+]);
+
+// The handler registry is built only from this module's private trusted handlers.
+// No request payload or caller-provided function can expand the durable surface.
+const DURABLE_OBSERVER_HANDLERS = Object.freeze(
+  Object.fromEntries(
+    DURABLE_OBSERVER_TASK_TYPES.map(taskType => [
+      taskType,
+      context => TASK_HANDLERS[taskType].execute(context)
+    ])
+  )
+);
+
 function validateDatabase(db) {
   if (!db || typeof db.prepare !== "function") {
     throw new Error("A valid D1 database is required.");
@@ -878,6 +899,22 @@ export async function runAgentTask({
       authorization,
       task: existingTask
     };
+  }
+
+  // Server-side opt-in only. The durable executor is dispatched before the
+  // legacy claim so a task can never be claimed by both execution paths.
+  if (
+    env?.DURABLE_AGENT_EXECUTOR_ENABLED === "true" &&
+    DURABLE_OBSERVER_TASK_TYPES.includes(existingTask.taskType)
+  ) {
+    return runAllowlistedDurableAgentTask({
+      db,
+      env,
+      taskId,
+      agentId: agent.id,
+      loadTask: getAgentTask,
+      handlers: DURABLE_OBSERVER_HANDLERS
+    });
   }
 
   const claim = await claimAgentTask({
