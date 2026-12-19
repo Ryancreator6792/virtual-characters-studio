@@ -152,6 +152,7 @@ export async function runAllowlistedDurableAgentTask({
   }
 
   const context = {
+    db,
     env,
     task: claim.task,
     heartbeat: async () => heartbeatAgentTaskLease({
