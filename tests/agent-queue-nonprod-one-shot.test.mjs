@@ -41,6 +41,9 @@ function createHarness(overrides = {}) {
     if (url.endsWith(`/queues/${QUEUE_ID}/consumers`) && method === "GET") {
       return apiResponse([{ type: "worker", script_name: "vcs-agent-queue-consumer-nonprod" }]);
     }
+    if (url.endsWith(`/queues/${QUEUE_ID}/metrics`) && method === "GET") {
+      return apiResponse({ backlog_count: overrides.backlogCount ?? 0, backlog_bytes: 0, oldest_message_timestamp_ms: 0 });
+    }
     if (url.endsWith(`/d1/database/${DATABASE_ID}/query`) && method === "POST") {
       if (Array.isArray(body?.batch)) {
         const changes = overrides.batchChanges ?? [1, 1, 1];
@@ -228,4 +231,14 @@ test("reports published-but-ack-lost and never resends the message", async () =>
     /publish succeeded but the outbox acknowledgement was lost/
   );
   assert.equal(harness.calls.filter(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`)).length, 1);
+});
+
+test("stops before D1 writes when the Queue backlog is non-zero", async () => {
+  const harness = createHarness({ backlogCount: 2 });
+  await assert.rejects(
+    runNonprodAgentQueueOneShot({ ...baseInput, fetchImpl: harness.fetchImpl }),
+    /Queue backlog is non-zero or unavailable/
+  );
+  assert.equal(harness.calls.some(call => call.body?.batch), false);
+  assert.equal(harness.calls.some(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`) && call.method === "POST"), false);
 });
