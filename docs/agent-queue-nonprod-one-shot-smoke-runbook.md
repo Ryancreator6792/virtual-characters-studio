@@ -46,7 +46,7 @@ Before the first D1 write, the script:
 2. Reads and verifies the exact D1 UUID/name and Queue ID/name.
 3. Confirms the fixed consumer Worker is attached to the Queue.
 4. Reads Queue realtime backlog metrics and requires a reported backlog count of zero. Cloudflare documents these metrics as best-effort, so this is a safety preflight, not a mathematical guarantee that no concurrent external producer exists.
-5. Checks the expected durable Queue tables and required idempotency/recovery columns.
+5. Checks the expected durable Queue tables, required idempotency/recovery columns, and unique task/outbox/inbox deduplication indexes.
 6. Confirms the four known synthetic baseline task rows retain their reviewed IDs and statuses.
 
 Any missing metadata, identity mismatch, missing consumer, non-zero/unavailable backlog, schema mismatch, or baseline drift aborts before task creation.
