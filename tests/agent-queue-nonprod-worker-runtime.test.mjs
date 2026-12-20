@@ -31,6 +31,16 @@ test("dedicated Worker config is isolated to the exact Nonprod D1 and Queue", ()
   assert.equal(config.r2_buckets, undefined);
 });
 
+function queueMessage(body) {
+  const calls = [];
+  return {
+    body,
+    calls,
+    ack: async () => { calls.push("ack"); },
+    retry: async options => { calls.push(["retry", options]); }
+  };
+}
+
 test("actual Nonprod Worker entrypoint acknowledges malformed input without D1 access", async () => {
   let d1Touched = false;
   const env = {
@@ -41,16 +51,41 @@ test("actual Nonprod Worker entrypoint acknowledges malformed input without D1 a
       }
     }
   };
-  const calls = [];
-  const message = {
-    body: { eventId: "invalid-envelope" },
-    ack: async () => { calls.push("ack"); },
-    retry: async options => { calls.push(["retry", options]); }
-  };
+  const message = queueMessage({ eventId: "invalid-envelope" });
 
   const result = await worker.queue({ messages: [message] }, env);
 
   assert.deepEqual(result, { received: 1, acknowledged: 1, retried: 0 });
-  assert.deepEqual(calls, ["ack"]);
+  assert.deepEqual(message.calls, ["ack"]);
   assert.equal(d1Touched, false);
+});
+
+test("actual Nonprod Worker entrypoint routes a valid envelope into trusted D1 lookup", async () => {
+  const statements = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        statements.push(sql);
+        return {
+          bind() { return this; },
+          async first() { return null; }
+        };
+      }
+    }
+  };
+  const message = queueMessage({
+    eventId: "evt_nonprod_runtime_integration_001",
+    taskId: 501,
+    idempotencyKey: "nonprod-runtime-test:501",
+    eventType: "agent_task_dispatch",
+    payloadJson: '{"version":1}'
+  });
+
+  const result = await worker.queue({ messages: [message] }, env);
+
+  assert.deepEqual(result, { received: 1, acknowledged: 1, retried: 0 });
+  assert.deepEqual(message.calls, ["ack"]);
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /FROM agent_task_outbox/);
+  assert.match(statements[0], /INNER JOIN agent_tasks/);
 });
