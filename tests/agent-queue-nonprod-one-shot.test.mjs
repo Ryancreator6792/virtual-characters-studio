@@ -251,3 +251,12 @@ test("stops before D1 writes when the Queue backlog is non-zero", async () => {
   assert.equal(harness.calls.some(call => call.body?.batch), false);
   assert.equal(harness.calls.some(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`) && call.method === "POST"), false);
 });
+
+test("does not publish when the outbox lease cannot be acquired", async () => {
+  const harness = createHarness({ claimChanges: 0 });
+  await assert.rejects(
+    runNonprodAgentQueueOneShot({ ...baseInput, fetchImpl: harness.fetchImpl }),
+    /outbox row could not be exclusively claimed/
+  );
+  assert.equal(harness.calls.filter(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`) && call.method === "POST").length, 0);
+});
