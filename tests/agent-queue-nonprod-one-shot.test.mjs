@@ -66,6 +66,15 @@ function createHarness(overrides = {}) {
           "idempotency_scope", "idempotency_key", "request_fingerprint", "recovery_state"
         ].map(name => ({ name })));
       }
+      if (sql.includes("PRAGMA index_list(agent_tasks)")) {
+        return d1Response([{ name: "idx_agent_tasks_idempotency_scope_key", unique: 1 }]);
+      }
+      if (sql.includes("PRAGMA index_list(agent_task_outbox)")) {
+        return d1Response([{ name: "sqlite_autoindex_agent_task_outbox_1", unique: 1 }]);
+      }
+      if (sql.includes("PRAGMA index_list(agent_task_queue_inbox)")) {
+        return d1Response([{ name: "sqlite_autoindex_agent_task_queue_inbox_1", unique: 1 }]);
+      }
       if (sql.includes("WHERE id IN (101, 102, 103, 104)")) {
         return d1Response([
           { id: 101, status: "queued" },
