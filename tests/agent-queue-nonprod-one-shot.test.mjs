@@ -71,6 +71,14 @@ function createHarness(overrides = {}) {
           { id: 104, status: "failed" }
         ]);
       }
+      if (sql.includes("agent_task_queue_inbox i")) {
+        return d1Response([{
+          status: "completed",
+          inbox_state: "processed",
+          outcome: "executed",
+          delivery_state: "delivered"
+        }]);
+      }
       if (sql.includes("INNER JOIN agent_task_outbox")) {
         return d1Response([{
           id: 501,
@@ -109,7 +117,8 @@ const baseInput = {
   runId: RUN_ID,
   fetchImpl: undefined,
   clock: () => NOW,
-  randomBytesImpl: size => Buffer.alloc(size, 7)
+  randomBytesImpl: size => Buffer.alloc(size, 7),
+  sleepImpl: async () => {}
 };
 
 test("publishes exactly one fixed allowlisted observer message and acknowledges the outbox", async () => {
@@ -132,7 +141,7 @@ test("publishes exactly one fixed allowlisted observer message and acknowledges 
     content_type: "json"
   });
   assert.equal(result.messageCount, 1);
-  assert.equal(result.status, "published_and_outbox_acknowledged");
+  assert.equal(result.status, "published_acknowledged_and_consumer_completed");
   assert.equal(result.taskId, 501);
   assert.equal(harness.calls.some(call => call.url.includes("workers/scripts") || call.method === "DELETE"), false);
 });
