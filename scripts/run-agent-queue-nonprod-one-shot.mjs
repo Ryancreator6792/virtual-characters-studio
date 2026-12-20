@@ -87,13 +87,15 @@ function validateRunInputs({ token, confirmation, runId }) {
 }
 
 async function verifyFixedResources(fetchImpl, token) {
-  const [database, queue, consumers] = await Promise.all([
+  const [database, queue, consumers, metrics] = await Promise.all([
     cloudflareRequest(fetchImpl, token,
       `/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}`),
     cloudflareRequest(fetchImpl, token,
       `/accounts/${ACCOUNT_ID}/queues/${QUEUE_ID}`),
     cloudflareRequest(fetchImpl, token,
-      `/accounts/${ACCOUNT_ID}/queues/${QUEUE_ID}/consumers`)
+      `/accounts/${ACCOUNT_ID}/queues/${QUEUE_ID}/consumers`),
+    cloudflareRequest(fetchImpl, token,
+      `/accounts/${ACCOUNT_ID}/queues/${QUEUE_ID}/metrics`)
   ]);
 
   assert(database?.name === DATABASE_NAME && database?.uuid === DATABASE_ID,
@@ -107,8 +109,10 @@ async function verifyFixedResources(fetchImpl, token) {
   );
   assert(activeConsumer,
     "The fixed Nonprod consumer Worker is not attached to the Queue; refusing to publish.");
+  assert(Number.isFinite(metrics?.backlog_count) && metrics.backlog_count === 0,
+    "Queue backlog is non-zero or unavailable; refusing to add a message to an unverified queue.");
 
-  return { database, queue };
+  return { database, queue, metrics };
 }
 
 async function verifyD1SchemaAndBaseline(fetchImpl, token) {
