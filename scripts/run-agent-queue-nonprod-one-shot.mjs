@@ -275,13 +275,45 @@ async function acknowledgePublishedOutbox(fetchImpl, token, task, leaseToken, no
     "Queue publish succeeded but the outbox acknowledgement was lost; do not rerun or resend.");
 }
 
+async function verifyConsumerCompletion(fetchImpl, token, task, {
+  sleepImpl = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+  maxPolls = 15,
+  pollIntervalMs = 2000
+} = {}) {
+  for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+    const result = await queryD1(fetchImpl, token, `
+      SELECT t.status, i.state AS inbox_state, i.outcome, o.delivery_state
+      FROM agent_tasks t
+      INNER JOIN agent_task_queue_inbox i ON i.task_id = t.id
+      INNER JOIN agent_task_outbox o ON o.task_id = t.id AND o.event_id = i.event_id
+      WHERE t.id = ? AND i.event_id = ?
+      LIMIT 2
+    `, [String(task.taskId), task.eventId]);
+    const rows = result.results || [];
+    if (rows.length > 1) throw new Error("One-shot consumer verification returned ambiguous rows.");
+    if (rows.length === 1) {
+      const row = rows[0];
+      if (row.status === "completed" && row.inbox_state === "processed" &&
+          row.outcome === "executed" && row.delivery_state === "delivered") {
+        return true;
+      }
+      if (row.status === "failed" || row.inbox_state === "processed" && row.outcome !== "executed") {
+        throw new Error("The Queue consumer reached a terminal non-success state; preserve evidence and do not resend.");
+      }
+    }
+    if (attempt + 1 < maxPolls) await sleepImpl(pollIntervalMs);
+  }
+  throw new Error("The message was published and the outbox acknowledged, but consumer completion was not observed within the bounded window; do not rerun or resend.");
+}
+
 export async function runNonprodAgentQueueOneShot({
   token,
   confirmation,
   runId,
   fetchImpl = fetch,
   clock = () => new Date().toISOString(),
-  randomBytesImpl = randomBytes
+  randomBytesImpl = randomBytes,
+  sleepImpl = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 } = {}) {
   validateRunInputs({ token, confirmation, runId });
   assert(typeof fetchImpl === "function" && typeof clock === "function",
@@ -299,9 +331,10 @@ export async function runNonprodAgentQueueOneShot({
   await publishExactlyOne(fetchImpl, token, task);
   const acknowledgedAt = new Date(clock()).toISOString();
   await acknowledgePublishedOutbox(fetchImpl, token, task, lease.leaseToken, acknowledgedAt);
+  await verifyConsumerCompletion(fetchImpl, token, task, { sleepImpl });
 
   return Object.freeze({
-    status: "published_and_outbox_acknowledged",
+    status: "published_acknowledged_and_consumer_completed",
     accountId: ACCOUNT_ID,
     databaseName: DATABASE_NAME,
     queueName: QUEUE_NAME,
