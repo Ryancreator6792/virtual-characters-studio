@@ -337,7 +337,7 @@ export async function runNonprodAgentQueueOneShot({
     "Trusted fetch and clock functions are required.");
 
   const now = new Date(clock()).toISOString();
-  const resources = await verifyFixedResources(fetchImpl, token);
+  await verifyFixedResources(fetchImpl, token);
   await verifyD1SchemaAndBaseline(fetchImpl, token);
 
   const task = await createSingleSyntheticOutboxTask(fetchImpl, token, runId, now);
