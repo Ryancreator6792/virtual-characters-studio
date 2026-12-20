@@ -6,9 +6,9 @@ import {
  * Creates the Worker-side Queue event adapter around the fixed trusted
  * executor composition.
  *
- * This is deliberately not wired into the Worker entrypoint and does not
- * declare a Wrangler Queue binding. A future reviewed integration must
- * explicitly connect its queue(batch, env) event to this handler.
+ * The dedicated Nonprod Worker entrypoint explicitly invokes this adapter
+ * from its queue(batch, env) event. The public VCS Worker remains separate;
+ * only the dedicated Wrangler config declares the Nonprod Queue binding.
  *
  * Constructing the adapter validates configuration only. D1 is not queried
  * and no task is processed until the returned handler receives a Queue batch.
