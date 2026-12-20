@@ -223,3 +223,25 @@ Pricing must reflect provider costs, storage/egress, processing time, platform l
 - Require explicit owner approval for each PR merge and separate approval for Production or sensitive remote actions.
 - Mark a feature complete only after implementation, tests, operational verification, and owner confirmation.
 - Revisit priorities using user value, revenue potential, technical risk, cost, API feasibility, and June 2027 launch readiness.
+
+
+## 7. Ecosystem-wide infrastructure foundations
+
+The product tracks above depend on a broader shared foundation covering marketplace commerce, wallet/payment rails, global onboarding, AI website/app creation, and governed autonomous growth. These foundations must be planned and built before their corresponding product capabilities; they are not implied to be implemented by this roadmap.
+
+The canonical infrastructure work plan is [Ecosystem Infrastructure Foundations](ecosystem-infrastructure-foundations.md). It adds the following shared domains:
+
+- Global identity, tenant/workspace isolation, roles, consent, locale, timezone, and audit.
+- Shared durable workflows, agent/tool governance, event contracts, resumability, idempotency, cost reservations, and reconciliation.
+- Provider-independent AI/media adapters, asset pipeline, provenance, voice/character identity, and quality evaluation.
+- Subscription, entitlement, metering, usage ledger, payment intent, refund, commission, seller balance, and payout foundations.
+- Marketplace catalog and creator storefronts for authorized AI assets, images, portraits, audio, video, films, series, scripts, templates, websites, and application packages; rights, licenses, moderation, disputes, and takedowns.
+- Fiat payment abstraction and a future non-custodial wallet/payment adapter. Wallet support must never collect private keys or seed phrases and must pass jurisdiction-specific legal, security, and compliance review before activation.
+- Social OAuth/token lifecycle, official-API capability registry, scheduling, publishing reconciliation, analytics provenance, and multi-brand workspaces.
+- Governed marketing/CRM foundations for leads, consent, suppression, approved outreach, rate limits, attribution, and human escalation.
+- Multilingual conversation and onboarding services, capability-aware guide/marketing agent, voice interfaces, and accessible fallback UX.
+- Sandboxed website/application build projects, isolated previews, dependency/license/security scanning, deployment approvals, rollback, and cost attribution.
+
+**Phase alignment:** Begin reliability, identity/tenant, workflow, asset, provider, security, and cost foundations in Phase 0. Specify all domain contracts, threat models, permission matrices, and API feasibility in Phase 1. Implement shared product-enabling services in Phases 2–4 alongside their dependent product tracks. Complete commercial, legal, security, and operational acceptance in Phase 5. Expand wallet rails, broader marketplace operations, autonomous marketing, and advanced site/app deployment only after their gates pass.
+
+**Priority rule:** Do not interrupt the current durable Agent Queue and Nonprod safety work to build product surfaces. Add these domains to the infrastructure backlog in dependency order, then deliver them as small reviewed PRs. The detailed plan is authoritative for scope; implementation and activation still require their normal tests and approvals.
