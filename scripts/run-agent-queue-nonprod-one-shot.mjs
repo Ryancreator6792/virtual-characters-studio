@@ -137,6 +137,19 @@ async function verifyD1SchemaAndBaseline(fetchImpl, token) {
     assert(columnNames.has(required), `Required Nonprod task column is missing: ${required}.`);
   }
 
+  const taskIndexes = await queryD1(fetchImpl, token, "PRAGMA index_list(agent_tasks)");
+  assert((taskIndexes.results || []).some(index =>
+    index.name === "idx_agent_tasks_idempotency_scope_key" && Number(index.unique) === 1
+  ), "The unique task idempotency index is missing.");
+
+  const outboxIndexes = await queryD1(fetchImpl, token, "PRAGMA index_list(agent_task_outbox)");
+  assert((outboxIndexes.results || []).some(index => Number(index.unique) === 1),
+    "The unique outbox identity index is missing.");
+
+  const inboxIndexes = await queryD1(fetchImpl, token, "PRAGMA index_list(agent_task_queue_inbox)");
+  assert((inboxIndexes.results || []).some(index => Number(index.unique) === 1),
+    "The unique inbox deduplication index is missing.");
+
   const baseline = await queryD1(fetchImpl, token, `
     SELECT id, status FROM agent_tasks WHERE id IN (101, 102, 103, 104) ORDER BY id
   `);
