@@ -2,13 +2,13 @@
 
 ## Status and safety boundary
 
-The guarded one-shot implementation is present in this branch for review:
+The guarded one-shot implementation is merged into `main` via PR #98:
 
 - Runner: `scripts/run-agent-queue-nonprod-one-shot.mjs`
 - Manual workflow: `.github/workflows/nonprod-agent-queue-one-shot-smoke.yml`
 - Automated tests: `tests/agent-queue-nonprod-one-shot.test.mjs`
 
-This is an implementation proposal, not an authorization to execute it. Merging code does not deploy the consumer, attach a Queue consumer, run the workflow, or authorize any Production operation.
+The implementation is merged code, not authorization to execute it. Merging code does not deploy the consumer, attach a Queue consumer, run the workflow, or authorize any Production operation.
 
 The workflow is manual-only. It has no cron trigger, scheduled dispatch, automatic workflow retry, or arbitrary task/resource inputs. The script sends exactly one message and never retries a publish whose outcome may be ambiguous.
 
@@ -90,17 +90,17 @@ The existing consumer config `wrangler.agent-queue-nonprod-worker.jsonc` binds t
 
 ## Proposed operational sequence (not yet authorized)
 
-1. Review and merge the one-shot implementation and its automated tests.
-2. Configure the protected GitHub Environment and create the short-lived, account-scoped Nonprod token.
-3. Confirm the Nonprod D1 schema and synthetic baseline are still healthy.
-4. Review the exact consumer Wrangler configuration.
-5. Obtain explicit owner approval to deploy the dedicated Nonprod consumer. This deployment activates consumption.
-6. Confirm the Queue has the expected consumer and an empty reported backlog.
-7. Manually dispatch the workflow from `main`, provide the exact confirmation phrase, and approve the protected Environment.
-8. Verify the workflow reports completion for the same event/task identity across outbox, inbox, and task state.
-9. If any result is ambiguous or the bounded completion window expires, stop and inspect; do not resend.
-10. Confirm there is no unexpected backlog or recurring schedule.
-11. Revoke the short-lived Cloudflare token and remove the GitHub Environment secret.
+1. PR #98 is merged. No live operation is implied by that merge.
+2. Configure the protected GitHub Environment and required owner reviewer. Do not create or store a credential until the owner is ready to perform the Nonprod operation.
+3. Create a short-lived Cloudflare token scoped only to the dedicated Nonprod account, with D1 Read/Write and Queues Read/Write. Store it only as the named GitHub Environment secret; never expose it in chat or repository files.
+4. Confirm the Nonprod D1 schema and synthetic baseline are still healthy using read-only checks.
+5. Review `wrangler.agent-queue-nonprod-worker.jsonc` and `src/agents/agent-queue-nonprod-worker.js`. Confirm the exact account, D1 UUID, Queue name, consumer batch/retry settings, and absence of HTTP routes or cron triggers.
+6. Obtain explicit owner approval for this exact deployment: `npx wrangler deploy --config wrangler.agent-queue-nonprod-worker.jsonc`. Deploying attaches the Queue consumer and activates message consumption. This approval is separate from PR merge approval.
+7. Confirm the fixed consumer is attached and the reported Queue backlog is zero. Stop if any unexpected message is present.
+8. Obtain a separate explicit owner approval to manually dispatch the one-shot workflow from `main`; enter the exact confirmation phrase and approve the protected Environment.
+9. Verify completion for the same event/task identity across outbox, inbox, and task state.
+10. If any result is ambiguous or the bounded completion window expires, stop and inspect; do not resend.
+11. Confirm no unexpected backlog and no recurring schedule was activated. Revoke the short-lived Cloudflare token and remove the GitHub Environment secret.
 
 Each PR merge, Worker deployment, Queue activation, remote D1 mutation, and live smoke-test invocation has its own approval gate. Approval to merge code is not approval to run the smoke test.
 
@@ -124,5 +124,7 @@ Stop immediately, preserve evidence, and make no further remote writes if any of
 - Dedicated Nonprod D1 and Queue resources exist.
 - The Nonprod schema bootstrap and synthetic baseline have been verified.
 - Consumer and scheduled outbox Worker source/configuration are merged, but their deployment/activation is not authorized by this document.
-- The one-shot runner, manual workflow, and tests are proposed in PR review; they have not been run against Cloudflare.
+- The one-shot runner, manual workflow, and automated tests are merged in PR #98; they have not been run against Cloudflare.
+- The dedicated consumer source/configuration are merged, but the consumer has not been deployed or attached.
+- The protected GitHub Environment and temporary token setup must be verified before any smoke-test run.
 - No Worker deployment, live Queue activation, one-shot smoke test, scheduled dispatch activation, or Production change is authorized by this runbook.
