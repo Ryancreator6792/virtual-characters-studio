@@ -1,0 +1,49 @@
+name: VCS Nonprod Agent Queue One-Shot Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type the exact one-shot confirmation phrase"
+        required: true
+        type: choice
+        options:
+          - RUN_ONE_NONPROD_QUEUE_SMOKE_TEST
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-agent-queue-one-shot-smoke
+  cancel-in-progress: false
+
+jobs:
+  one-shot:
+    name: Publish and verify one synthetic Nonprod observer task
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: vcs-agent-queue-smoke-nonprod
+    env:
+      ONE_SHOT_CONFIRMATION: ${{ inputs.confirmation }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate one-shot runner syntax
+        run: node --check scripts/run-agent-queue-nonprod-one-shot.mjs
+
+      - name: Run isolated one-shot safety tests
+        run: node --test tests/agent-queue-nonprod-one-shot.test.mjs
+
+      - name: Execute exactly one guarded Nonprod smoke test
+        env:
+          CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN: ${{ secrets.CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN }}
+        run: node scripts/run-agent-queue-nonprod-one-shot.mjs

@@ -260,3 +260,6 @@ jobs:
 
       - name: Run Budget Reservation Audit Worker integration tests
         run: node --experimental-default-type=module tests/entry-budget-reservation-audit.test.mjs
+
+      - name: Run Nonprod Agent Queue one-shot safety tests
+        run: node --experimental-default-type=module tests/agent-queue-nonprod-one-shot.test.mjs
