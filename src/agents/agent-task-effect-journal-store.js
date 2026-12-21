@@ -99,7 +99,7 @@ export async function prepareAgentTaskEffect({
   if (row.operation_type !== type || row.request_fingerprint !== requestFingerprint) {
     throw new Error("Effect identity conflict: operation key already exists with a different request.");
   }
-  return { created: row.created_at === at && row.attempt_generation === attemptGeneration, effect: normalizeEffect(row) };
+  return { created: Number(insertResult?.meta?.changes ?? 0) === 1, effect: normalizeEffect(row) };
 }
 
 export async function transitionAgentTaskEffect({
