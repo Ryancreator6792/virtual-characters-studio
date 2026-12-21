@@ -411,7 +411,6 @@ export async function scheduleAgentTaskRetryWithLease({
   leaseToken,
   leaseGeneration,
   errorMessage,
-  sideEffectOutcome,
   now = Date.now(),
   baseDelayMs = 1000,
   maxDelayMs = 300000,
@@ -422,18 +421,6 @@ export async function scheduleAgentTaskRetryWithLease({
   const safeAgentId = requiredText(agentId, "agentId");
   const lease = validateLeaseIdentity({ leaseToken, leaseGeneration });
   const safeError = requiredText(errorMessage, "errorMessage", 1000);
-  if (typeof sideEffectOutcome !== "string" || !sideEffectOutcome.trim()) {
-    throw new Error("sideEffectOutcome must be explicitly provided.");
-  }
-  const classification = classifyTaskFailure({
-    kind: "transient",
-    sideEffectOutcome
-  });
-
-  if (!classification.retryAllowed) {
-    throw new Error("Task retry is unsafe: side-effect outcome requires reconciliation.");
-  }
-
   const agent = getAgent(safeAgentId);
   if (!agent || !agent.enabled) {
     throw new Error("Agent is unavailable.");
@@ -450,6 +437,16 @@ export async function scheduleAgentTaskRetryWithLease({
     !(current.lease_expires_at > nowIso)
   ) {
     throw new Error("Task retry cannot be scheduled: lease is stale, expired, or not owned.");
+  }
+
+  // Retry safety is derived from durable evidence, never from caller input.
+  const journalOutcome = await getAgentTaskSideEffectOutcome({ db, taskId: id });
+  const classification = classifyTaskFailure({
+    kind: "transient",
+    sideEffectOutcome: journalOutcome.outcome
+  });
+  if (!classification.retryAllowed) {
+    throw new Error("Task retry is unsafe: side-effect outcome requires reconciliation.");
   }
 
   const maxAttempts = agent.maxRetries + 1;
@@ -507,6 +504,9 @@ export async function scheduleAgentTaskRetryWithLease({
     deadLettered: false,
     delayMs,
     nextAttemptAt,
+    sideEffectOutcome: journalOutcome.outcome,
+    effectCount: journalOutcome.effectCount,
+    unresolvedEffectCount: journalOutcome.unresolvedEffectCount,
     task: normalizeTask(await readTask(db, id))
   };
 }
