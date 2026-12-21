@@ -45,7 +45,8 @@ function insertEffect(db, overrides = {}) {
 
 test("Migration 0008 creates the effect journal schema and preserves legacy tasks", () => {
   const db = database();
-  const tasks = db.prepare("SELECT id, status FROM agent_tasks ORDER BY id").all();
+  const tasks = db.prepare("SELECT id, status FROM agent_tasks ORDER BY id").all()
+    .map(({ id, status }) => ({ id, status }));
   assert.deepEqual(tasks, [
     { id: 101, status: "queued" },
     { id: 102, status: "processing" },
@@ -93,7 +94,7 @@ test("state transitions are constrained and each transition appends an immutable
   const events = db.prepare(`
     SELECT from_state, to_state FROM agent_task_effect_events
     WHERE effect_id = ? ORDER BY rowid
-  `).all(id);
+  `).all(id).map(({ from_state, to_state }) => ({ from_state, to_state }));
   assert.deepEqual(events, [
     { from_state: null, to_state: "prepared" },
     { from_state: "prepared", to_state: "dispatching" },
