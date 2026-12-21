@@ -78,4 +78,39 @@ test("rejects invalid child descriptors and excessive fan-out", async () => {
   }))), /between 1 and 10/);
 });
 
+
+test("child identity stays stable across lease renewal and stage-version checkpoint updates", async () => {
+  const first = await plan([child], {
+    leaseToken: "lease-token-for-parent-0000001",
+    leaseGeneration: 3,
+    stageVersion: "1"
+  });
+  const resumed = await plan([child], {
+    leaseToken: "lease-token-for-parent-0000002",
+    leaseGeneration: 4,
+    stageVersion: "2"
+  });
+
+  assert.equal(resumed.children[0].idempotencyKey, first.children[0].idempotencyKey);
+  assert.equal(resumed.children[0].requestFingerprint, first.children[0].requestFingerprint);
+  assert.equal(resumed.children[0].eventId, first.children[0].eventId);
+  assert.equal(resumed.children[0].outboxDedupeKey, first.children[0].outboxDedupeKey);
+});
+
+test("child identity changes when parent, stage, child role, task type or contract changes", async () => {
+  const baseline = await plan([child]);
+  const baselineKey = baseline.children[0].idempotencyKey;
+  const variants = [
+    await plan([child], { parentTask: { ...parentTask, id: 43 } }),
+    await plan([child], { stageKey: "localization-fanout" }),
+    await plan([{ ...child, agentId: "visual_director" }]),
+    await plan([{ ...child, taskType: "episode_visual_review" }]),
+    await plan([child], { contractVersion: "2" })
+  ];
+
+  for (const variant of variants) {
+    assert.notEqual(variant.children[0].idempotencyKey, baselineKey);
+  }
+});
+
 console.log("Durable Task Fan-out Planner tests passed.");
