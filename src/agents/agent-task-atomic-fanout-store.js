@@ -97,7 +97,6 @@ export async function commitAtomicAgentTaskFanOut({
     contentId: c.contentId,
     priority: c.priority,
     eventId: c.eventId,
-    leaseGeneration: p.leaseGeneration,
     eventType: c.eventType,
     eventDetails: c.eventDetails,
     correlationId: String(p.taskId),
@@ -127,8 +126,7 @@ export async function commitAtomicAgentTaskFanOut({
     "AND NOT EXISTS (SELECT 1 FROM json_each(?) AS item " +
     "JOIN agent_task_events e ON e.event_id = json_extract(item.value, '$.eventId') " +
     "JOIN agent_tasks child ON child.id = e.task_id " +
-    "WHERE e.lease_generation IS NOT json_extract(item.value, '$.leaseGeneration') " +
-    "OR e.event_type IS NOT json_extract(item.value, '$.eventType') " +
+    "WHERE e.event_type IS NOT json_extract(item.value, '$.eventType') " +
     "OR e.stage_key IS NOT json_extract(item.value, '$.stageKey') " +
     "OR e.correlation_id IS NOT json_extract(item.value, '$.correlationId') " +
     "OR e.details_json IS NOT json_extract(item.value, '$.eventDetails') " +
@@ -203,7 +201,7 @@ export async function commitAtomicAgentTaskFanOut({
         row.task_type !== c.taskType || row.input_data !== c.inputDataJson ||
         row.project_id !== c.projectId || row.character_id !== c.characterId ||
         row.content_id !== c.contentId || row.priority !== c.priority || !event || event.task_id !== row.id ||
-        event.event_type !== c.eventType || event.lease_generation !== p.leaseGeneration ||
+        event.event_type !== c.eventType || !Number.isSafeInteger(event.lease_generation) || event.lease_generation < 1 ||
         event.stage_key !== s.key || event.correlation_id !== String(p.taskId) ||
         event.details_json !== c.eventDetails ||
         !outbox || outbox.task_id !== row.id || outbox.dedupe_key !== c.dedupeKey ||
