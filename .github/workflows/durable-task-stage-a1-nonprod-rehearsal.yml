@@ -71,7 +71,7 @@ jobs:
             exit 1
           }
 
-      - name: Verify exact database identity and require an empty schema
+      - name: Verify exact database identity and reviewed legacy-only schema
         run: node scripts/durable-task-stage-a1-remote-check.mjs preflight
 
       - name: Install Wrangler without changing repository dependencies
