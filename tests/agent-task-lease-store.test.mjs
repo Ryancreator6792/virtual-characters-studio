@@ -9,7 +9,8 @@ import {
   checkpointAgentTaskLease,
   completeAgentTaskWithLease,
   failAgentTaskWithLease,
-  scheduleAgentTaskRetryWithLease
+  scheduleAgentTaskRetryWithLease,
+  recoverExpiredAgentTaskLease
 } from "../src/agents/agent-task-lease-store.js";
 
 function createDatabase(seed = {}) {
@@ -54,6 +55,22 @@ function createDatabase(seed = {}) {
           const task = rows.get(id ?? 1);
           if (!task) return { meta: { changes: 0 } };
 
+
+          if (normalized.includes("SET status = ?, recovery_state = ?, next_attempt_at = ?")) {
+            const [status, recoveryState, nextAttemptAt, errorMessage, completedStatus, completedAt,
+              taskId, agentId, token, generation, now, attempts] = values;
+            if (task.id !== taskId || task.agent_role !== agentId ||
+              task.status !== "processing" || task.lease_token !== token ||
+              task.lease_generation !== generation || !(task.lease_expires_at <= now) ||
+              task.attempts !== attempts) return { meta: { changes: 0 } };
+            Object.assign(task, {
+              status, recovery_state: recoveryState, next_attempt_at: nextAttemptAt,
+              error_message: errorMessage, completed_at: completedStatus === "failed" ? completedAt : null,
+              lease_token: null, lease_expires_at: null, heartbeat_at: null,
+              lease_generation: task.lease_generation + 1
+            });
+            return { meta: { changes: 1 } };
+          }
           if (normalized.includes("SET status = 'processing'")) {
             const [startedAt, token, expiresAt, heartbeatAt, taskId, agentId, now, maxAttempts] = values;
             if (
@@ -563,4 +580,92 @@ test("expired lease classification fails closed without explicit outcome", () =>
     attempts: 1,
     maxAttempts: 3
   }), /must be explicitly provided/);
+});
+
+
+test("expired safe lease is atomically fenced and scheduled for retry", async () => {
+  const db = createDatabase({
+    status: "processing",
+    attempts: 1,
+    recovery_state: "ready",
+    lease_token: "old-lease-token-123456",
+    lease_generation: 4,
+    lease_expires_at: "2026-12-20T00:00:00.000Z"
+  });
+  const result = await recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "not_applied",
+    random: () => 0.5
+  });
+  assert.equal(result.recovered, true);
+  assert.equal(result.decision, "reclaim_ready");
+  assert.equal(result.task.status, "queued");
+  assert.equal(result.task.recoveryState, "retry_wait");
+  assert.equal(result.task.leaseGeneration, 5);
+  assert.equal(result.task.leaseExpiresAt, null);
+});
+
+test("expired ambiguous lease is fenced into reconciliation, never queued", async () => {
+  const db = createDatabase({
+    status: "processing", attempts: 1,
+    lease_token: "old-lease-token-123456", lease_generation: 7,
+    lease_expires_at: "2026-12-20T00:00:00.000Z"
+  });
+  const result = await recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "unknown"
+  });
+  assert.equal(result.recovered, true);
+  assert.equal(result.decision, "awaiting_reconciliation");
+  assert.equal(result.task.status, "failed");
+  assert.equal(result.task.recoveryState, "awaiting_reconciliation");
+  assert.equal(result.task.leaseGeneration, 8);
+});
+
+test("expired lease at retry limit is fenced into dead letter", async () => {
+  const db = createDatabase({
+    status: "processing", attempts: 4,
+    lease_token: "old-lease-token-123456", lease_generation: 2,
+    lease_expires_at: "2026-12-20T00:00:00.000Z"
+  });
+  const result = await recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "none"
+  });
+  assert.equal(result.recovered, true);
+  assert.equal(result.decision, "dead_letter");
+  assert.equal(result.task.status, "failed");
+  assert.equal(result.task.recoveryState, "dead_letter");
+  assert.equal(result.task.leaseGeneration, 3);
+});
+
+test("expired lease recovery fails closed without side-effect evidence", async () => {
+  const db = createDatabase({
+    status: "processing", attempts: 1,
+    lease_token: "old-lease-token-123456", lease_generation: 2,
+    lease_expires_at: "2026-12-20T00:00:00.000Z"
+  });
+  await assert.rejects(() => recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: "2026-12-20T00:01:00.000Z"
+  }), /must be explicitly provided/);
+});
+
+test("active lease is not changed by expired lease recovery", async () => {
+  const db = createDatabase({
+    status: "processing", attempts: 1,
+    lease_token: "current-lease-token-123456", lease_generation: 2,
+    lease_expires_at: "2026-12-20T00:02:00.000Z"
+  });
+  const result = await recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "none"
+  });
+  assert.equal(result.recovered, false);
+  assert.equal(result.reason, "lease_active");
+  assert.equal(result.task.leaseGeneration, 2);
 });
