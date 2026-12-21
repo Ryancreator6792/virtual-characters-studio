@@ -6,7 +6,8 @@ import {
   heartbeatAgentTaskLease,
   checkpointAgentTaskLease,
   completeAgentTaskWithLease,
-  failAgentTaskWithLease
+  failAgentTaskWithLease,
+  scheduleAgentTaskRetryWithLease
 } from "../src/agents/agent-task-lease-store.js";
 
 function createDatabase(seed = {}) {
@@ -100,6 +101,21 @@ function createDatabase(seed = {}) {
               !(task.lease_expires_at > now)) return { meta: { changes: 0 } };
             Object.assign(task, { status: "failed", error_message: error, completed_at: completedAt,
               recovery_state: recoveryState, lease_token: null, lease_expires_at: null, heartbeat_at: null });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.includes("SET status = 'queued', recovery_state = 'retry_wait'")) {
+            const [nextAttemptAt, error, taskId, agentId, token, generation, now, maxAttempts] = values;
+            if (task.id !== taskId || task.agent_role !== agentId || task.status !== "processing" ||
+              task.lease_token !== token || task.lease_generation !== generation ||
+              !(task.lease_expires_at > now) || task.attempts >= maxAttempts) {
+              return { meta: { changes: 0 } };
+            }
+            Object.assign(task, {
+              status: "queued", recovery_state: "retry_wait",
+              next_attempt_at: nextAttemptAt, error_message: error,
+              completed_at: null, lease_token: null, lease_expires_at: null,
+              heartbeat_at: null
+            });
             return { meta: { changes: 1 } };
           }
           throw new Error("Unexpected SQL: " + normalized);
@@ -259,6 +275,81 @@ test("failure defaults to reconciliation and does not silently schedule a retry"
   assert.equal(failed.task.status, "failed");
   assert.equal(failed.task.recoveryState, "awaiting_reconciliation");
   assert.equal(rows.get(1).next_attempt_at, null);
+});
+
+test("schedules a bounded retry only for a known-safe transient outcome", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  const scheduled = await scheduleAgentTaskRetryWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    errorMessage: "Temporary upstream connection failure",
+    sideEffectOutcome: "not_applied",
+    now: fixedNow + 1000,
+    baseDelayMs: 2000,
+    maxDelayMs: 10000,
+    random: () => 0.5
+  });
+
+  assert.equal(scheduled.scheduled, true);
+  assert.equal(scheduled.delayMs, 1000);
+  assert.equal(scheduled.nextAttemptAt, new Date(fixedNow + 2000).toISOString());
+  assert.equal(rows.get(1).status, "queued");
+  assert.equal(rows.get(1).recovery_state, "retry_wait");
+  assert.equal(rows.get(1).lease_token, null);
+  assert.equal(rows.get(1).lease_expires_at, null);
+
+  const tooEarly = await claimAgentTaskWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: fixedNow + 1999, tokenFactory: () => tokenB
+  });
+  assert.equal(tooEarly.claimed, false);
+
+  const due = await claimAgentTaskWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: fixedNow + 2000, tokenFactory: () => tokenB
+  });
+  assert.equal(due.claimed, true);
+  assert.equal(due.lease.generation, 2);
+});
+
+test("requires an explicit side-effect outcome before retry scheduling", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  await assert.rejects(() => scheduleAgentTaskRetryWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    errorMessage: "Temporary failure",
+    now: fixedNow + 1000
+  }), /must be explicitly provided/);
+  assert.equal(rows.get(1).status, "processing");
+});
+
+test("ambiguous side-effect outcomes are not automatically retried", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  await assert.rejects(() => scheduleAgentTaskRetryWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    errorMessage: "Provider response was lost",
+    sideEffectOutcome: "unknown",
+    now: fixedNow + 1000
+  }), /requires reconciliation/);
+  assert.equal(rows.get(1).status, "processing");
+  assert.equal(rows.get(1).lease_token, tokenA);
+});
+
+test("stale lease cannot schedule a retry", async () => {
+  const { db, rows } = createDatabase();
+  await claim(db);
+  await assert.rejects(() => scheduleAgentTaskRetryWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: tokenB, leaseGeneration: 1,
+    errorMessage: "Temporary failure",
+    sideEffectOutcome: "not_applied",
+    now: fixedNow + 1000
+  }), /lease is stale/);
+  assert.equal(rows.get(1).status, "processing");
 });
 
 test("checkpoint payloads and lease parameters are bounded", async () => {

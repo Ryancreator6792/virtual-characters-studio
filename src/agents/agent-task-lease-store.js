@@ -1,4 +1,8 @@
 import { getAgent } from "./agent-registry.js";
+import {
+  calculateRetryDelayMs,
+  classifyTaskFailure
+} from "./agent-task-recovery-policy.js";
 
 const MAX_CHECKPOINT_LENGTH = 16000;
 const MAX_OUTPUT_LENGTH = 50000;
@@ -388,6 +392,119 @@ export async function failAgentTaskWithLease({
 
   return {
     failed: true,
+    task: normalizeTask(await readTask(db, id))
+  };
+}
+
+
+/**
+ * Moves a currently leased task back to the queue only when a transient
+ * failure is known not to have applied a non-idempotent side effect.
+ * Ambiguous outcomes are deliberately routed to reconciliation instead.
+ */
+export async function scheduleAgentTaskRetryWithLease({
+  db,
+  taskId,
+  agentId,
+  leaseToken,
+  leaseGeneration,
+  errorMessage,
+  sideEffectOutcome,
+  now = Date.now(),
+  baseDelayMs = 1000,
+  maxDelayMs = 300000,
+  random = Math.random
+} = {}) {
+  validateDatabase(db);
+  const id = positiveId(taskId, "taskId");
+  const safeAgentId = requiredText(agentId, "agentId");
+  const lease = validateLeaseIdentity({ leaseToken, leaseGeneration });
+  const safeError = requiredText(errorMessage, "errorMessage", 1000);
+  if (typeof sideEffectOutcome !== "string" || !sideEffectOutcome.trim()) {
+    throw new Error("sideEffectOutcome must be explicitly provided.");
+  }
+  const classification = classifyTaskFailure({
+    kind: "transient",
+    sideEffectOutcome
+  });
+
+  if (!classification.retryAllowed) {
+    throw new Error("Task retry is unsafe: side-effect outcome requires reconciliation.");
+  }
+
+  const agent = getAgent(safeAgentId);
+  if (!agent || !agent.enabled) {
+    throw new Error("Agent is unavailable.");
+  }
+
+  const nowIso = timestamp(now);
+  const current = await readTask(db, id);
+  if (
+    !current ||
+    current.agent_role !== safeAgentId ||
+    current.status !== "processing" ||
+    current.lease_token !== lease.token ||
+    current.lease_generation !== lease.generation ||
+    !(current.lease_expires_at > nowIso)
+  ) {
+    throw new Error("Task retry cannot be scheduled: lease is stale, expired, or not owned.");
+  }
+
+  const maxAttempts = agent.maxRetries + 1;
+  if (current.attempts >= maxAttempts) {
+    const terminal = await failAgentTaskWithLease({
+      db,
+      taskId: id,
+      agentId: safeAgentId,
+      leaseToken: lease.token,
+      leaseGeneration: lease.generation,
+      errorMessage: safeError,
+      recoveryState: "dead_letter",
+      now: nowIso
+    });
+    return { scheduled: false, deadLettered: true, task: terminal.task };
+  }
+
+  const delayMs = calculateRetryDelayMs({
+    attempt: Math.max(1, current.attempts),
+    baseDelayMs,
+    maxDelayMs,
+    random
+  });
+  const nextAttemptAt = new Date(Date.parse(nowIso) + delayMs).toISOString();
+
+  const result = await db.prepare(`
+    UPDATE agent_tasks
+    SET
+      status = 'queued',
+      recovery_state = 'retry_wait',
+      next_attempt_at = ?,
+      error_message = ?,
+      completed_at = NULL,
+      lease_token = NULL,
+      lease_expires_at = NULL,
+      heartbeat_at = NULL
+    WHERE id = ?
+      AND agent_role = ?
+      AND status = 'processing'
+      AND lease_token = ?
+      AND lease_generation = ?
+      AND lease_expires_at > ?
+      AND attempts < ?
+  `).bind(
+    nextAttemptAt, safeError, id, safeAgentId,
+    lease.token, lease.generation, nowIso, maxAttempts
+  ).run();
+
+  if (!assertChanged(result)) {
+    throw new Error("Task retry cannot be scheduled: lease changed or retry limit reached.");
+  }
+
+  return {
+    scheduled: true,
+    deadLettered: false,
+    delayMs,
+    nextAttemptAt,
     task: normalizeTask(await readTask(db, id))
   };
 }
