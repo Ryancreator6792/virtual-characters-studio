@@ -13,7 +13,7 @@ function database(rows = []) {
     calls,
     db: {
       prepare(sql) {
-        calls.push({ sql: sql.replace(/\\s+/g, " ").trim(), values: null });
+        calls.push({ sql: sql.replace(/\s+/g, " ").trim(), values: null });
         const call = calls.at(-1);
         return {
           bind(...values) { call.values = values; return this; },
