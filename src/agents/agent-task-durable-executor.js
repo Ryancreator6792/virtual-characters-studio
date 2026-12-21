@@ -48,6 +48,34 @@ function withoutLeaseMetadata(task) {
   return safeTask;
 }
 
+function readResumeContext(task) {
+  const stageKey = task?.stageKey ?? null;
+  const stageVersion = task?.stageVersion ?? null;
+  const checkpoint = task?.checkpoint ?? null;
+
+  if (stageKey === null && stageVersion === null && checkpoint === null) {
+    return { stageKey: null, stageVersion: null, checkpoint: null };
+  }
+
+  if (
+    typeof stageKey !== "string" || !stageKey.trim() || stageKey.length > 128 ||
+    typeof stageVersion !== "string" || !stageVersion.trim() || stageVersion.length > 64 ||
+    !checkpoint || typeof checkpoint !== "object" || Array.isArray(checkpoint)
+  ) {
+    throw new Error("Stored durable checkpoint metadata is inconsistent.");
+  }
+
+  let serialized;
+  try { serialized = JSON.stringify(checkpoint); } catch {
+    throw new Error("Stored durable checkpoint is not valid JSON.");
+  }
+  if (typeof serialized !== "string" || serialized.length > 16000) {
+    throw new Error("Stored durable checkpoint exceeds the supported size.");
+  }
+
+  return { stageKey, stageVersion, checkpoint };
+}
+
 function validLease(lease) {
   return Boolean(
     lease &&
@@ -163,10 +191,29 @@ export async function runAllowlistedDurableAgentTask({
     }
   }
 
+  let resume;
+  try {
+    resume = readResumeContext(claim.task);
+  } catch {
+    try {
+      await failAgentTaskWithLease({
+        db,
+        ...leaseIdentity,
+        errorMessage: "Stored durable checkpoint metadata is invalid; reconciliation is required.",
+        recoveryState: "awaiting_reconciliation",
+        now: clock()
+      });
+      return { executed: false, reason: "durable_checkpoint_invalid_requires_reconciliation", taskId: id };
+    } catch {
+      return { executed: false, reason: "durable_lease_lost", taskId: id };
+    }
+  }
+
   const context = {
     db,
     env,
     task: withoutLeaseMetadata(claim.task),
+    resume,
     heartbeat: async () => heartbeatAgentTaskLease({
       db,
       ...leaseIdentity,
