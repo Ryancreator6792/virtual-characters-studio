@@ -18,8 +18,12 @@ CREATE TABLE agent_task_effects (
     CHECK (provider IS NULL OR length(provider) BETWEEN 1 AND 80),
   provider_operation_id TEXT
     CHECK (provider_operation_id IS NULL OR length(provider_operation_id) <= 256),
+  -- Immutable generation that first prepared this logical operation.
   attempt_generation INTEGER NOT NULL
     CHECK (attempt_generation >= 1),
+  -- Most recent lease generation allowed to advance this effect record.
+  last_lease_generation INTEGER NOT NULL
+    CHECK (last_lease_generation >= attempt_generation),
   state TEXT NOT NULL DEFAULT 'prepared'
     CHECK (state IN (
       'prepared', 'dispatching', 'applied', 'not_applied',
@@ -96,7 +100,7 @@ BEGIN
     attempt_generation, correlation_id, created_at
   ) VALUES (
     lower(hex(randomblob(16))), NEW.id, NEW.task_id, 'effect.prepared',
-    NULL, NEW.state, NEW.attempt_generation, NEW.correlation_id, NEW.created_at
+    NULL, NEW.state, NEW.last_lease_generation, NEW.correlation_id, NEW.created_at
   );
 END;
 
@@ -110,7 +114,7 @@ BEGIN
   ) VALUES (
     lower(hex(randomblob(16))), NEW.id, NEW.task_id,
     'effect.' || NEW.state, OLD.state, NEW.state,
-    NEW.attempt_generation, NEW.correlation_id, NEW.updated_at
+    NEW.last_lease_generation, NEW.correlation_id, NEW.updated_at
   );
 END;
 
