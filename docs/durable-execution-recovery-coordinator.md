@@ -1,0 +1,18 @@
+# Durable Execution Recovery Coordinator
+
+## Scope
+
+The coordinator is a bounded, explicit orchestration function. It accepts caller-selected task identities; it does not scan D1, register a route, subscribe to a Queue, schedule itself, or run from a Worker entrypoint.
+
+## Processing rules
+
+- Validate the complete candidate list, enforce the batch cap, and reject duplicate task IDs before mutations.
+- Preflight task existence and agent identity for every candidate.
+- For a processing task, delegate expired-lease classification and fencing to `recoverExpiredAgentTaskLease`. Never execute it in the same pass.
+- For a queued `retry_wait` task, compare persisted `nextAttemptAt` with the supplied clock. Delegate due work to `runAllowlistedDurableAgentTask`, which owns the atomic lease claim and existing task-type allowlist.
+- Never execute tasks awaiting reconciliation, dead-lettered tasks, active leases, or retries that are not yet due.
+- Keep errors fail-closed and do not expose lease credentials.
+
+## Activation boundary
+
+This module is not wired to HTTP, Queue, cron, scheduled triggers, or the Worker entrypoint. No production resources, migrations, secrets, feature flags, provider calls, or deployments are changed by this change. Any future trigger integration requires separate tests and owner approval.
