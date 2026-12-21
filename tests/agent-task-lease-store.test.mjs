@@ -737,6 +737,52 @@ test("expired recovery loses safely when another owner changes lease identity", 
   assert.equal(rows.get(1).lease_token, tokenB);
 });
 
+test("expired recovery preserves checkpoint for a later lease to resume", async () => {
+  const { db, rows } = createDatabase();
+  const first = await claim(db, tokenA);
+  assert.equal(first.claimed, true);
+
+  const checkpoint = {
+    completedSections: ["hook", "outline"],
+    nextSection: "draft",
+    resumeContractVersion: "1"
+  };
+  const saved = await checkpointAgentTaskLease({
+    db,
+    taskId: 1,
+    agentId: "scriptwriter",
+    leaseToken: first.lease.token,
+    leaseGeneration: first.lease.generation,
+    stageKey: "script-draft",
+    stageVersion: "1",
+    checkpoint,
+    now: fixedNow + 1000
+  });
+  assert.equal(saved.checkpointed, true);
+
+  const recoveredAt = fixedNow + 60001;
+  const recovered = await recoverExpiredAgentTaskLease({
+    db,
+    taskId: 1,
+    agentId: "scriptwriter",
+    now: recoveredAt,
+    random: () => 0
+  });
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.retryScheduled, true);
+  assert.deepEqual(recovered.task.checkpoint, checkpoint);
+  assert.equal(recovered.task.stageKey, "script-draft");
+  assert.equal(recovered.task.leaseGeneration, 2);
+
+  const resumed = await claim(db, tokenB, recoveredAt + 1);
+  assert.equal(resumed.claimed, true);
+  assert.equal(resumed.lease.generation, 3);
+  assert.deepEqual(resumed.task.checkpoint, checkpoint);
+  assert.equal(resumed.task.stageKey, "script-draft");
+  assert.equal(resumed.task.status, "processing");
+  assert.equal(rows.get(1).attempts, 2);
+});
+
 test("recovered lease fences every stale worker mutation", async () => {
   const { db, rows } = createDatabase({
     status: "processing", attempts: 1,
