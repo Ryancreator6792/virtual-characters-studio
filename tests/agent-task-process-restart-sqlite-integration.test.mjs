@@ -51,7 +51,7 @@ function createDurableDatabase() {
   }
 
   const initial = open();
-  initial.sqlite.exec(\`
+  initial.sqlite.exec(`
     CREATE TABLE agent_tasks (
       id INTEGER PRIMARY KEY,
       project_id INTEGER,
@@ -86,7 +86,7 @@ function createDurableDatabase() {
       1, 'scriptwriter', 'write_script', '{"topic":"restart-test"}',
       'queued', 5, 0, '2026-12-21T19:59:00.000Z', 'ready', 0
     );
-  \`);
+  `);
   initial.sqlite.exec(migration);
   initial.sqlite.close();
 
