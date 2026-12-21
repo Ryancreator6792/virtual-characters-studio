@@ -11,6 +11,7 @@ import {
 const fingerprintA = "a".repeat(64);
 const fingerprintB = "b".repeat(64);
 const leaseToken = "lease-token-worker-a-0000000001";
+const leaseTokenB = "lease-token-worker-b-0000000002";
 
 function createDatabase() {
   const effects = new Map();
@@ -189,4 +190,61 @@ test("rejects malformed inputs before writing", async () => {
     operationType: "image.generate", requestFingerprint: fingerprintA,
     attemptGeneration: 3, leaseToken, now }), /positive integer/);
   assert.equal(effects.size, 0);
+});
+
+
+test("a newer fenced lease adopts a prepared effect without changing its original generation", async () => {
+  const { db, tasks, effects } = createDatabase();
+  const prepared = await prepareAgentTaskEffect({ db, taskId: 7, operationKey: "adopt-prepared",
+    operationType: "provider.request", requestFingerprint: fingerprintA,
+    attemptGeneration: 3, leaseToken, now });
+  tasks.get(7).lease_token = leaseTokenB;
+  tasks.get(7).lease_generation = 4;
+
+  const adopted = await prepareAgentTaskEffect({ db, taskId: 7, operationKey: "adopt-prepared",
+    operationType: "provider.request", requestFingerprint: fingerprintA,
+    attemptGeneration: 4, leaseToken: leaseTokenB, now: "2026-12-21T16:01:00.000Z" });
+  assert.equal(adopted.created, false);
+  assert.equal(adopted.effect.id, prepared.effect.id);
+  assert.equal(adopted.effect.attemptGeneration, 3);
+  assert.equal(adopted.effect.lastLeaseGeneration, 3);
+
+  const dispatch = await transitionAgentTaskEffect({ db, taskId: 7, effectId: prepared.effect.id,
+    leaseToken: leaseTokenB, leaseGeneration: 4, expectedState: "prepared",
+    nextState: "dispatching", now: "2026-12-21T16:01:01.000Z" });
+  assert.equal(dispatch.transitioned, true);
+  assert.equal(dispatch.effect.attemptGeneration, 3);
+  assert.equal(dispatch.effect.lastLeaseGeneration, 4);
+
+  const stale = await transitionAgentTaskEffect({ db, taskId: 7, effectId: prepared.effect.id,
+    leaseToken, leaseGeneration: 3, expectedState: "dispatching",
+    nextState: "applied", now: "2026-12-21T16:01:02.000Z" });
+  assert.equal(stale.transitioned, false);
+  assert.equal(effects.get(prepared.effect.id).state, "dispatching");
+});
+
+test("a newer fenced lease can reconcile an unknown effect but cannot redispatch it", async () => {
+  const { db, tasks } = createDatabase();
+  const prepared = await prepareAgentTaskEffect({ db, taskId: 7, operationKey: "adopt-unknown",
+    operationType: "provider.request", requestFingerprint: fingerprintA,
+    attemptGeneration: 3, leaseToken, now });
+  await transitionAgentTaskEffect({ db, taskId: 7, effectId: prepared.effect.id,
+    leaseToken, leaseGeneration: 3, expectedState: "prepared", nextState: "dispatching", now });
+  await transitionAgentTaskEffect({ db, taskId: 7, effectId: prepared.effect.id,
+    leaseToken, leaseGeneration: 3, expectedState: "dispatching", nextState: "unknown", now });
+
+  tasks.get(7).lease_token = leaseTokenB;
+  tasks.get(7).lease_generation = 4;
+  const reconciled = await transitionAgentTaskEffect({ db, taskId: 7, effectId: prepared.effect.id,
+    leaseToken: leaseTokenB, leaseGeneration: 4, expectedState: "unknown",
+    nextState: "reconciled_not_applied", now: "2026-12-21T16:01:00.000Z" });
+  assert.equal(reconciled.transitioned, true);
+  assert.equal(reconciled.effect.state, "reconciled_not_applied");
+  assert.equal(reconciled.effect.attemptGeneration, 3);
+  assert.equal(reconciled.effect.lastLeaseGeneration, 4);
+
+  const redispatch = await transitionAgentTaskEffect({ db, taskId: 7, effectId: prepared.effect.id,
+    leaseToken: leaseTokenB, leaseGeneration: 4, expectedState: "reconciled_not_applied",
+    nextState: "dispatching", now });
+  assert.equal(redispatch.transitioned, false);
 });
