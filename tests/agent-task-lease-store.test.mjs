@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { classifyExpiredTaskLease } from "../src/agents/agent-task-recovery-policy.js";
+
 import {
   claimAgentTaskWithLease,
   heartbeatAgentTaskLease,
@@ -481,3 +483,84 @@ test("checkpoint payloads and lease parameters are bounded", async () => {
 
 console.log("Durable Task Lease Store tests passed.");
 console.log("Atomic claim, heartbeat, checkpoint and fenced terminal transitions verified.");
+
+
+test("expired lease is reclaimable only with an explicitly safe side-effect outcome", () => {
+  const result = classifyExpiredTaskLease({
+    status: "processing",
+    leaseExpiresAt: "2026-12-20T00:00:00.000Z",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "not_applied",
+    attempts: 1,
+    maxAttempts: 3
+  });
+  assert.deepEqual(result, {
+    decision: "reclaim_ready",
+    reclaimAllowed: true,
+    reconciliationRequired: false
+  });
+});
+
+test("expired lease with ambiguous or applied side effects requires reconciliation", () => {
+  for (const sideEffectOutcome of ["unknown", "applied"]) {
+    const result = classifyExpiredTaskLease({
+      status: "processing",
+      leaseExpiresAt: "2026-12-20T00:00:00.000Z",
+      now: "2026-12-20T00:01:00.000Z",
+      sideEffectOutcome,
+      attempts: 1,
+      maxAttempts: 3
+    });
+    assert.equal(result.decision, "awaiting_reconciliation");
+    assert.equal(result.reclaimAllowed, false);
+    assert.equal(result.reconciliationRequired, true);
+  }
+});
+
+test("expired lease at retry limit is dead-lettered only when side effects are safe", () => {
+  const safe = classifyExpiredTaskLease({
+    status: "processing",
+    leaseExpiresAt: "2026-12-20T00:00:00.000Z",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "none",
+    attempts: 3,
+    maxAttempts: 3
+  });
+  assert.equal(safe.decision, "dead_letter");
+  assert.equal(safe.reclaimAllowed, false);
+
+  const ambiguous = classifyExpiredTaskLease({
+    status: "processing",
+    leaseExpiresAt: "2026-12-20T00:00:00.000Z",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "unknown",
+    attempts: 3,
+    maxAttempts: 3
+  });
+  assert.equal(ambiguous.decision, "awaiting_reconciliation");
+});
+
+test("active leases are never classified for reclaim", () => {
+  const result = classifyExpiredTaskLease({
+    status: "processing",
+    leaseExpiresAt: "2026-12-20T00:02:00.000Z",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "none",
+    attempts: 1,
+    maxAttempts: 3
+  });
+  assert.deepEqual(result, {
+    decision: "lease_active",
+    reclaimAllowed: false
+  });
+});
+
+test("expired lease classification fails closed without explicit outcome", () => {
+  assert.throws(() => classifyExpiredTaskLease({
+    status: "processing",
+    leaseExpiresAt: "2026-12-20T00:00:00.000Z",
+    now: "2026-12-20T00:01:00.000Z",
+    attempts: 1,
+    maxAttempts: 3
+  }), /must be explicitly provided/);
+});
