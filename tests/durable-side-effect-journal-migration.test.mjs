@@ -37,10 +37,10 @@ function insertEffect(db, overrides = {}) {
   return db.prepare(`
     INSERT INTO agent_task_effects (
       task_id, operation_key, operation_type, request_fingerprint,
-      attempt_generation, state, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      attempt_generation, last_lease_generation, state, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(values.taskId, values.key, values.type, values.fingerprint,
-    values.generation, values.state, values.createdAt, values.createdAt);
+    values.generation, values.generation, values.state, values.createdAt, values.createdAt);
 }
 
 test("Migration 0008 creates the effect journal schema and preserves legacy tasks", () => {
