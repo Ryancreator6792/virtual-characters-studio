@@ -245,6 +245,9 @@ jobs:
       - name: Run Production Shot Plan Generator tests
         run: node --experimental-default-type=module tests/production-shot-plan-generator.test.mjs
 
+      - name: Run Production Shot Plan Runner tests
+        run: node --experimental-default-type=module tests/production-shot-plan-runner.test.mjs
+
       - name: Run Visual Production Pack Generator tests
         run: node --experimental-default-type=module tests/visual-production-pack-generator.test.mjs
 
