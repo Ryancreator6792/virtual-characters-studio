@@ -1,0 +1,199 @@
+import { recoverExpiredAgentTaskLease } from "./agent-task-lease-store.js";
+import { runAllowlistedDurableAgentTask } from "./agent-task-durable-executor.js";
+
+const DEFAULT_MAX_BATCH_SIZE = 10;
+const HARD_MAX_BATCH_SIZE = 25;
+
+function positiveTaskId(value) {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error("candidate taskId must be a positive integer.");
+  }
+  return value;
+}
+
+function requiredAgentId(value) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 128) {
+    throw new Error("candidate agentId must be non-empty text of at most 128 characters.");
+  }
+  return value.trim();
+}
+
+function normalizeNow(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error("now must be a valid timestamp.");
+  }
+  return date.toISOString();
+}
+
+function dueAtOrBefore(value, nowIso) {
+  if (typeof value !== "string" || !value.trim()) return false;
+  const due = Date.parse(value);
+  return Number.isFinite(due) && due <= Date.parse(nowIso);
+}
+
+/**
+ * Runs one explicit, bounded recovery pass over caller-selected task identities.
+ *
+ * This coordinator is intentionally not wired to a Queue, HTTP route, cron,
+ * or Worker entrypoint. It never scans the database and never schedules itself.
+ * Expired processing leases are classified and fenced first. A retry_wait task
+ * is passed to the existing allowlisted executor only after its persisted
+ * next_attempt_at is due; the executor performs the atomic claim itself.
+ */
+export async function coordinateDurableTaskRecoveryBatch({
+  db,
+  candidates,
+  loadTask,
+  handlers,
+  env,
+  now = Date.now(),
+  clock = () => Date.now(),
+  maxBatchSize = DEFAULT_MAX_BATCH_SIZE,
+  recoverExpired = recoverExpiredAgentTaskLease,
+  executeTask = runAllowlistedDurableAgentTask
+} = {}) {
+  if (!db || typeof db.prepare !== "function") {
+    throw new Error("A valid D1 database is required.");
+  }
+  if (!Array.isArray(candidates)) {
+    throw new Error("candidates must be an array.");
+  }
+  if (!Number.isSafeInteger(maxBatchSize) || maxBatchSize < 1 || maxBatchSize > HARD_MAX_BATCH_SIZE) {
+    throw new Error("maxBatchSize must be between 1 and 25.");
+  }
+  if (candidates.length > maxBatchSize) {
+    throw new Error("Recovery batch exceeds maxBatchSize.");
+  }
+  if (typeof loadTask !== "function" || typeof recoverExpired !== "function" ||
+      typeof executeTask !== "function") {
+    throw new Error("Trusted loadTask, recoverExpired, and executeTask functions are required.");
+  }
+
+  const nowIso = normalizeNow(now);
+  const normalized = candidates.map(candidate => {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      throw new Error("Each recovery candidate must be an object.");
+    }
+    return {
+      taskId: positiveTaskId(candidate.taskId),
+      agentId: requiredAgentId(candidate.agentId)
+    };
+  });
+  const seen = new Set();
+  for (const candidate of normalized) {
+    if (seen.has(candidate.taskId)) {
+      throw new Error("Recovery batch contains duplicate task IDs.");
+    }
+    seen.add(candidate.taskId);
+  }
+
+  // Preflight every candidate before any recovery or execution mutation.
+  const snapshots = [];
+  for (const candidate of normalized) {
+    const task = await loadTask({ db, taskId: candidate.taskId });
+    if (!task) {
+      snapshots.push({ ...candidate, task: null, preflightReason: "task_not_found" });
+      continue;
+    }
+    if (task.id !== candidate.taskId || task.agentId !== candidate.agentId) {
+      snapshots.push({ ...candidate, task, preflightReason: "task_identity_mismatch" });
+      continue;
+    }
+    snapshots.push({ ...candidate, task, preflightReason: null });
+  }
+
+  const results = [];
+  for (const snapshot of snapshots) {
+    if (snapshot.preflightReason) {
+      results.push({
+        taskId: snapshot.taskId,
+        agentId: snapshot.agentId,
+        action: "skipped",
+        reason: snapshot.preflightReason
+      });
+      continue;
+    }
+
+    const task = snapshot.task;
+    if (task.status === "processing") {
+      try {
+        const recovery = await recoverExpired({
+          db,
+          taskId: snapshot.taskId,
+          agentId: snapshot.agentId,
+          now: nowIso
+        });
+        results.push({
+          taskId: snapshot.taskId,
+          agentId: snapshot.agentId,
+          action: "recovery_classified",
+          recovery
+        });
+      } catch {
+        results.push({
+          taskId: snapshot.taskId,
+          agentId: snapshot.agentId,
+          action: "recovery_error",
+          reason: "recovery_failed_closed"
+        });
+      }
+      continue;
+    }
+
+    if (task.status === "queued" && task.recoveryState === "retry_wait") {
+      if (!dueAtOrBefore(task.nextAttemptAt, nowIso)) {
+        results.push({
+          taskId: snapshot.taskId,
+          agentId: snapshot.agentId,
+          action: "deferred",
+          reason: "retry_not_due"
+        });
+        continue;
+      }
+
+      try {
+        const execution = await executeTask({
+          db,
+          taskId: snapshot.taskId,
+          agentId: snapshot.agentId,
+          loadTask,
+          handlers,
+          env,
+          now: nowIso,
+          clock
+        });
+        results.push({
+          taskId: snapshot.taskId,
+          agentId: snapshot.agentId,
+          action: "execution_attempted",
+          execution
+        });
+      } catch {
+        results.push({
+          taskId: snapshot.taskId,
+          agentId: snapshot.agentId,
+          action: "execution_error",
+          reason: "executor_failed_closed"
+        });
+      }
+      continue;
+    }
+
+    results.push({
+      taskId: snapshot.taskId,
+      agentId: snapshot.agentId,
+      action: "skipped",
+      reason: task.status === "failed" && task.recoveryState === "awaiting_reconciliation"
+        ? "reconciliation_required"
+        : "task_not_recovery_eligible"
+    });
+  }
+
+  return {
+    processed: results.length,
+    batchSize: normalized.length,
+    automaticTriggerEnabled: false,
+    results
+  };
+}
