@@ -50,6 +50,8 @@ assert.equal(identity.result?.uuid, databaseId, "D1 database UUID mismatch; refu
 console.log("Exact D1 name and UUID verified.");
 
 if (mode === "preflight") {
+  // The rehearsal fixture must be a legacy-schema database, not an empty database.
+  // This is intentionally stricter than accepting arbitrary existing schema.
   const objects = await query(`
     SELECT type, name
     FROM sqlite_schema
@@ -57,9 +59,56 @@ if (mode === "preflight") {
       AND name NOT IN ('_cf_KV')
     ORDER BY type, name
   `);
-  assert.equal(objects.length, 0,
-    `Refusing to initialize a non-empty database. Found application schema objects: ${JSON.stringify(objects)}`);
-  console.log("Preflight passed: database contains no application schema objects. Cloudflare-managed _cf_KV metadata was ignored; no writes performed.");
+
+  const objectNames = new Set(objects.map(item => item.name));
+  const legacyTables = ["projects", "characters", "content", "agent_tasks"];
+  const recoveryObjects = [
+    "agent_task_events",
+    "agent_task_outbox",
+    "idx_agent_tasks_idempotency_scope_key",
+    "idx_agent_tasks_recovery_due",
+    "idx_agent_tasks_lease_expiry",
+    "idx_agent_task_events_task_created",
+    "idx_agent_task_events_correlation",
+    "idx_agent_task_outbox_delivery",
+    "idx_agent_task_outbox_task_created",
+    "agent_task_events_block_update",
+    "agent_task_events_block_delete"
+  ];
+
+  const missingLegacyTables = legacyTables.filter(name => !objectNames.has(name));
+  assert.deepEqual(missingLegacyTables, [],
+    `Refusing to rehearse against a database that does not match the reviewed legacy fixture. Missing tables: ${JSON.stringify(missingLegacyTables)}. No writes performed.`);
+
+  const presentRecoveryObjects = recoveryObjects.filter(name => objectNames.has(name));
+  const taskColumns = await query("PRAGMA table_info(agent_tasks)");
+  const taskColumnNames = new Set(taskColumns.map(column => column.name));
+  const recoveryColumns = [
+    "idempotency_scope", "idempotency_key", "request_fingerprint",
+    "lease_token", "lease_expires_at", "heartbeat_at", "lease_generation",
+    "next_attempt_at", "recovery_state", "stage_key", "stage_version",
+    "checkpoint_json"
+  ];
+  const presentRecoveryColumns = recoveryColumns.filter(name => taskColumnNames.has(name));
+  const hasRecoveryArtifacts = presentRecoveryObjects.length > 0 || presentRecoveryColumns.length > 0;
+
+  if (hasRecoveryArtifacts) {
+    const completeRecoverySchema =
+      presentRecoveryObjects.length === recoveryObjects.length &&
+      presentRecoveryColumns.length === recoveryColumns.length;
+
+    assert.fail(
+      completeRecoverySchema
+        ? `Stage A1 recovery schema is already present in this D1 (${recoveryObjects.length} supporting objects and ${recoveryColumns.length} recovery columns). Migration 0006 appears to have been applied already. Refusing to insert synthetic baseline rows or replay the migration. Use a separately provisioned, owner-approved legacy-only D1 for a fresh rehearsal. No writes performed.`
+        : `D1 contains a partial Stage A1 recovery schema (${presentRecoveryObjects.length}/${recoveryObjects.length} supporting objects; ${presentRecoveryColumns.length}/${recoveryColumns.length} recovery columns). Refusing to initialize or repair it automatically. Perform a read-only schema review before any further action. No writes performed.`
+    );
+  }
+
+  const unexpectedObjects = objects.filter(item => !legacyTables.includes(item.name));
+  assert.deepEqual(unexpectedObjects, [],
+    `Refusing to use a D1 that differs from the reviewed legacy fixture. Unexpected schema objects: ${JSON.stringify(unexpectedObjects)}. No writes performed.`);
+
+  console.log("Preflight passed: exact reviewed legacy schema found; Migration 0006 artifacts are absent. No writes performed.");
 } else {
   const rows = await query(`
     SELECT id, agent_role, task_type, input_data, output_data, status, priority,
