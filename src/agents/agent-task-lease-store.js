@@ -409,7 +409,7 @@ export async function scheduleAgentTaskRetryWithLease({
   leaseToken,
   leaseGeneration,
   errorMessage,
-  sideEffectOutcome = "none",
+  sideEffectOutcome,
   now = Date.now(),
   baseDelayMs = 1000,
   maxDelayMs = 300000,
@@ -420,6 +420,9 @@ export async function scheduleAgentTaskRetryWithLease({
   const safeAgentId = requiredText(agentId, "agentId");
   const lease = validateLeaseIdentity({ leaseToken, leaseGeneration });
   const safeError = requiredText(errorMessage, "errorMessage", 1000);
+  if (typeof sideEffectOutcome !== "string" || !sideEffectOutcome.trim()) {
+    throw new Error("sideEffectOutcome must be explicitly provided.");
+  }
   const classification = classifyTaskFailure({
     kind: "transient",
     sideEffectOutcome
