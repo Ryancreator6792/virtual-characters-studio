@@ -46,3 +46,12 @@ The fixture is intentionally a legacy-upgrade fixture. The checked-in migration 
 - No paid provider, publishing, or external side effect is invoked.
 - A future remote non-production rehearsal must use a dedicated D1 fixture matching the reviewed legacy schema, verify exact database name and UUID before writing, and verify schema/data invariants afterward.
 - Production requires a fresh read-only schema fingerprint, backup/restore evidence, a separate reviewed execution workflow, and fresh explicit owner approval. The old one-time ledger-baseline workflow must never be rerun.
+
+
+## Non-production rehearsal preflight finding — 2026-12-21
+
+The first manually dispatched rehearsal (GitHub Actions run `50787766153`) passed local migration tests and exact D1 identity verification, then stopped at the remote preflight before any write. The dedicated database already contained the four legacy application tables plus all 12 Migration 0006 recovery columns and all 11 supporting tables/indexes/triggers. The original preflight incorrectly required an empty schema, which did not match the documented legacy-upgrade fixture.
+
+The remote-check script now requires the reviewed legacy-only schema, explicitly detects a fully applied or partially present Stage A1 schema, and refuses to seed synthetic rows or replay Migration 0006 in either case. It performs read-only schema inspection only. This is a fail-closed guard correction, not evidence that the migration was freshly applied by this run.
+
+Because the target D1 already appears to contain the complete Stage A1 schema, do not rerun the write rehearsal against it. A fresh migration-application proof requires a separately provisioned dedicated D1 containing only the reviewed legacy schema, followed by a new explicit owner approval for that database. No database deletion, reset, recreation, or repair is authorized by this record.
