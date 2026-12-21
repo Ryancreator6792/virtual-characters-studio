@@ -266,3 +266,102 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
     fixture.cleanup();
   }
 });
+
+
+test("concurrent worker checkpoint and completion preserve one atomic task row", async () => {
+  const fixture = createDurableDatabase();
+  const workerA = fixture.open();
+  const workerB = fixture.open();
+
+  try {
+    const claimed = await claimAgentTaskWithLease({
+      db: workerA.db,
+      taskId: 1,
+      agentId: "scriptwriter",
+      now: baseTime,
+      leaseDurationMs: 60000,
+      tokenFactory: () => tokenA
+    });
+    assert.equal(claimed.claimed, true);
+
+    const checkpointA = {
+      completedSections: ["hook", "outline"],
+      writer: "worker-a"
+    };
+    const checkpointB = {
+      completedSections: ["hook", "outline", "draft"],
+      writer: "worker-b"
+    };
+
+    const [saveA, saveB, completion] = await Promise.all([
+      checkpointAgentTaskLease({
+        db: workerA.db,
+        taskId: 1,
+        agentId: "scriptwriter",
+        leaseToken: tokenA,
+        leaseGeneration: claimed.lease.generation,
+        stageKey: "draft-a",
+        stageVersion: "1",
+        checkpoint: checkpointA,
+        now: baseTime + 100
+      }),
+      checkpointAgentTaskLease({
+        db: workerB.db,
+        taskId: 1,
+        agentId: "scriptwriter",
+        leaseToken: tokenA,
+        leaseGeneration: claimed.lease.generation,
+        stageKey: "draft-b",
+        stageVersion: "1",
+        checkpoint: checkpointB,
+        now: baseTime + 101
+      }),
+      completeAgentTaskWithLease({
+        db: workerA.db,
+        taskId: 1,
+        agentId: "scriptwriter",
+        leaseToken: tokenA,
+        leaseGeneration: claimed.lease.generation,
+        outputData: { result: "completed" },
+        now: baseTime + 102
+      })
+    ]);
+
+    assert.equal(completion.completed, true);
+    assert.equal(saveA.checkpointed, true);
+    assert.equal(saveB.checkpointed, true);
+    assert.equal(completion.task.status, "completed");
+    assert.ok(
+      JSON.stringify(completion.task.checkpoint) === JSON.stringify(checkpointA) ||
+      JSON.stringify(completion.task.checkpoint) === JSON.stringify(checkpointB)
+    );
+    assert.ok(["draft-a", "draft-b"].includes(completion.task.stageKey));
+
+    const lateCheckpoint = await checkpointAgentTaskLease({
+      db: workerB.db,
+      taskId: 1,
+      agentId: "scriptwriter",
+      leaseToken: tokenA,
+      leaseGeneration: claimed.lease.generation,
+      stageKey: "late-write",
+      stageVersion: "1",
+      checkpoint: { corrupted: true },
+      now: baseTime + 103
+    });
+    assert.equal(lateCheckpoint.checkpointed, false);
+
+    const finalRow = await workerB.db.prepare(
+      "SELECT status, checkpoint_json, stage_key FROM agent_tasks WHERE id = ?"
+    ).bind(1).first();
+    assert.equal(finalRow.status, "completed");
+    assert.ok(
+      finalRow.checkpoint_json === JSON.stringify(checkpointA) ||
+      finalRow.checkpoint_json === JSON.stringify(checkpointB)
+    );
+    assert.ok(["draft-a", "draft-b"].includes(finalRow.stage_key));
+  } finally {
+    workerA.sqlite.close();
+    workerB.sqlite.close();
+    fixture.cleanup();
+  }
+});
