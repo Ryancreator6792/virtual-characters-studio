@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  coordinateDurableTaskRecoveryBatch
+} from "../src/agents/agent-task-recovery-coordinator.js";
+
+const now = "2026-12-21T12:00:00.000Z";
+const db = { prepare() { return {}; } };
+
+function task(overrides = {}) {
+  return {
+    id: 1,
+    agentId: "system_observer",
+    status: "queued",
+    recoveryState: "ready",
+    nextAttemptAt: null,
+    ...overrides
+  };
+}
+
+function harness(tasks) {
+  const calls = { recover: [], execute: [] };
+  return {
+    calls,
+    loadTask: async ({ taskId }) => tasks.get(taskId) ?? null,
+    recoverExpired: async args => {
+      calls.recover.push(args);
+      return { recovered: true, decision: "reclaim_ready", nextAttemptAt: "2026-12-21T12:00:30.000Z" };
+    },
+    executeTask: async args => {
+      calls.execute.push(args);
+      return { executed: true };
+    }
+  };
+}
+
+test("expired processing lease is classified but never executed in the same pass", async () => {
+  const h = harness(new Map([[1, task({ status: "processing" })]]));
+  const result = await coordinateDurableTaskRecoveryBatch({
+    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
+  });
+  assert.equal(result.results[0].action, "recovery_classified");
+  assert.equal(h.calls.recover.length, 1);
+  assert.equal(h.calls.execute.length, 0);
+  assert.equal(result.automaticTriggerEnabled, false);
+});
+
+test("due retry_wait task is delegated to the existing allowlisted executor", async () => {
+  const h = harness(new Map([[1, task({
+    recoveryState: "retry_wait",
+    nextAttemptAt: "2026-12-21T11:59:59.000Z"
+  })]]));
+  const result = await coordinateDurableTaskRecoveryBatch({
+    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
+  });
+  assert.equal(result.results[0].action, "execution_attempted");
+  assert.equal(h.calls.execute.length, 1);
+  assert.equal(h.calls.recover.length, 0);
+});
+
+test("future retry_wait task is deferred without invoking the executor", async () => {
+  const h = harness(new Map([[1, task({
+    recoveryState: "retry_wait",
+    nextAttemptAt: "2026-12-21T12:00:01.000Z"
+  })]]));
+  const result = await coordinateDurableTaskRecoveryBatch({
+    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
+  });
+  assert.equal(result.results[0].reason, "retry_not_due");
+  assert.equal(h.calls.execute.length, 0);
+});
+
+test("awaiting reconciliation task is never executed", async () => {
+  const h = harness(new Map([[1, task({
+    status: "failed",
+    recoveryState: "awaiting_reconciliation"
+  })]]));
+  const result = await coordinateDurableTaskRecoveryBatch({
+    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
+  });
+  assert.equal(result.results[0].reason, "reconciliation_required");
+  assert.equal(h.calls.execute.length, 0);
+  assert.equal(h.calls.recover.length, 0);
+});
+
+test("identity mismatch is skipped before any mutation", async () => {
+  const h = harness(new Map([[1, task({ agentId: "technology_operator" })]]));
+  const result = await coordinateDurableTaskRecoveryBatch({
+    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
+  });
+  assert.equal(result.results[0].reason, "task_identity_mismatch");
+  assert.equal(h.calls.recover.length, 0);
+  assert.equal(h.calls.execute.length, 0);
+});
+
+test("duplicate IDs and oversized batches are rejected before task loading", async () => {
+  let loads = 0;
+  const loadTask = async () => { loads += 1; return task(); };
+  await assert.rejects(coordinateDurableTaskRecoveryBatch({
+    db,
+    candidates: [
+      { taskId: 1, agentId: "system_observer" },
+      { taskId: 1, agentId: "system_observer" }
+    ],
+    loadTask,
+    now
+  }), /duplicate task IDs/);
+  await assert.rejects(coordinateDurableTaskRecoveryBatch({
+    db,
+    candidates: Array.from({ length: 3 }, (_, i) => ({ taskId: i + 1, agentId: "system_observer" })),
+    loadTask,
+    maxBatchSize: 2,
+    now
+  }), /exceeds maxBatchSize/);
+  assert.equal(loads, 0);
+});
+
+test("invalid candidate list and unsafe batch bounds fail closed", async () => {
+  await assert.rejects(coordinateDurableTaskRecoveryBatch({
+    db, candidates: [{ taskId: 0, agentId: "system_observer" }],
+    loadTask: async () => null, now
+  }), /positive integer/);
+  await assert.rejects(coordinateDurableTaskRecoveryBatch({
+    db, candidates: [], loadTask: async () => null, maxBatchSize: 26, now
+  }), /between 1 and 25/);
+});
+
+test("active lease classification cannot be followed by task execution", async () => {
+  const h = harness(new Map([[1, task({ status: "processing" })]]));
+  h.recoverExpired = async args => {
+    h.calls.recover.push(args);
+    return { recovered: false, reason: "lease_active" };
+  };
+  const result = await coordinateDurableTaskRecoveryBatch({
+    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
+  });
+  assert.equal(result.results[0].recovery.reason, "lease_active");
+  assert.equal(h.calls.execute.length, 0);
+});
