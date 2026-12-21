@@ -85,7 +85,9 @@ test("rejects invalid limits, oversized scans and validators that violate read-o
     db, limit: 1, scanCandidates: async () => ({ ...scan, candidates: [scan.candidates[0], scan.candidates[0]] })
   }), /invalid or oversized/);
   await assert.rejects(runDurableRecoveryPreviewWithAudit({
-    db, validateCandidates: async () => ({ ...validation, executorInvoked: true })
+    db,
+    scanCandidates: async () => scan,
+    validateCandidates: async () => ({ ...validation, executorInvoked: true })
   }), /read-only contract/);
 });
 
@@ -93,6 +95,7 @@ test("does not persist if audit formatting violates privacy envelope", async () 
   let persisted = false;
   await assert.rejects(runDurableRecoveryPreviewWithAudit({
     db,
+    scanCandidates: async () => scan,
     formatAudit: () => ({ ...audit, sensitivePayloadsIncluded: true }),
     persist: async () => { persisted = true; }
   }), /invalid envelope/);
