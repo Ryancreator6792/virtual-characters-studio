@@ -38,19 +38,22 @@ function createDatabase() {
             effects.set(nextId, {
               id: nextId, task_id: taskId, operation_key: key, operation_type: type,
               request_fingerprint: fingerprint, provider, provider_operation_id: null,
-              attempt_generation: generation, state: "prepared", correlation_id: correlation,
+              attempt_generation: generation, last_lease_generation: generation,
+              state: "prepared", correlation_id: correlation,
               error_class: null, created_at: createdAt, updated_at: updatedAt, resolved_at: null
             });
             nextId += 1;
             return { meta: { changes: 1 } };
           }
           if (normalized.startsWith("UPDATE agent_task_effects")) {
-            const [nextState, providerId, errorClass, updatedAt, resolvedAt,
-              effectId, taskId, expectedState, generation, token, taskGeneration, now] = values;
+            const [nextState, providerId, errorClass, updatedAt, resolvedAt, newLeaseGeneration,
+              effectId, taskId, expectedState, preparedGeneration, priorLeaseGeneration,
+              token, taskGeneration, now] = values;
             const row = effects.get(effectId);
             const task = tasks.get(taskId);
             if (!row || row.task_id !== taskId || row.state !== expectedState ||
-              row.attempt_generation !== generation || !task ||
+              row.attempt_generation > preparedGeneration ||
+              row.last_lease_generation > priorLeaseGeneration || !task ||
               task.status !== "processing" || task.lease_token !== token ||
               task.lease_generation !== taskGeneration || !(task.lease_expires_at > now)) {
               return { meta: { changes: 0 } };
@@ -60,7 +63,8 @@ function createDatabase() {
               (row.state === "unknown" && ["reconciled_applied", "reconciled_not_applied"].includes(nextState));
             if (!allowed) throw new Error("Invalid agent task effect state transition");
             Object.assign(row, { state: nextState, provider_operation_id: providerId ?? row.provider_operation_id,
-              error_class: errorClass, updated_at: updatedAt, resolved_at: resolvedAt });
+              error_class: errorClass, updated_at: updatedAt, resolved_at: resolvedAt,
+              last_lease_generation: newLeaseGeneration });
             return { meta: { changes: 1 } };
           }
           throw new Error("Unexpected SQL: " + normalized);
