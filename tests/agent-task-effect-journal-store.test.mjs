@@ -120,6 +120,46 @@ test("rejects a reused operation key with a conflicting fingerprint or type", as
   assert.equal(effects.size, 1);
 });
 
+test("concurrent duplicate prepares converge on one durable logical effect", async () => {
+  const { db, effects } = createDatabase();
+  const args = {
+    db, taskId: 7, operationKey: "concurrent:chapter-1:image",
+    operationType: "image.generate", requestFingerprint: fingerprintA,
+    attemptGeneration: 3, leaseToken, provider: "cloudflare_flux", now
+  };
+
+  const results = await Promise.all([
+    prepareAgentTaskEffect(args),
+    prepareAgentTaskEffect(args),
+    prepareAgentTaskEffect(args),
+    prepareAgentTaskEffect(args)
+  ]);
+
+  assert.equal(effects.size, 1);
+  assert.equal(results.filter(result => result.created).length, 1);
+  assert.equal(new Set(results.map(result => result.effect.id)).size, 1);
+  assert.ok(results.every(result => result.effect.state === "prepared"));
+});
+
+test("concurrent conflicting prepares never create two meanings for one operation key", async () => {
+  const { db, effects } = createDatabase();
+  const base = {
+    db, taskId: 7, operationKey: "concurrent:conflict",
+    operationType: "image.generate", attemptGeneration: 3, leaseToken, now
+  };
+
+  const results = await Promise.allSettled([
+    prepareAgentTaskEffect({ ...base, requestFingerprint: fingerprintA }),
+    prepareAgentTaskEffect({ ...base, requestFingerprint: fingerprintB })
+  ]);
+
+  assert.equal(effects.size, 1);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(results.filter(result => result.status === "rejected").length, 1);
+  assert.match(results.find(result => result.status === "rejected").reason.message,
+    /identity conflict/);
+});
+
 test("dispatch and applied transitions require the current live fenced lease", async () => {
   const { db, tasks } = createDatabase();
   const prepared = await prepareAgentTaskEffect({ db, taskId: 7, operationKey: "op-1",
