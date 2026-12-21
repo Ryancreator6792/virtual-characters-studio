@@ -1,0 +1,106 @@
+name: VCS Durable Side-Effect Journal D1 Proof
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "migrations/0008_durable_agent_task_effect_journal.sql"
+      - "tests/durable-side-effect-journal-migration.test.mjs"
+      - "scripts/durable-side-effect-journal-remote-check.mjs"
+      - ".github/workflows/durable-side-effect-journal-d1-proof.yml"
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Exact owner-approved confirmation phrase for isolated Nonprod D1 migration"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-durable-side-effect-journal-d1-proof
+  cancel-in-progress: false
+
+jobs:
+  local-validation:
+    name: Local Migration 0008 validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Migration 0008 SQLite tests
+        run: node --test tests/durable-side-effect-journal-migration.test.mjs
+
+      - name: Validate remote verifier syntax
+        run: node --check scripts/durable-side-effect-journal-remote-check.mjs
+
+  remote-nonprod-migration:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirmation == 'APPLY_MIGRATION_0008_TO_ISOLATED_NONPROD_D1'
+    name: Apply Migration 0008 to the isolated Nonprod proof D1 only
+    needs: local-validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment:
+      name: vcs-durable-task-stage-a1-nonprod
+    env:
+      CLOUDFLARE_ACCOUNT_ID: a1e4daaab4f7530b73066d440323d390
+      D1_DATABASE_ID: 1e6f081f-71f7-4b6e-85e4-1b04b35fce38
+      EXPECTED_DATABASE_NAME: vcs-durable-task-stage-a1-migration-proof-nonprod
+      CLOUDFLARE_D1_TEST_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify scoped D1 token exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_D1_TEST_TOKEN}" || {
+            echo "::error::The dedicated D1 test token is missing from the protected environment."
+            exit 1
+          }
+
+      - name: Verify exact D1 identity and Migration 0006 baseline (read-only)
+        run: node scripts/durable-side-effect-journal-remote-check.mjs preflight
+
+      - name: Install Wrangler without changing repository dependencies
+        run: npm install --no-save --no-package-lock wrangler@4
+
+      - name: Create temporary D1-only Wrangler config
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/vcs-side-effect-journal-proof.wrangler.jsonc <<'CONFIG'
+          {
+            "name": "vcs-side-effect-journal-proof",
+            "account_id": "a1e4daaab4f7530b73066d440323d390",
+            "d1_databases": [
+              {
+                "binding": "STAGE_A1_TEST_DB",
+                "database_name": "vcs-durable-task-stage-a1-migration-proof-nonprod",
+                "database_id": "1e6f081f-71f7-4b6e-85e4-1b04b35fce38"
+              }
+            ]
+          }
+          CONFIG
+
+      - name: Apply additive Migration 0008 to the exact isolated D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
+        run: npx wrangler d1 execute vcs-durable-task-stage-a1-migration-proof-nonprod --remote --config /tmp/vcs-side-effect-journal-proof.wrangler.jsonc --file migrations/0008_durable_agent_task_effect_journal.sql
+
+      - name: Verify journal schema, legacy preservation, and foreign keys
+        run: node scripts/durable-side-effect-journal-remote-check.mjs verify

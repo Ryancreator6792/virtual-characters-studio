@@ -155,6 +155,12 @@ jobs:
       - name: Run Durable Task Lease Store tests
         run: node --experimental-default-type=module tests/agent-task-lease-store.test.mjs
 
+      - name: Run Durable Side-Effect Journal Migration tests
+        run: node --test tests/durable-side-effect-journal-migration.test.mjs
+
+      - name: Validate Durable Side-Effect Journal remote verifier
+        run: node --check scripts/durable-side-effect-journal-remote-check.mjs
+
       - name: Run Durable Side-Effect Journal Store tests
         run: node --experimental-default-type=module tests/agent-task-effect-journal-store.test.mjs
 
