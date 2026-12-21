@@ -68,11 +68,13 @@ const EFFECT_COLUMNS = `
 
 export async function prepareAgentTaskEffect({
   db, taskId, operationKey, operationType, requestFingerprint,
-  attemptGeneration, provider = null, correlationId = null, now = Date.now()
+  attemptGeneration, leaseToken, provider = null, correlationId = null, now = Date.now()
 } = {}) {
   validateDatabase(db);
   positiveInteger(taskId, "taskId");
   positiveInteger(attemptGeneration, "attemptGeneration");
+  const token = requiredText(leaseToken, "leaseToken", 128);
+  if (token.length < 16) throw new Error("leaseToken must contain at least 16 characters.");
   const key = requiredText(operationKey, "operationKey", 256);
   const type = requiredText(operationType, "operationType", 80);
   if (typeof requestFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(requestFingerprint)) {
@@ -86,11 +88,19 @@ export async function prepareAgentTaskEffect({
     INSERT INTO agent_task_effects (
       task_id, operation_key, operation_type, request_fingerprint,
       provider, attempt_generation, state, correlation_id, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'prepared', ?, ?, ?)
+    )
+    SELECT ?, ?, ?, ?, ?, ?, 'prepared', ?, ?, ?
+    WHERE EXISTS (
+      SELECT 1 FROM agent_tasks
+      WHERE id = ? AND status = 'processing'
+        AND lease_token = ? AND lease_generation = ?
+        AND lease_expires_at > ?
+    )
     ON CONFLICT(task_id, operation_key) DO NOTHING
   `).bind(
     taskId, key, type, requestFingerprint, safeProvider,
-    attemptGeneration, safeCorrelationId, at, at
+    attemptGeneration, safeCorrelationId, at, at,
+    taskId, token, attemptGeneration, at
   ).run();
 
   const row = await db.prepare(`
@@ -103,6 +113,9 @@ export async function prepareAgentTaskEffect({
   if (!row) throw new Error("Effect preparation did not produce a durable record.");
   if (row.operation_type !== type || row.request_fingerprint !== requestFingerprint) {
     throw new Error("Effect identity conflict: operation key already exists with a different request.");
+  }
+  if (row.attempt_generation !== attemptGeneration) {
+    throw new Error("Effect lease generation mismatch; a prepared effect must be safely adopted before use.");
   }
   return { created: Number(insertResult?.meta?.changes ?? 0) === 1, effect: normalizeEffect(row) };
 }
