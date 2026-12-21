@@ -27,7 +27,12 @@ function createDatabase() {
         bind(...args) { values = args; return this; },
         async run() {
           if (normalized.startsWith("INSERT INTO agent_task_effects")) {
-            const [taskId, key, type, fingerprint, provider, generation, correlation, createdAt, updatedAt] = values;
+            const [taskId, key, type, fingerprint, provider, generation, correlation, createdAt, updatedAt,
+              guardedTaskId, token, guardedGeneration, now] = values;
+            const task = tasks.get(guardedTaskId);
+            if (!task || task.id !== taskId || task.status !== "processing" ||
+              task.lease_token !== token || task.lease_generation !== guardedGeneration ||
+              !(task.lease_expires_at > now)) return { meta: { changes: 0 } };
             const existing = [...effects.values()].find(row => row.task_id === taskId && row.operation_key === key);
             if (existing) return { meta: { changes: 0 } };
             effects.set(nextId, {
@@ -87,7 +92,7 @@ const now = "2026-12-21T16:00:00.000Z";
 test("prepares one durable logical effect and returns it on duplicate request", async () => {
   const { db, effects } = createDatabase();
   const args = { db, taskId: 7, operationKey: "story:chapter-1:image", operationType: "image.generate",
-    requestFingerprint: fingerprintA, attemptGeneration: 3, provider: "cloudflare_flux",
+    requestFingerprint: fingerprintA, attemptGeneration: 3, leaseToken, provider: "cloudflare_flux",
     correlationId: "corr-123", now };
   const first = await prepareAgentTaskEffect(args);
   const second = await prepareAgentTaskEffect(args);
@@ -101,7 +106,7 @@ test("prepares one durable logical effect and returns it on duplicate request", 
 test("rejects a reused operation key with a conflicting fingerprint or type", async () => {
   const { db, effects } = createDatabase();
   const base = { db, taskId: 7, operationKey: "stable-key", operationType: "image.generate",
-    requestFingerprint: fingerprintA, attemptGeneration: 3, now };
+    requestFingerprint: fingerprintA, attemptGeneration: 3, leaseToken, now };
   await prepareAgentTaskEffect(base);
   await assert.rejects(() => prepareAgentTaskEffect({ ...base, requestFingerprint: fingerprintB }),
     /identity conflict/);
@@ -114,7 +119,7 @@ test("dispatch and applied transitions require the current live fenced lease", a
   const { db, tasks } = createDatabase();
   const prepared = await prepareAgentTaskEffect({ db, taskId: 7, operationKey: "op-1",
     operationType: "provider.request", requestFingerprint: fingerprintA,
-    attemptGeneration: 3, now });
+    attemptGeneration: 3, leaseToken, now });
   const dispatch = await transitionAgentTaskEffect({ db, taskId: 7, effectId: prepared.effect.id,
     leaseToken, leaseGeneration: 3, expectedState: "prepared", nextState: "dispatching", now });
   assert.equal(dispatch.transitioned, true);
@@ -134,7 +139,7 @@ test("unknown outcome can only be resolved through reconciliation states", async
   const { db } = createDatabase();
   const prepared = await prepareAgentTaskEffect({ db, taskId: 7, operationKey: "op-2",
     operationType: "provider.request", requestFingerprint: fingerprintA,
-    attemptGeneration: 3, now });
+    attemptGeneration: 3, leaseToken, now });
   await transitionAgentTaskEffect({ db, taskId: 7, effectId: prepared.effect.id,
     leaseToken, leaseGeneration: 3, expectedState: "prepared", nextState: "dispatching", now });
   const unknown = await transitionAgentTaskEffect({ db, taskId: 7, effectId: prepared.effect.id,
@@ -152,7 +157,7 @@ test("lists and reads effects without exposing secret or raw response fields", a
   const { db } = createDatabase();
   await prepareAgentTaskEffect({ db, taskId: 7, operationKey: "op-3",
     operationType: "provider.request", requestFingerprint: fingerprintA,
-    attemptGeneration: 3, now });
+    attemptGeneration: 3, leaseToken, now });
   const row = await getAgentTaskEffect({ db, taskId: 7, operationKey: "op-3" });
   const list = await listAgentTaskEffects({ db, taskId: 7 });
   assert.equal(row.operationKey, "op-3");
@@ -165,9 +170,9 @@ test("rejects malformed inputs before writing", async () => {
   const { db, effects } = createDatabase();
   await assert.rejects(() => prepareAgentTaskEffect({ db, taskId: 7, operationKey: "op",
     operationType: "image.generate", requestFingerprint: "not-a-hash",
-    attemptGeneration: 3, now }), /SHA-256/);
+    attemptGeneration: 3, leaseToken, now }), /SHA-256/);
   await assert.rejects(() => prepareAgentTaskEffect({ db, taskId: 0, operationKey: "op",
     operationType: "image.generate", requestFingerprint: fingerprintA,
-    attemptGeneration: 3, now }), /positive integer/);
+    attemptGeneration: 3, leaseToken, now }), /positive integer/);
   assert.equal(effects.size, 0);
 });
