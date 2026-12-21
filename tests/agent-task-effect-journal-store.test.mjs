@@ -166,6 +166,16 @@ test("lists and reads effects without exposing secret or raw response fields", a
   assert.equal("apiKey" in row, false);
 });
 
+test("does not prepare an effect under a stale or expired lease", async () => {
+  const { db, tasks, effects } = createDatabase();
+  tasks.get(7).lease_generation = 4;
+  await assert.rejects(() => prepareAgentTaskEffect({
+    db, taskId: 7, operationKey: "stale-op", operationType: "provider.request",
+    requestFingerprint: fingerprintA, attemptGeneration: 3, leaseToken, now
+  }), /did not produce a durable record/);
+  assert.equal(effects.size, 0);
+});
+
 test("rejects malformed inputs before writing", async () => {
   const { db, effects } = createDatabase();
   await assert.rejects(() => prepareAgentTaskEffect({ db, taskId: 7, operationKey: "op",
