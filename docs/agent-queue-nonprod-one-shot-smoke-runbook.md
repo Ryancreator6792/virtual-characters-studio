@@ -128,3 +128,24 @@ Stop immediately, preserve evidence, and make no further remote writes if any of
 - The dedicated consumer source/configuration are merged, but the consumer has not been deployed or attached.
 - The protected GitHub Environment and temporary token setup must be verified before any smoke-test run.
 - No Worker deployment, live Queue activation, one-shot smoke test, scheduled dispatch activation, or Production change is authorized by this runbook.
+
+
+## Verified execution record — 2026-12-21
+
+A single manually dispatched Nonprod smoke test completed successfully on 2026-12-21.
+
+- GitHub Actions run: [50785026852](https://github.com/Ryancreator6792/virtual-characters-studio/actions/runs/50785026852)
+- Source commit: `a630a140f6ec58be6d8c4f8949149445cf340b1a`
+- Workflow conclusion: `success`; job `Publish and verify one synthetic Nonprod observer task`: `success`.
+- Safety tests: 13 passed, 0 failed.
+- Runtime result: `published_acknowledged_and_consumer_completed`.
+- Published messages: exactly 1.
+- Run ID: `50785026852`; task ID: `105`; event ID: `evt_vcs_oneshot_50785026852`.
+- Verified target identities remained the fixed Nonprod account, D1, Queue, and consumer Worker listed above.
+- The runner observed the outbox acknowledged as delivered, inbox processed with outcome executed, and task completed before returning success.
+
+This proves one bounded end-to-end execution for the fixed read-only System Observer task. It does not prove outage recovery, duplicate-delivery behavior against a live outage, scheduled dispatch, general task execution, paid-provider handling, or Production readiness. The outbox cron Worker remains undeployed and automatic/scheduled dispatch remains disabled.
+
+## Follow-up security cleanup
+
+The smoke test used the protected GitHub Environment secret `CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN`. After confirming the token is no longer needed, the owner/operator should revoke the short-lived Cloudflare token and remove the GitHub Environment secret. This runbook update does not perform that credential operation.
