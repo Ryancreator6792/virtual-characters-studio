@@ -96,6 +96,7 @@ test("does not persist if audit formatting violates privacy envelope", async () 
   await assert.rejects(runDurableRecoveryPreviewWithAudit({
     db,
     scanCandidates: async () => scan,
+    validateCandidates: async () => validation,
     formatAudit: () => ({ ...audit, sensitivePayloadsIncluded: true }),
     persist: async () => { persisted = true; }
   }), /invalid envelope/);
