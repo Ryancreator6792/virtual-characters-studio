@@ -167,6 +167,9 @@ jobs:
       - name: Run Durable Side-Effect Journal real SQLite integration tests
         run: node --test tests/agent-task-effect-journal-sqlite-integration.test.mjs
 
+      - name: Run Durable Task process-restart SQLite integration tests
+        run: node --test tests/agent-task-process-restart-sqlite-integration.test.mjs
+
       - name: Run Journal-Derived Side-Effect Outcome tests
         run: node --experimental-default-type=module tests/agent-task-side-effect-outcome.test.mjs
 
