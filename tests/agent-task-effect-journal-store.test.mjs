@@ -91,7 +91,7 @@ test("prepares one durable logical effect and returns it on duplicate request", 
     correlationId: "corr-123", now };
   const first = await prepareAgentTaskEffect(args);
   const second = await prepareAgentTaskEffect(args);
-  assert.equal(first.effect.id, second.effect.id);
+  assert.equal(first.created, true);\n  assert.equal(second.created, false);\n  assert.equal(first.effect.id, second.effect.id);
   assert.equal(first.effect.state, "prepared");
   assert.equal(effects.size, 1);
 });
