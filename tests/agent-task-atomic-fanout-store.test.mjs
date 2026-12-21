@@ -147,7 +147,7 @@ test("stale lease makes no partial changes", async () => {
 });
 
 
-test("event identity collision with a different lease generation rejects without writes", async () => {
+test("replay accepts matching event provenance from an earlier lease generation", async () => {
   const { native, db } = setup();
   const plan = makePlan();
   const child = plan.children[0];
@@ -155,12 +155,11 @@ test("event identity collision with a different lease generation rejects without
     .run(child.agentId, child.taskType, child.inputDataJson, child.priority, child.idempotencyScope, child.idempotencyKey, child.requestFingerprint);
   native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type, lease_generation, stage_key, correlation_id, details_json) VALUES (?, 2, ?, 3, ?, ?, ?)")
     .run(child.eventId, child.eventType, plan.stage.key, String(plan.parent.taskId), child.eventDetails);
-  await assert.rejects(
-    () => commitAtomicAgentTaskFanOut({ db, plan, now: "2026-12-19T10:00:00.000Z" }),
-    /event\/outbox identity conflicts/
-  );
-  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, null);
-  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  const result = await commitAtomicAgentTaskFanOut({ db, plan, now: "2026-12-19T10:00:00.000Z" });
+  assert.equal(result.committed, true);
+  assert.equal(native.prepare("SELECT stage_key FROM agent_tasks WHERE id=1").get().stage_key, plan.stage.key);
+  assert.equal(native.prepare("SELECT lease_generation FROM agent_task_events WHERE event_id = ?").get(child.eventId).lease_generation, 3);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 1);
   native.close();
 });
 
