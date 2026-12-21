@@ -250,6 +250,41 @@ test("stale or expired workers cannot complete a task", async () => {
   assert.equal(rows.get(1).status, "processing");
 });
 
+test("worker interruption preserves the last checkpoint and fences expired completion", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+
+  const checkpoint = {
+    completedSections: ["hook", "outline"],
+    nextSection: "draft",
+    resumeContractVersion: "1"
+  };
+  const saved = await checkpointAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token,
+    leaseGeneration: acquired.lease.generation,
+    stageKey: "story-draft",
+    stageVersion: "1",
+    checkpoint,
+    now: fixedNow + 1000
+  });
+  assert.equal(saved.checkpointed, true);
+
+  // Simulate process loss: the worker returns only after its lease expired.
+  await assert.rejects(() => completeAgentTaskWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token,
+    leaseGeneration: acquired.lease.generation,
+    outputData: { result: "must-not-commit" },
+    now: fixedNow + 61000
+  }), /lease is stale/);
+
+  assert.equal(rows.get(1).status, "processing");
+  assert.equal(rows.get(1).output_data, null);
+  assert.deepEqual(JSON.parse(rows.get(1).checkpoint_json), checkpoint);
+  assert.equal(rows.get(1).lease_token, acquired.lease.token);
+});
+
 test("only the current live lease can complete and releases its token", async () => {
   const { db, rows } = createDatabase();
   const acquired = await claim(db);
