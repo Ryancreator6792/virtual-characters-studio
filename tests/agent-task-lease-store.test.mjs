@@ -605,7 +605,6 @@ test("expired safe lease is atomically fenced and scheduled for retry", async ()
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "not_applied",
     random: () => 0.5
   });
   assert.equal(result.recovered, true);
@@ -626,7 +625,6 @@ test("expired ambiguous lease is fenced into reconciliation, never queued", asyn
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "unknown"
   });
   assert.equal(result.recovered, true);
   assert.equal(result.decision, "awaiting_reconciliation");
@@ -644,7 +642,6 @@ test("expired lease at retry limit is fenced into dead letter", async () => {
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "none"
   });
   assert.equal(result.recovered, true);
   assert.equal(result.decision, "dead_letter");
@@ -659,7 +656,14 @@ test("expired lease recovery fails closed when the durable journal cannot be rea
     lease_token: "old-lease-token-123456", lease_generation: 2,
     lease_expires_at: "2026-12-20T00:00:00.000Z"
   });
-  db.prepare = () => ({ bind() { return this; }, async all() { throw new Error("journal unavailable"); } });
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (String(sql).includes("FROM agent_task_effects")) {
+      statement.all = async () => { throw new Error("journal unavailable"); };
+    }
+    return statement;
+  };
   await assert.rejects(() => recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z"
@@ -675,7 +679,6 @@ test("active lease is not changed by expired lease recovery", async () => {
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "none"
   });
   assert.equal(result.recovered, false);
   assert.equal(result.reason, "lease_active");
@@ -699,7 +702,6 @@ test("expired recovery loses safely to a concurrent heartbeat", async () => {
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "not_applied"
   });
 
   assert.equal(result.recovered, false);
@@ -727,7 +729,6 @@ test("expired recovery loses safely when another owner changes lease identity", 
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "not_applied"
   });
 
   assert.equal(result.recovered, false);
@@ -749,7 +750,6 @@ test("recovered lease fences every stale worker mutation", async () => {
   const recovered = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "not_applied"
   });
   assert.equal(recovered.recovered, true);
   assert.equal(rows.get(1).status, "queued");
