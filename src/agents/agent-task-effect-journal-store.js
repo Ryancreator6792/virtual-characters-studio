@@ -51,6 +51,7 @@ function normalizeEffect(row) {
     provider: row.provider,
     providerOperationId: row.provider_operation_id,
     attemptGeneration: row.attempt_generation,
+    lastLeaseGeneration: row.last_lease_generation,
     state: row.state,
     correlationId: row.correlation_id,
     errorClass: row.error_class,
@@ -62,7 +63,7 @@ function normalizeEffect(row) {
 
 const EFFECT_COLUMNS = `
   id, task_id, operation_key, operation_type, request_fingerprint,
-  provider, provider_operation_id, attempt_generation, state,
+  provider, provider_operation_id, attempt_generation, last_lease_generation, state,
   correlation_id, error_class, created_at, updated_at, resolved_at
 `;
 
@@ -87,9 +88,9 @@ export async function prepareAgentTaskEffect({
   const insertResult = await db.prepare(`
     INSERT INTO agent_task_effects (
       task_id, operation_key, operation_type, request_fingerprint,
-      provider, attempt_generation, state, correlation_id, created_at, updated_at
+      provider, attempt_generation, last_lease_generation, state, correlation_id, created_at, updated_at
     )
-    SELECT ?, ?, ?, ?, ?, ?, 'prepared', ?, ?, ?
+    SELECT ?, ?, ?, ?, ?, ?, ?, 'prepared', ?, ?, ?
     WHERE EXISTS (
       SELECT 1 FROM agent_tasks
       WHERE id = ? AND status = 'processing'
@@ -99,7 +100,7 @@ export async function prepareAgentTaskEffect({
     ON CONFLICT(task_id, operation_key) DO NOTHING
   `).bind(
     taskId, key, type, requestFingerprint, safeProvider,
-    attemptGeneration, safeCorrelationId, at, at,
+    attemptGeneration, attemptGeneration, safeCorrelationId, at, at,
     taskId, token, attemptGeneration, at
   ).run();
 
@@ -114,8 +115,8 @@ export async function prepareAgentTaskEffect({
   if (row.operation_type !== type || row.request_fingerprint !== requestFingerprint) {
     throw new Error("Effect identity conflict: operation key already exists with a different request.");
   }
-  if (row.attempt_generation !== attemptGeneration) {
-    throw new Error("Effect lease generation mismatch; a prepared effect must be safely adopted before use.");
+  if (row.attempt_generation > attemptGeneration || row.last_lease_generation > attemptGeneration) {
+    throw new Error("Effect belongs to a newer lease generation and cannot be adopted by this worker.");
   }
   return { created: Number(insertResult?.meta?.changes ?? 0) === 1, effect: normalizeEffect(row) };
 }
@@ -146,8 +147,9 @@ export async function transitionAgentTaskEffect({
   const result = await db.prepare(`
     UPDATE agent_task_effects
     SET state = ?, provider_operation_id = COALESCE(?, provider_operation_id),
-        error_class = ?, updated_at = ?, resolved_at = ?
-    WHERE id = ? AND task_id = ? AND state = ? AND attempt_generation = ?
+        error_class = ?, updated_at = ?, resolved_at = ?, last_lease_generation = ?
+    WHERE id = ? AND task_id = ? AND state = ?
+      AND attempt_generation <= ? AND last_lease_generation <= ?
       AND EXISTS (
         SELECT 1 FROM agent_tasks
         WHERE agent_tasks.id = agent_task_effects.task_id
@@ -157,8 +159,8 @@ export async function transitionAgentTaskEffect({
           AND agent_tasks.lease_expires_at > ?
       )
   `).bind(
-    nextState, providerId, safeErrorClass, at, resolvedAt,
-    effectId, taskId, expectedState, leaseGeneration,
+    nextState, providerId, safeErrorClass, at, resolvedAt, leaseGeneration,
+    effectId, taskId, expectedState, leaseGeneration, leaseGeneration,
     token, leaseGeneration, at
   ).run();
 
