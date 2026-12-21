@@ -1,0 +1,39 @@
+name: VCS Durable Recovery Preview Audit Integration Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-recovery-preview-audit.js"
+      - "tests/agent-task-recovery-preview-audit.test.mjs"
+      - "docs/durable-task-recovery-preview-audit-integration.md"
+      - ".github/workflows/durable-recovery-preview-audit-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-recovery-preview-audit.js"
+      - "tests/agent-task-recovery-preview-audit.test.mjs"
+      - "docs/durable-task-recovery-preview-audit-integration.md"
+      - ".github/workflows/durable-recovery-preview-audit-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-durable-recovery-preview-audit
+  cancel-in-progress: false
+
+jobs:
+  preview-audit-tests:
+    name: Validate controlled preview audit integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run preview audit integration tests
+        run: node --test tests/agent-task-recovery-preview-audit.test.mjs
