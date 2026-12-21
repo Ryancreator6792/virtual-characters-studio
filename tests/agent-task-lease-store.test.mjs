@@ -313,6 +313,18 @@ test("schedules a bounded retry only for a known-safe transient outcome", async 
   assert.equal(due.lease.generation, 2);
 });
 
+test("requires an explicit side-effect outcome before retry scheduling", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  await assert.rejects(() => scheduleAgentTaskRetryWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    errorMessage: "Temporary failure",
+    now: fixedNow + 1000
+  }), /must be explicitly provided/);
+  assert.equal(rows.get(1).status, "processing");
+});
+
 test("ambiguous side-effect outcomes are not automatically retried", async () => {
   const { db, rows } = createDatabase();
   const acquired = await claim(db);
