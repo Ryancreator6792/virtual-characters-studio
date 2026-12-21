@@ -2,6 +2,11 @@ const EFFECT_STATES = new Set([
   "prepared", "dispatching", "applied", "not_applied",
   "unknown", "reconciled_applied", "reconciled_not_applied"
 ]);
+const ALLOWED_TRANSITIONS = {
+  prepared: new Set(["dispatching", "not_applied"]),
+  dispatching: new Set(["applied", "not_applied", "unknown"]),
+  unknown: new Set(["reconciled_applied", "reconciled_not_applied"])
+};
 
 function validateDatabase(db) {
   if (!db || typeof db.prepare !== "function") {
@@ -77,7 +82,7 @@ export async function prepareAgentTaskEffect({
   const safeCorrelationId = correlationId == null ? null : requiredText(correlationId, "correlationId", 128);
   const at = normalizeTimestamp(now);
 
-  await db.prepare(`
+  const insertResult = await db.prepare(`
     INSERT INTO agent_task_effects (
       task_id, operation_key, operation_type, request_fingerprint,
       provider, attempt_generation, state, correlation_id, created_at, updated_at
@@ -115,6 +120,9 @@ export async function transitionAgentTaskEffect({
   if (token.length < 16) throw new Error("leaseToken must contain at least 16 characters.");
   if (!EFFECT_STATES.has(expectedState) || !EFFECT_STATES.has(nextState)) {
     throw new Error("Effect state is invalid.");
+  }
+  if (!ALLOWED_TRANSITIONS[expectedState]?.has(nextState)) {
+    return { transitioned: false, reason: "invalid_transition" };
   }
   const providerId = providerOperationId == null ? null : requiredText(providerOperationId, "providerOperationId", 256);
   const safeErrorClass = errorClass == null ? null : requiredText(errorClass, "errorClass", 80);
