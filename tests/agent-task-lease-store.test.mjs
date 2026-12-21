@@ -49,6 +49,9 @@ function createDatabase(seed = {}) {
       return {
         bind(...args) { values = args; return this; },
         async run() {
+          if (typeof db.beforeRun === "function") {
+            await db.beforeRun(normalized, values, rows);
+          }
           const id = normalized.includes("WHERE id = ?") ? values.find((v, i) => {
             return Number.isSafeInteger(v) && v === 1;
           }) : null;
@@ -668,4 +671,110 @@ test("active lease is not changed by expired lease recovery", async () => {
   assert.equal(result.recovered, false);
   assert.equal(result.reason, "lease_active");
   assert.equal(result.task.leaseGeneration, 2);
+});
+
+
+test("expired recovery loses safely to a concurrent heartbeat", async () => {
+  const { db, rows } = createDatabase({
+    status: "processing", attempts: 1,
+    lease_token: "old-lease-token-123456", lease_generation: 4,
+    lease_expires_at: "2026-12-20T00:00:00.000Z"
+  });
+  db.beforeRun = normalized => {
+    if (normalized.includes("SET status = ?, recovery_state = ?, next_attempt_at = ?")) {
+      rows.get(1).lease_expires_at = "2026-12-20T00:05:00.000Z";
+      rows.get(1).heartbeat_at = "2026-12-20T00:04:00.000Z";
+    }
+  };
+
+  const result = await recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "not_applied"
+  });
+
+  assert.equal(result.recovered, false);
+  assert.equal(result.reason, "lease_changed_or_already_recovered");
+  assert.equal(rows.get(1).status, "processing");
+  assert.equal(rows.get(1).lease_generation, 4);
+  assert.equal(rows.get(1).lease_token, "old-lease-token-123456");
+  assert.equal(rows.get(1).lease_expires_at, "2026-12-20T00:05:00.000Z");
+});
+
+test("expired recovery loses safely when another owner changes lease identity", async () => {
+  const { db, rows } = createDatabase({
+    status: "processing", attempts: 1,
+    lease_token: "old-lease-token-123456", lease_generation: 4,
+    lease_expires_at: "2026-12-20T00:00:00.000Z"
+  });
+  db.beforeRun = normalized => {
+    if (normalized.includes("SET status = ?, recovery_state = ?, next_attempt_at = ?")) {
+      rows.get(1).lease_token = tokenB;
+      rows.get(1).lease_generation = 5;
+      rows.get(1).lease_expires_at = "2026-12-20T00:05:00.000Z";
+    }
+  };
+
+  const result = await recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "not_applied"
+  });
+
+  assert.equal(result.recovered, false);
+  assert.equal(result.reason, "lease_changed_or_already_recovered");
+  assert.equal(rows.get(1).status, "processing");
+  assert.equal(rows.get(1).lease_generation, 5);
+  assert.equal(rows.get(1).lease_token, tokenB);
+});
+
+test("recovered lease fences every stale worker mutation", async () => {
+  const { db, rows } = createDatabase({
+    status: "processing", attempts: 1,
+    lease_token: "old-lease-token-123456", lease_generation: 4,
+    lease_expires_at: "2026-12-20T00:00:00.000Z",
+    checkpoint_json: '{"completedSections":["outline"]}',
+    stage_key: "story-draft",
+    stage_version: "1"
+  });
+  const recovered = await recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: "2026-12-20T00:01:00.000Z",
+    sideEffectOutcome: "not_applied"
+  });
+  assert.equal(recovered.recovered, true);
+  assert.equal(rows.get(1).status, "queued");
+  assert.equal(rows.get(1).lease_token, null);
+  assert.equal(rows.get(1).lease_generation, 5);
+
+  const staleIdentity = {
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: "old-lease-token-123456", leaseGeneration: 4
+  };
+  const heartbeat = await heartbeatAgentTaskLease({
+    ...staleIdentity, now: Date.parse("2026-12-20T00:02:00.000Z")
+  });
+  assert.equal(heartbeat.renewed, false);
+
+  const checkpoint = await checkpointAgentTaskLease({
+    ...staleIdentity,
+    stageKey: "story-draft", stageVersion: "1",
+    checkpoint: { completedSections: ["tampered"] },
+    now: "2026-12-20T00:02:00.000Z"
+  });
+  assert.equal(checkpoint.checkpointed, false);
+
+  await assert.rejects(() => completeAgentTaskWithLease({
+    ...staleIdentity, outputData: { result: "stale" },
+    now: "2026-12-20T00:02:00.000Z"
+  }), /lease is stale/);
+  await assert.rejects(() => failAgentTaskWithLease({
+    ...staleIdentity, errorMessage: "stale failure",
+    now: "2026-12-20T00:02:00.000Z"
+  }), /lease is stale/);
+
+  assert.equal(rows.get(1).status, "queued");
+  assert.equal(rows.get(1).recovery_state, "retry_wait");
+  assert.equal(rows.get(1).lease_generation, 5);
+  assert.equal(rows.get(1).checkpoint_json, '{"completedSections":["outline"]}');
 });
