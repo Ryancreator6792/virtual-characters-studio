@@ -39,7 +39,8 @@ function createHarness(overrides = {}) {
       return apiResponse({ queue_name: "vcs-agent-task-dispatch-nonprod", queue_id: QUEUE_ID });
     }
     if (url.endsWith(`/queues/${QUEUE_ID}/consumers`) && method === "GET") {
-      return apiResponse([{ type: "worker", script_name: "vcs-agent-queue-consumer-nonprod" }]);
+      const field = overrides.consumerField ?? "script";
+      return apiResponse([{ type: "worker", [field]: "vcs-agent-queue-consumer-nonprod" }]);
     }
     if (url.endsWith(`/queues/${QUEUE_ID}/metrics`) && method === "GET") {
       return apiResponse({ backlog_count: overrides.backlogCount ?? 0, backlog_bytes: 0, oldest_message_timestamp_ms: 0 });
@@ -198,6 +199,45 @@ test("stops before D1 access when the fixed D1 identity does not match", async (
     /D1 identity does not match/
   );
   assert.equal(harness.calls.some(call => call.url.includes("/d1/database/") && call.url.endsWith("/query")), false);
+});
+
+
+test("accepts the Cloudflare consumer inventory script field", async () => {
+  const harness = createHarness({ consumerField: "script" });
+  const result = await runNonprodAgentQueueOneShot({
+    ...baseInput,
+    fetchImpl: harness.fetchImpl
+  });
+  assert.equal(result.status, "published_acknowledged_and_consumer_completed");
+});
+
+test("retains compatibility with the script_name consumer inventory field", async () => {
+  const harness = createHarness({ consumerField: "script_name" });
+  const result = await runNonprodAgentQueueOneShot({
+    ...baseInput,
+    fetchImpl: harness.fetchImpl
+  });
+  assert.equal(result.status, "published_acknowledged_and_consumer_completed");
+});
+
+test("rejects conflicting consumer script identifiers", async () => {
+  const harness = createHarness();
+  const fetchImpl = async (url, options = {}) => {
+    if (url.endsWith(`/queues/${QUEUE_ID}/consumers`)) {
+      return apiResponse([{
+        type: "worker",
+        script: "unexpected-worker",
+        script_name: "vcs-agent-queue-consumer-nonprod"
+      }]);
+    }
+    return harness.fetchImpl(url, options);
+  };
+  await assert.rejects(
+    runNonprodAgentQueueOneShot({ ...baseInput, fetchImpl }),
+    /consumer Worker is not attached/
+  );
+  assert.equal(harness.calls.some(call => call.body?.batch), false);
+  assert.equal(harness.calls.some(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`)), false);
 });
 
 test("stops before D1 writes when the fixed consumer is not attached", async () => {
