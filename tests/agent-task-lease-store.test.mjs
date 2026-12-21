@@ -14,6 +14,7 @@ import {
 } from "../src/agents/agent-task-lease-store.js";
 
 function createDatabase(seed = {}) {
+  const effectRows = seed.effects ?? [];
   const rows = new Map([[1, {
     id: 1,
     project_id: null,
@@ -142,6 +143,10 @@ function createDatabase(seed = {}) {
           }
           throw new Error("Unexpected SQL: " + normalized);
         },
+        async all() {
+          if (normalized.includes("FROM agent_task_effects")) return { results: effectRows };
+          throw new Error("Unexpected ALL: " + normalized);
+        },
         async first() {
           const id = values[0];
           const row = rows.get(id);
@@ -155,6 +160,7 @@ function createDatabase(seed = {}) {
       };
     }
   };
+  db.effectRows = effectRows;
   return { db, rows };
 }
 
@@ -588,6 +594,7 @@ test("expired lease classification fails closed without explicit outcome", () =>
 
 test("expired safe lease is atomically fenced and scheduled for retry", async () => {
   const { db } = createDatabase({
+    effects: [{ state: "not_applied" }],
     status: "processing",
     attempts: 1,
     recovery_state: "ready",
@@ -598,7 +605,6 @@ test("expired safe lease is atomically fenced and scheduled for retry", async ()
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "not_applied",
     random: () => 0.5
   });
   assert.equal(result.recovered, true);
@@ -611,6 +617,7 @@ test("expired safe lease is atomically fenced and scheduled for retry", async ()
 
 test("expired ambiguous lease is fenced into reconciliation, never queued", async () => {
   const { db } = createDatabase({
+    effects: [{ state: "unknown" }],
     status: "processing", attempts: 1,
     lease_token: "old-lease-token-123456", lease_generation: 7,
     lease_expires_at: "2026-12-20T00:00:00.000Z"
@@ -618,7 +625,6 @@ test("expired ambiguous lease is fenced into reconciliation, never queued", asyn
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "unknown"
   });
   assert.equal(result.recovered, true);
   assert.equal(result.decision, "awaiting_reconciliation");
@@ -636,7 +642,6 @@ test("expired lease at retry limit is fenced into dead letter", async () => {
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "none"
   });
   assert.equal(result.recovered, true);
   assert.equal(result.decision, "dead_letter");
@@ -645,16 +650,24 @@ test("expired lease at retry limit is fenced into dead letter", async () => {
   assert.equal(result.task.leaseGeneration, 3);
 });
 
-test("expired lease recovery fails closed without side-effect evidence", async () => {
+test("expired lease recovery fails closed when the durable journal cannot be read", async () => {
   const { db } = createDatabase({
     status: "processing", attempts: 1,
     lease_token: "old-lease-token-123456", lease_generation: 2,
     lease_expires_at: "2026-12-20T00:00:00.000Z"
   });
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (String(sql).includes("FROM agent_task_effects")) {
+      statement.all = async () => { throw new Error("journal unavailable"); };
+    }
+    return statement;
+  };
   await assert.rejects(() => recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z"
-  }), /must be explicitly provided/);
+  }), /journal unavailable/);
 });
 
 test("active lease is not changed by expired lease recovery", async () => {
@@ -666,7 +679,6 @@ test("active lease is not changed by expired lease recovery", async () => {
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "none"
   });
   assert.equal(result.recovered, false);
   assert.equal(result.reason, "lease_active");
@@ -690,7 +702,6 @@ test("expired recovery loses safely to a concurrent heartbeat", async () => {
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "not_applied"
   });
 
   assert.equal(result.recovered, false);
@@ -718,7 +729,6 @@ test("expired recovery loses safely when another owner changes lease identity", 
   const result = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "not_applied"
   });
 
   assert.equal(result.recovered, false);
@@ -740,7 +750,6 @@ test("recovered lease fences every stale worker mutation", async () => {
   const recovered = await recoverExpiredAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     now: "2026-12-20T00:01:00.000Z",
-    sideEffectOutcome: "not_applied"
   });
   assert.equal(recovered.recovered, true);
   assert.equal(rows.get(1).status, "queued");
@@ -777,4 +786,39 @@ test("recovered lease fences every stale worker mutation", async () => {
   assert.equal(rows.get(1).recovery_state, "retry_wait");
   assert.equal(rows.get(1).lease_generation, 5);
   assert.equal(rows.get(1).checkpoint_json, '{"completedSections":["outline"]}');
+});
+
+
+test("expired recovery derives prepared effects as not-started and ignores caller outcome", async () => {
+  const { db } = createDatabase({
+    effects: [{ state: "prepared" }],
+    status: "processing", attempts: 1,
+    lease_token: "old-lease-token-123456", lease_generation: 3,
+    lease_expires_at: "2026-12-20T00:00:00.000Z"
+  });
+  const result = await recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    now: "2026-12-20T00:01:00.000Z", sideEffectOutcome: "unknown", random: () => 0.5
+  });
+  assert.equal(result.recovered, true);
+  assert.equal(result.sideEffectOutcome, "not_started");
+  assert.equal(result.effectCount, 1);
+  assert.equal(result.unresolvedEffectCount, 0);
+  assert.equal(result.decision, "reclaim_ready");
+});
+
+test("expired recovery treats any dispatched unknown effect as reconciliation-required", async () => {
+  const { db } = createDatabase({
+    effects: [{ state: "applied" }, { state: "unknown" }],
+    status: "processing", attempts: 1,
+    lease_token: "old-lease-token-123456", lease_generation: 3,
+    lease_expires_at: "2026-12-20T00:00:00.000Z"
+  });
+  const result = await recoverExpiredAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter", now: "2026-12-20T00:01:00.000Z"
+  });
+  assert.equal(result.recovered, true);
+  assert.equal(result.sideEffectOutcome, "unknown");
+  assert.equal(result.unresolvedEffectCount, 1);
+  assert.equal(result.decision, "awaiting_reconciliation");
 });

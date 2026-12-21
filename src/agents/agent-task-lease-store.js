@@ -4,6 +4,7 @@ import {
   classifyTaskFailure,
   classifyExpiredTaskLease
 } from "./agent-task-recovery-policy.js";
+import { getAgentTaskSideEffectOutcome } from "./agent-task-side-effect-outcome.js";
 
 const MAX_CHECKPOINT_LENGTH = 16000;
 const MAX_OUTPUT_LENGTH = 50000;
@@ -521,7 +522,6 @@ export async function recoverExpiredAgentTaskLease({
   taskId,
   agentId,
   now = Date.now(),
-  sideEffectOutcome,
   baseDelayMs = 1000,
   maxDelayMs = 300000,
   random = Math.random
@@ -529,10 +529,6 @@ export async function recoverExpiredAgentTaskLease({
   validateDatabase(db);
   const id = positiveId(taskId, "taskId");
   const safeAgentId = requiredText(agentId, "agentId");
-  if (typeof sideEffectOutcome !== "string" || !sideEffectOutcome.trim()) {
-    throw new Error("sideEffectOutcome must be explicitly provided.");
-  }
-
   const nowIso = timestamp(now);
   const agent = getAgent(safeAgentId);
   if (!agent || !Number.isSafeInteger(agent.maxRetries) || agent.maxRetries < 0) {
@@ -544,11 +540,14 @@ export async function recoverExpiredAgentTaskLease({
     return { recovered: false, reason: "task_not_found_or_agent_mismatch" };
   }
 
+  // Derive recovery safety only from the durable journal. A caller-supplied
+  // outcome is intentionally not accepted at this boundary.
+  const journalOutcome = await getAgentTaskSideEffectOutcome({ db, taskId: id });
   const decision = classifyExpiredTaskLease({
     status: current.status,
     leaseExpiresAt: current.lease_expires_at,
     now: nowIso,
-    sideEffectOutcome,
+    sideEffectOutcome: journalOutcome.outcome,
     attempts: current.attempts,
     maxAttempts: agent.maxRetries + 1
   });
@@ -634,6 +633,9 @@ export async function recoverExpiredAgentTaskLease({
     recovered: true,
     decision: decision.decision,
     retryScheduled: nextStatus === "queued",
+    sideEffectOutcome: journalOutcome.outcome,
+    effectCount: journalOutcome.effectCount,
+    unresolvedEffectCount: journalOutcome.unresolvedEffectCount,
     delayMs,
     nextAttemptAt,
     task: normalizeTask(updated)
