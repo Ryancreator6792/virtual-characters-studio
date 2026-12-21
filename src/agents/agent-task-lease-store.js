@@ -1,7 +1,8 @@
 import { getAgent } from "./agent-registry.js";
 import {
   calculateRetryDelayMs,
-  classifyTaskFailure
+  classifyTaskFailure,
+  classifyExpiredTaskLease
 } from "./agent-task-recovery-policy.js";
 
 const MAX_CHECKPOINT_LENGTH = 16000;
@@ -506,5 +507,135 @@ export async function scheduleAgentTaskRetryWithLease({
     delayMs,
     nextAttemptAt,
     task: normalizeTask(await readTask(db, id))
+  };
+}
+
+
+/**
+ * Atomically fences an expired worker and moves the task to a safe next state.
+ * The caller must provide an explicit, evidence-based side-effect outcome.
+ * Ambiguous outcomes are quarantined for reconciliation, never re-enqueued.
+ */
+export async function recoverExpiredAgentTaskLease({
+  db,
+  taskId,
+  agentId,
+  now = Date.now(),
+  sideEffectOutcome,
+  baseDelayMs = 1000,
+  maxDelayMs = 300000,
+  random = Math.random
+} = {}) {
+  validateDatabase(db);
+  const id = positiveId(taskId, "taskId");
+  const safeAgentId = requiredText(agentId, "agentId");
+  if (typeof sideEffectOutcome !== "string" || !sideEffectOutcome.trim()) {
+    throw new Error("sideEffectOutcome must be explicitly provided.");
+  }
+
+  const nowIso = timestamp(now);
+  const agent = getAgent(safeAgentId);
+  if (!agent || !Number.isSafeInteger(agent.maxRetries) || agent.maxRetries < 0) {
+    throw new Error("Agent retry policy is unavailable.");
+  }
+
+  const current = await readTask(db, id);
+  if (!current || current.agent_role !== safeAgentId) {
+    return { recovered: false, reason: "task_not_found_or_agent_mismatch" };
+  }
+
+  const decision = classifyExpiredTaskLease({
+    status: current.status,
+    leaseExpiresAt: current.lease_expires_at,
+    now: nowIso,
+    sideEffectOutcome,
+    attempts: current.attempts,
+    maxAttempts: agent.maxRetries + 1
+  });
+
+  if (decision.decision === "lease_active") {
+    return { recovered: false, reason: "lease_active", task: normalizeTask(current) };
+  }
+
+  const oldToken = requiredText(current.lease_token, "stored lease token", 128);
+  const oldGeneration = current.lease_generation;
+  if (!Number.isSafeInteger(oldGeneration) || oldGeneration < 1) {
+    throw new Error("Stored lease generation is invalid.");
+  }
+
+  let nextAttemptAt = null;
+  let delayMs = null;
+  let nextStatus = "failed";
+  let recoveryState = decision.decision;
+
+  if (decision.decision === "reclaim_ready") {
+    delayMs = calculateRetryDelayMs({
+      attempt: Math.max(1, current.attempts),
+      baseDelayMs,
+      maxDelayMs,
+      random
+    });
+    nextAttemptAt = new Date(Date.parse(nowIso) + delayMs).toISOString();
+    nextStatus = "queued";
+    recoveryState = "retry_wait";
+  } else if (decision.decision === "awaiting_reconciliation") {
+    recoveryState = "awaiting_reconciliation";
+  } else if (decision.decision === "dead_letter") {
+    recoveryState = "dead_letter";
+  } else {
+    throw new Error("Unsupported expired lease recovery decision.");
+  }
+
+  const message = decision.decision === "awaiting_reconciliation"
+    ? "Expired lease has an ambiguous side-effect outcome; manual reconciliation required."
+    : decision.decision === "dead_letter"
+      ? "Expired lease exhausted the configured retry budget."
+      : "Expired lease safely returned to the retry queue.";
+
+  const result = await db.prepare(`
+    UPDATE agent_tasks
+    SET status = ?,
+      recovery_state = ?,
+      next_attempt_at = ?,
+      error_message = ?,
+      completed_at = CASE WHEN ? = 'failed' THEN ? ELSE NULL END,
+      lease_token = NULL,
+      lease_expires_at = NULL,
+      heartbeat_at = NULL,
+      lease_generation = lease_generation + 1
+    WHERE id = ?
+      AND agent_role = ?
+      AND status = 'processing'
+      AND lease_token = ?
+      AND lease_generation = ?
+      AND lease_expires_at <= ?
+      AND attempts = ?
+  `).bind(
+    nextStatus, recoveryState, nextAttemptAt, message,
+    nextStatus, nowIso, id, safeAgentId, oldToken,
+    oldGeneration, nowIso, current.attempts
+  ).run();
+
+  if (!assertChanged(result)) {
+    return {
+      recovered: false,
+      reason: "lease_changed_or_already_recovered",
+      task: normalizeTask(await readTask(db, id))
+    };
+  }
+
+  const updated = await readTask(db, id);
+  if (!updated || updated.lease_token !== null ||
+      updated.lease_generation !== oldGeneration + 1) {
+    throw new Error("Recovered task fencing could not be verified.");
+  }
+
+  return {
+    recovered: true,
+    decision: decision.decision,
+    retryScheduled: nextStatus === "queued",
+    delayMs,
+    nextAttemptAt,
+    task: normalizeTask(updated)
   };
 }
