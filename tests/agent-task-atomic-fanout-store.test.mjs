@@ -85,6 +85,46 @@ test("replay reuses child, event and outbox identities", async () => {
   native.close();
 });
 
+
+test("replay after parent lease recovery reuses original child event and outbox", async () => {
+  const { native, db } = setup();
+  const originalPlan = makePlan();
+  const first = await commitAtomicAgentTaskFanOut({
+    db,
+    plan: originalPlan,
+    now: "2026-12-19T10:00:00.000Z"
+  });
+  assert.equal(first.committed, true);
+
+  native.prepare(
+    "UPDATE agent_tasks SET lease_token = ?, lease_generation = ?, lease_expires_at = ? WHERE id = 1"
+  ).run("lease-token-for-parent-00000002", 5, "2027-01-01T00:20:00.000Z");
+
+  const recoveredPlan = makePlan({
+    parent: {
+      taskId: 1,
+      agentId: "scriptwriter",
+      leaseToken: "lease-token-for-parent-00000002",
+      leaseGeneration: 5
+    },
+    stage: { key: "shot-plan", version: "2" }
+  });
+  const replay = await commitAtomicAgentTaskFanOut({
+    db,
+    plan: recoveredPlan,
+    now: "2026-12-19T10:00:01.000Z"
+  });
+
+  assert.equal(replay.committed, true);
+  assert.equal(replay.children[0].taskId, first.children[0].taskId);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE id<>1").get().n, 1);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 1);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 1);
+  assert.equal(native.prepare("SELECT lease_generation FROM agent_task_events WHERE event_id = ?").get(originalPlan.children[0].eventId).lease_generation, 4);
+  assert.equal(native.prepare("SELECT stage_version FROM agent_tasks WHERE id = 1").get().stage_version, "2");
+  native.close();
+});
+
 test("conflicting child fingerprint rejects without writes", async () => {
   const { native, db } = setup();
   native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, idempotency_scope, idempotency_key, request_fingerprint, recovery_state) VALUES (?, ?, '{}', 'queued', 4, ?, ?, ?, 'ready')").run("production_manager", "episode_shot_plan_create", "workflow-child-v1", "parent:1:stage:shot-plan:agent:production_manager:v1", "sha256:old-fingerprint");
