@@ -415,23 +415,20 @@ test("stale lease cannot schedule a retry", async () => {
   assert.equal(rows.get(1).status, "processing");
 });
 
-test("all explicitly safe side-effect outcomes may enter retry_wait", async () => {
-  for (const sideEffectOutcome of ["none", "not_started", "idempotent"]) {
-    const { db, rows } = createDatabase();
-    const acquired = await claim(db);
-    const result = await scheduleAgentTaskRetryWithLease({
-      db, taskId: 1, agentId: "scriptwriter",
-      leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
-      errorMessage: "Transient failure",
-      sideEffectOutcome,
-      now: fixedNow + 1000,
-      baseDelayMs: 1000,
-      maxDelayMs: 1000,
-      random: () => 0.5
-    });
-    assert.equal(result.scheduled, true, sideEffectOutcome);
-    assert.equal(rows.get(1).recovery_state, "retry_wait", sideEffectOutcome);
-  }
+test("prepared journal effects are safe for retry and are reported", async () => {
+  const { db, rows } = createDatabase();
+  db.effectRows.push({ state: "prepared" });
+  const acquired = await claim(db);
+  const result = await scheduleAgentTaskRetryWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    errorMessage: "Transient failure", sideEffectOutcome: "unknown",
+    now: fixedNow + 1000, baseDelayMs: 1000, maxDelayMs: 1000, random: () => 0.5
+  });
+  assert.equal(result.scheduled, true);
+  assert.equal(result.sideEffectOutcome, "not_started");
+  assert.equal(result.effectCount, 1);
+  assert.equal(rows.get(1).recovery_state, "retry_wait");
 });
 
 test("retry budget exhaustion moves the task to dead_letter", async () => {
