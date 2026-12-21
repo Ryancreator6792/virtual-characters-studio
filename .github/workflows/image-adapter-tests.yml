@@ -155,6 +155,9 @@ jobs:
       - name: Run Durable Task Lease Store tests
         run: node --experimental-default-type=module tests/agent-task-lease-store.test.mjs
 
+      - name: Run Durable Side-Effect Journal Store tests
+        run: node --experimental-default-type=module tests/agent-task-effect-journal-store.test.mjs
+
       - name: Run Agent Task Route security tests
         run: node --experimental-default-type=module tests/agent-task-route.test.mjs
 
