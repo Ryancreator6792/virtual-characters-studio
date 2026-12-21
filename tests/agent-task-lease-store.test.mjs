@@ -584,7 +584,7 @@ test("expired lease classification fails closed without explicit outcome", () =>
 
 
 test("expired safe lease is atomically fenced and scheduled for retry", async () => {
-  const db = createDatabase({
+  const { db } = createDatabase({
     status: "processing",
     attempts: 1,
     recovery_state: "ready",
@@ -607,7 +607,7 @@ test("expired safe lease is atomically fenced and scheduled for retry", async ()
 });
 
 test("expired ambiguous lease is fenced into reconciliation, never queued", async () => {
-  const db = createDatabase({
+  const { db } = createDatabase({
     status: "processing", attempts: 1,
     lease_token: "old-lease-token-123456", lease_generation: 7,
     lease_expires_at: "2026-12-20T00:00:00.000Z"
@@ -625,7 +625,7 @@ test("expired ambiguous lease is fenced into reconciliation, never queued", asyn
 });
 
 test("expired lease at retry limit is fenced into dead letter", async () => {
-  const db = createDatabase({
+  const { db } = createDatabase({
     status: "processing", attempts: 4,
     lease_token: "old-lease-token-123456", lease_generation: 2,
     lease_expires_at: "2026-12-20T00:00:00.000Z"
@@ -643,7 +643,7 @@ test("expired lease at retry limit is fenced into dead letter", async () => {
 });
 
 test("expired lease recovery fails closed without side-effect evidence", async () => {
-  const db = createDatabase({
+  const { db } = createDatabase({
     status: "processing", attempts: 1,
     lease_token: "old-lease-token-123456", lease_generation: 2,
     lease_expires_at: "2026-12-20T00:00:00.000Z"
@@ -655,7 +655,7 @@ test("expired lease recovery fails closed without side-effect evidence", async (
 });
 
 test("active lease is not changed by expired lease recovery", async () => {
-  const db = createDatabase({
+  const { db } = createDatabase({
     status: "processing", attempts: 1,
     lease_token: "current-lease-token-123456", lease_generation: 2,
     lease_expires_at: "2026-12-20T00:02:00.000Z"
