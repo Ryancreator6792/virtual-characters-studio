@@ -49,7 +49,7 @@ test("Migration 0009 adds the audit table without changing existing task rows", 
     "reason_code", "observed_at", "created_at"
   ]);
   const indexes = db.prepare(
-    "SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'agent_task_recovery_audit' ORDER BY name"
+    "SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'agent_task_recovery_audit' AND name NOT LIKE 'sqlite_autoindex_%' ORDER BY name"
   ).all().map(row => row.name);
   assert.deepEqual(indexes, [
     "idx_agent_task_recovery_audit_created",
