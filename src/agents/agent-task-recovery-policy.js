@@ -291,3 +291,72 @@ export function classifyTaskFailure({
 
   throw new Error("kind is not a supported task failure category.");
 }
+
+
+/**
+ * Classifies an expired processing lease without mutating persistence.
+ * Reclaim is permitted only when the previous attempt's side-effect outcome
+ * is explicitly known to be safe. Ambiguous outcomes require reconciliation.
+ */
+export function classifyExpiredTaskLease({
+  status,
+  leaseExpiresAt,
+  now = Date.now(),
+  sideEffectOutcome,
+  attempts,
+  maxAttempts
+} = {}) {
+  if (status !== "processing") {
+    throw new Error("Only processing tasks can have an expired lease.");
+  }
+
+  const expiry = typeof leaseExpiresAt === "number"
+    ? leaseExpiresAt
+    : Date.parse(leaseExpiresAt);
+  const currentTime = typeof now === "number" ? now : Date.parse(now);
+
+  if (!Number.isFinite(expiry) || !Number.isFinite(currentTime)) {
+    throw new Error("Lease expiry and current time must be valid timestamps.");
+  }
+
+  if (expiry > currentTime) {
+    return { decision: "lease_active", reclaimAllowed: false };
+  }
+
+  if (!Number.isSafeInteger(attempts) || attempts < 1) {
+    throw new Error("attempts must be a positive integer.");
+  }
+  if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
+    throw new Error("maxAttempts must be a positive integer.");
+  }
+  if (typeof sideEffectOutcome !== "string" || !sideEffectOutcome.trim()) {
+    throw new Error("sideEffectOutcome must be explicitly provided.");
+  }
+
+  const classification = classifyTaskFailure({
+    kind: "transient",
+    sideEffectOutcome
+  });
+
+  if (!classification.retryAllowed) {
+    return {
+      decision: "awaiting_reconciliation",
+      reclaimAllowed: false,
+      reconciliationRequired: true
+    };
+  }
+
+  if (attempts >= maxAttempts) {
+    return {
+      decision: "dead_letter",
+      reclaimAllowed: false,
+      reconciliationRequired: false
+    };
+  }
+
+  return {
+    decision: "reclaim_ready",
+    reclaimAllowed: true,
+    reconciliationRequired: false
+  };
+}
