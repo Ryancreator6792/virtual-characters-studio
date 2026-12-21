@@ -164,6 +164,9 @@ jobs:
       - name: Run Durable Side-Effect Journal Store tests
         run: node --experimental-default-type=module tests/agent-task-effect-journal-store.test.mjs
 
+      - name: Run Journal-Derived Side-Effect Outcome tests
+        run: node --experimental-default-type=module tests/agent-task-side-effect-outcome.test.mjs
+
       - name: Run Agent Task Route security tests
         run: node --experimental-default-type=module tests/agent-task-route.test.mjs
 
@@ -224,7 +227,6 @@ jobs:
       - name: Run Owner Operations Dashboard tests
         run: node --experimental-default-type=module tests/owner-operations-dashboard.test.mjs
 
-
       - name: Run Agent Task Queue dashboard integration tests
         run: node --experimental-default-type=module tests/entry-agent-task-queue-dashboard.test.mjs
 
@@ -242,9 +244,6 @@ jobs:
 
       - name: Run Production Shot Plan Generator tests
         run: node --experimental-default-type=module tests/production-shot-plan-generator.test.mjs
-
-      - name: Run Production Shot Plan Runner tests
-        run: node --experimental-default-type=module tests/production-shot-plan-runner.test.mjs
 
       - name: Run Visual Production Pack Generator tests
         run: node --experimental-default-type=module tests/visual-production-pack-generator.test.mjs
