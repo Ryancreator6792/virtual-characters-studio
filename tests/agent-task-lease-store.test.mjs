@@ -352,6 +352,83 @@ test("stale lease cannot schedule a retry", async () => {
   assert.equal(rows.get(1).status, "processing");
 });
 
+test("all explicitly safe side-effect outcomes may enter retry_wait", async () => {
+  for (const sideEffectOutcome of ["none", "not_started", "idempotent"]) {
+    const { db, rows } = createDatabase();
+    const acquired = await claim(db);
+    const result = await scheduleAgentTaskRetryWithLease({
+      db, taskId: 1, agentId: "scriptwriter",
+      leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+      errorMessage: "Transient failure",
+      sideEffectOutcome,
+      now: fixedNow + 1000,
+      baseDelayMs: 1000,
+      maxDelayMs: 1000,
+      random: () => 0.5
+    });
+    assert.equal(result.scheduled, true, sideEffectOutcome);
+    assert.equal(rows.get(1).recovery_state, "retry_wait", sideEffectOutcome);
+  }
+});
+
+test("retry budget exhaustion moves the task to dead_letter", async () => {
+  const { db, rows } = createDatabase();
+  let acquired = await claim(db, tokenA, fixedNow);
+
+  for (const [index, token] of [[0, tokenA], [1, tokenB]]) {
+    const retryAt = fixedNow + 1000 + index * 2000;
+    const scheduled = await scheduleAgentTaskRetryWithLease({
+      db, taskId: 1, agentId: "scriptwriter",
+      leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+      errorMessage: "Transient failure",
+      sideEffectOutcome: "not_applied",
+      now: retryAt,
+      baseDelayMs: 1000,
+      maxDelayMs: 1000,
+      random: () => 0.5
+    });
+    assert.equal(scheduled.scheduled, true);
+    acquired = await claimAgentTaskWithLease({
+      db, taskId: 1, agentId: "scriptwriter",
+      now: Date.parse(scheduled.nextAttemptAt),
+      tokenFactory: () => token
+    });
+    assert.equal(acquired.claimed, true);
+  }
+
+  const exhausted = await scheduleAgentTaskRetryWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    errorMessage: "Retry budget exhausted",
+    sideEffectOutcome: "not_applied",
+    now: Date.parse(acquired.lease.expiresAt) - 1000,
+    baseDelayMs: 1000,
+    maxDelayMs: 1000,
+    random: () => 0.5
+  });
+
+  assert.equal(exhausted.scheduled, false);
+  assert.equal(exhausted.deadLettered, true);
+  assert.equal(exhausted.task.status, "failed");
+  assert.equal(exhausted.task.recoveryState, "dead_letter");
+  assert.equal(rows.get(1).lease_token, null);
+  assert.equal(rows.get(1).next_attempt_at, null);
+});
+
+test("invalid side-effect outcomes fail closed", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  await assert.rejects(() => scheduleAgentTaskRetryWithLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    errorMessage: "Transient failure",
+    sideEffectOutcome: "probably_not_applied",
+    now: fixedNow + 1000
+  }), /sideEffectOutcome is invalid/);
+  assert.equal(rows.get(1).status, "processing");
+  assert.equal(rows.get(1).lease_token, tokenA);
+});
+
 test("checkpoint payloads and lease parameters are bounded", async () => {
   const { db } = createDatabase();
   const acquired = await claim(db);
