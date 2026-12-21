@@ -24,7 +24,8 @@ Each operation has:
 - `operation_type`: bounded identifier such as `image.generate`, `publish.post`, or `provider.request`.
 - `request_fingerprint`: SHA-256 of canonical, non-secret request identity; never store prompts, credentials, or sensitive payloads merely for correlation.
 - `provider` and optional `provider_operation_id`: metadata only, with provider response bodies excluded by default.
-- `attempt_generation`: lease generation that recorded the attempt; historical values remain immutable.
+- `attempt_generation`: immutable lease generation that first prepared the logical operation.
+- `last_lease_generation`: latest live lease generation permitted to advance the effect record. A newer valid lease may adopt a pre-dispatch `prepared` record or reconcile an `unknown` record; it may not redispatch an operation already in `dispatching`, `applied`, or another terminal state.
 - `state`: one of the states below.
 - timestamps for preparation, dispatch intent, resolution, and last update.
 
@@ -50,7 +51,7 @@ A Worker crash after `dispatching` but before the network call is intentionally 
 
 ## Persistence and atomicity proposal
 
-Use a dedicated `agent_task_effects` table with a unique constraint on `(task_id, operation_key)`, plus an append-only `agent_task_effect_events` table or equivalent append-only event records. Each transition must be a conditional update with expected prior state and a corresponding event insert in one D1 batch/transaction boundary.
+Use a dedicated `agent_task_effects` table with a unique constraint on `(task_id, operation_key)`, plus an append-only `agent_task_effect_events` table or equivalent append-only event records. Each transition must be a conditional update with expected prior state and a corresponding event insert in one D1 batch/transaction boundary. Event `attempt_generation` records the lease generation performing that transition, while the effect's original `attempt_generation` remains immutable.
 
 The schema must enforce:
 - bounded lengths and enumerated state values;
@@ -93,7 +94,9 @@ If the current D1/SQLite capabilities cannot guarantee a conditional state updat
 - provider confirms applied, then local result persistence fails: recovery remains reconciliation-required;
 - confirmed not-applied permits only a policy-checked retry;
 - stale lease cannot change operation state;
-- old lease cannot mark an operation applied after a newer lease has taken ownership unless the operation record's own transition contract explicitly accepts authoritative provider evidence;
+- a newer lease can safely adopt a `prepared` operation and advance it to `dispatching` without changing the immutable original preparation generation;
+- a newer lease can reconcile an `unknown` operation, but cannot redispatch it;
+- a stale lease cannot advance an effect after a newer lease adopts or transitions it;
 - duplicate Queue delivery does not create a second logical effect;
 - reconciliation resolution is append-only and auditable;
 - budget and approval gates are rechecked before every dispatch.
