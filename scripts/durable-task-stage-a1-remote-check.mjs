@@ -15,7 +15,7 @@ for (const [key, value] of Object.entries({
   assert.ok(value, `${key} is required`);
 }
 
-assert.ok(["preflight", "verify"].includes(mode), "Mode must be preflight or verify");
+assert.ok(["preflight", "fresh-preflight", "verify"].includes(mode), "Mode must be preflight, fresh-preflight, or verify");
 
 const apiBase = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}`;
 const headers = {
@@ -49,7 +49,20 @@ assert.equal(identity.result?.name, expectedName, "D1 database name mismatch; re
 assert.equal(identity.result?.uuid, databaseId, "D1 database UUID mismatch; refusing to continue");
 console.log("Exact D1 name and UUID verified.");
 
-if (mode === "preflight") {
+if (mode === "fresh-preflight") {
+  // Fresh migration proof: accept only a genuinely empty application schema.
+  // Cloudflare's internal _cf_KV table is excluded; all other objects fail closed.
+  const objects = await query(`
+    SELECT type, name
+    FROM sqlite_schema
+    WHERE name NOT LIKE 'sqlite_%'
+      AND name NOT IN ('_cf_KV')
+    ORDER BY type, name
+  `);
+  assert.deepEqual(objects, [],
+    `Fresh migration proof requires an empty application schema. Found objects: ${JSON.stringify(objects)}. No writes performed.`);
+  console.log("Fresh preflight passed: exact database identity verified and no application schema objects found. No writes performed.");
+} else if (mode === "preflight") {
   // The rehearsal fixture must be a legacy-schema database, not an empty database.
   // This is intentionally stricter than accepting arbitrary existing schema.
   const objects = await query(`
