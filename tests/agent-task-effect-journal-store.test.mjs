@@ -28,8 +28,8 @@ function createDatabase() {
         bind(...args) { values = args; return this; },
         async run() {
           if (normalized.startsWith("INSERT INTO agent_task_effects")) {
-            const [taskId, key, type, fingerprint, provider, generation, correlation, createdAt, updatedAt,
-              guardedTaskId, token, guardedGeneration, now] = values;
+            const [taskId, key, type, fingerprint, provider, generation, lastLeaseGeneration,
+              correlation, createdAt, updatedAt, guardedTaskId, token, guardedGeneration, now] = values;
             const task = tasks.get(guardedTaskId);
             if (!task || task.id !== taskId || task.status !== "processing" ||
               task.lease_token !== token || task.lease_generation !== guardedGeneration ||
@@ -39,7 +39,7 @@ function createDatabase() {
             effects.set(nextId, {
               id: nextId, task_id: taskId, operation_key: key, operation_type: type,
               request_fingerprint: fingerprint, provider, provider_operation_id: null,
-              attempt_generation: generation, last_lease_generation: generation,
+              attempt_generation: generation, last_lease_generation: lastLeaseGeneration,
               state: "prepared", correlation_id: correlation,
               error_class: null, created_at: createdAt, updated_at: updatedAt, resolved_at: null
             });
