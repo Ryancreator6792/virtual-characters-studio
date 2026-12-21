@@ -126,7 +126,7 @@ export async function commitAtomicAgentTaskFanOut({
     "AND NOT EXISTS (SELECT 1 FROM json_each(?) AS item " +
     "JOIN agent_task_events e ON e.event_id = json_extract(item.value, '$.eventId') " +
     "JOIN agent_tasks child ON child.id = e.task_id " +
-    "WHERE e.lease_generation IS NOT json_extract(item.value, '$.leaseGeneration') " +
+    "WHERE e.event_type IS NOT json_extract(item.value, '$.eventType') " +
     "OR e.event_type IS NOT json_extract(item.value, '$.eventType') " +
     "OR e.stage_key IS NOT json_extract(item.value, '$.stageKey') " +
     "OR e.correlation_id IS NOT json_extract(item.value, '$.correlationId') " +
