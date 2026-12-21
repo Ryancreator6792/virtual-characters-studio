@@ -263,3 +263,6 @@ jobs:
 
       - name: Run Nonprod Agent Queue one-shot safety tests
         run: node --experimental-default-type=module tests/agent-queue-nonprod-one-shot.test.mjs
+
+      - name: Run Nonprod Agent Queue duplicate-delivery safety tests
+        run: node --experimental-default-type=module tests/agent-queue-nonprod-duplicate-delivery.test.mjs
