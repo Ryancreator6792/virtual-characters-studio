@@ -514,7 +514,7 @@ export async function scheduleAgentTaskRetryWithLease({
 
 /**
  * Atomically fences an expired worker and moves the task to a safe next state.
- * The caller must provide an explicit, evidence-based side-effect outcome.
+ * Side-effect safety is derived from the durable journal, never caller input.
  * Ambiguous outcomes are quarantined for reconciliation, never re-enqueued.
  */
 export async function recoverExpiredAgentTaskLease({
