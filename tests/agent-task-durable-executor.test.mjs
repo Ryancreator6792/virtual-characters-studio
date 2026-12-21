@@ -105,6 +105,78 @@ test("executes an allowlisted task with fenced heartbeat, checkpoint and complet
   native.close();
 });
 
+test("provides the persisted checkpoint as a validated resume context after lease claim", async () => {
+  const { native, db, loadTask } = setup();
+  native.prepare(
+    "UPDATE agent_tasks SET stage_key = ?, stage_version = ?, checkpoint_json = ? WHERE id = 1"
+  ).run("story-outline", "2", JSON.stringify({
+    completedSections: ["hook", "outline"],
+    nextSection: "draft"
+  }));
+
+  let observedResume;
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {
+      task_queue_summary: async context => {
+        observedResume = context.resume;
+        return { queued: 0 };
+      }
+    },
+    now: fixedNow,
+    clock: () => "2026-12-19T12:00:01.000Z"
+  });
+
+  assert.equal(result.executed, true);
+  assert.deepEqual(observedResume, {
+    stageKey: "story-outline",
+    stageVersion: "2",
+    checkpoint: {
+      completedSections: ["hook", "outline"],
+      nextSection: "draft"
+    }
+  });
+  assert.equal(Object.hasOwn(result.task, "checkpoint"), false);
+  native.close();
+});
+
+test("invalid persisted checkpoint metadata is quarantined before handler execution", async () => {
+  const { native, db, loadTask } = setup();
+  native.prepare(
+    "UPDATE agent_tasks SET stage_key = ?, stage_version = ?, checkpoint_json = ? WHERE id = 1"
+  ).run("story-outline", "1", "[]");
+
+  let handlerCalled = false;
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {
+      task_queue_summary: async () => {
+        handlerCalled = true;
+        return { queued: 0 };
+      }
+    },
+    now: fixedNow,
+    clock: () => "2026-12-19T12:00:01.000Z"
+  });
+
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "durable_checkpoint_invalid_requires_reconciliation");
+  assert.equal(handlerCalled, false);
+  const row = native.prepare(
+    "SELECT status, recovery_state, lease_token FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(row.status, "failed");
+  assert.equal(row.recovery_state, "awaiting_reconciliation");
+  assert.equal(row.lease_token, null);
+  native.close();
+});
+
 test("does not claim a task type outside the durable allowlist", async () => {
   const { native, db, loadTask } = setup({ agentId: "scriptwriter", taskType: "episode_outline_draft" });
   const result = await runAllowlistedDurableAgentTask({
