@@ -104,9 +104,13 @@ async function verifyFixedResources(fetchImpl, token) {
     "Queue identity does not match the fixed Nonprod allowlist.");
   assert(Array.isArray(consumers),
     "Queue consumer inventory is missing or has an unexpected shape.");
-  const activeConsumer = consumers.some(consumer =>
-    consumer?.type === "worker" && consumer?.script_name === CONSUMER_WORKER
-  );
+  const activeConsumer = consumers.some(consumer => {
+    if (consumer?.type !== "worker") return false;
+    const reportedNames = [consumer?.script, consumer?.script_name]
+      .filter(name => typeof name === "string" && name.length > 0);
+    return reportedNames.length > 0 &&
+      reportedNames.every(name => name === CONSUMER_WORKER);
+  });
   assert(activeConsumer,
     "The fixed Nonprod consumer Worker is not attached to the Queue; refusing to publish.");
   assert(Number.isFinite(metrics?.backlog_count) && metrics.backlog_count === 0,
