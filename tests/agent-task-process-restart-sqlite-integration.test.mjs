@@ -295,17 +295,27 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
 
     // A dedicated reconciliation lease is granted by this SQLite test fixture.
     // This does not exercise or activate a production claim path.
-    connection.sqlite.prepare(`
+    const reconciliationGeneration = claimed.lease.generation + 2;
+    const leaseAdoption = connection.sqlite.prepare(`
       UPDATE agent_tasks
-      SET status = 'processing', lease_token = ?, lease_generation = 2,
+      SET status = 'processing', recovery_state = 'ready',
+          lease_token = ?, lease_generation = ?,
           lease_expires_at = ?, heartbeat_at = ?
-      WHERE id = ? AND status = 'failed' AND recovery_state = 'awaiting_reconciliation'
+      WHERE id = ? AND status = 'failed'
     `).run(
       tokenB,
+      reconciliationGeneration,
       new Date(baseTime + 10000).toISOString(),
       new Date(baseTime + 3001).toISOString(),
       1
     );
+    assert.equal(Number(leaseAdoption.changes), 1);
+    const adoptedTask = connection.sqlite.prepare(
+      "SELECT status, lease_token, lease_generation, lease_expires_at FROM agent_tasks WHERE id = ?"
+    ).get(1);
+    assert.equal(adoptedTask.status, "processing");
+    assert.equal(adoptedTask.lease_token, tokenB);
+    assert.equal(adoptedTask.lease_generation, reconciliationGeneration);
 
     let providerLookupCount = 0;
     const reconciliationProvider = {
@@ -330,7 +340,7 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
       taskId: 1,
       effectId: effect.effect.id,
       leaseToken: tokenB,
-      leaseGeneration: 2,
+      leaseGeneration: reconciliationGeneration,
       expectedState: "unknown",
       nextState: "reconciled_applied",
       providerOperationId: providerStatus.operationId,
@@ -339,7 +349,7 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
     assert.equal(reconciled.transitioned, true);
     assert.equal(reconciled.effect.state, "reconciled_applied");
     assert.equal(reconciled.effect.attemptGeneration, 1);
-    assert.equal(reconciled.effect.lastLeaseGeneration, 2);
+    assert.equal(reconciled.effect.lastLeaseGeneration, reconciliationGeneration);
 
     const persistedEffect = await getAgentTaskEffect({
       db: connection.db,
@@ -368,7 +378,7 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
       { from_state: null, to_state: "prepared", attempt_generation: 1 },
       { from_state: "prepared", to_state: "dispatching", attempt_generation: 1 },
       { from_state: "dispatching", to_state: "unknown", attempt_generation: 1 },
-      { from_state: "unknown", to_state: "reconciled_applied", attempt_generation: 2 }
+      { from_state: "unknown", to_state: "reconciled_applied", attempt_generation: reconciliationGeneration }
     ]);
 
     // A status lookup resolves the ambiguity without a second provider submission.
