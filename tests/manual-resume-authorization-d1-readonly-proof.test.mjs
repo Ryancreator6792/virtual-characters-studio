@@ -72,6 +72,6 @@ test("fails closed on a partial Migration 0016 schema", async () => {
 test("read-only SQL guard rejects mutations and multiple statements", () => {
   assertReadOnlySql("SELECT name FROM sqlite_schema");
   assertReadOnlySql("PRAGMA table_info(agent_tasks)");
-  assert.throws(() => assertReadOnlySql("INSERT INTO agent_tasks(id) VALUES (1)"), /permits SELECT and PRAGMA/);
-  assert.throws(() => assertReadOnlySql("SELECT 1; DELETE FROM agent_tasks"), /permits SELECT and PRAGMA/);
+  assert.throws(() => assertReadOnlySql("INSERT INTO agent_tasks(id) VALUES (1)"), /permits (SELECT and PRAGMA|exactly one)/);
+  assert.throws(() => assertReadOnlySql("SELECT 1; DELETE FROM agent_tasks"), /permits (SELECT and PRAGMA|exactly one)/);
 });
