@@ -16,7 +16,7 @@ This stage composes the trusted owner identity, a server-loaded task snapshot, a
 The SHA-256 tuple is versioned (`owner-manual-resume-inspection:v1`). A fresh inspection of unchanged durable evidence produces the same digest even when time-derived report fields change. A changed task snapshot or verified side-effect identity produces a different digest. Tests cover these properties.
 
 ## Explicit non-capabilities
-This module is an isolated service primitive, not a route. It does not consume or revoke the authorization, change task state, acquire/release a lease, enqueue Queue/Cron work, invoke a provider, resume/retry a task, or deploy anything. No Owner Companion permission or runtime route is added.
+This module is the trusted issuance service used by the existing owner-only Owner Companion issuance route. It does not consume or revoke the authorization, change task state, acquire/release a lease, enqueue Queue/Cron work, invoke a provider, resume/retry a task, or deploy anything. This change does not add a new route or expand Owner Companion permissions.
 
 ## Rollout
 Migration 0016 remains repository-only. No remote D1 migration or Production deployment is performed. A future route/runtime integration requires separate review and owner approval.
