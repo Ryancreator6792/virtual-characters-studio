@@ -145,14 +145,16 @@ test("one claimant acquires the task-scoped lease and task execution fields rema
 test("an unexpired lease rejects a second claimant", async () => {
   const { sqlite, db } = await fixture();
   try {
-    const first = await claimAgentTaskReconciliationLease({
-      db, taskId: 42, actorId: "owner", now,
-      tokenFactory: () => tokenA, eventIdFactory: () => eventA
-    });
-    const second = await claimAgentTaskReconciliationLease({
-      db, taskId: 42, actorId: "owner", now: "2026-12-22T12:00:10.000Z",
-      tokenFactory: () => tokenB, eventIdFactory: () => eventB
-    });
+    const [first, second] = await Promise.all([
+      claimAgentTaskReconciliationLease({
+        db, taskId: 42, actorId: "owner", now,
+        tokenFactory: () => tokenA, eventIdFactory: () => eventA
+      }),
+      claimAgentTaskReconciliationLease({
+        db, taskId: 42, actorId: "owner", now: "2026-12-22T12:00:10.000Z",
+        tokenFactory: () => tokenB, eventIdFactory: () => eventB
+      })
+    ]);
     assert.equal(first.claimed, true);
     assert.equal(second.claimed, false);
     assert.equal(sqlite.prepare("SELECT generation FROM agent_task_reconciliation_leases WHERE task_id = 42").get().generation, 1);
