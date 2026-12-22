@@ -8,8 +8,12 @@ This stage composes the trusted owner identity, a server-loaded task snapshot, a
 - The task snapshot is loaded from `agent_tasks` inside the service. Request-body task snapshots, actor IDs, timestamps, digests, and authorization IDs are not accepted.
 - Recovery inspection is executed inside the service against the trusted D1 binding.
 - Inspection must be verified, non-executing, no older than 60 seconds, and match task status, recovery state, lease generation, and update timestamp exactly.
-- The digest is computed server-side from an explicit canonical projection of the inspection report.
+- The digest is computed server-side from a versioned canonical projection of stable task/evidence identity. Observation timestamps, derived classification, active-lease flags, pending-approval counts, and section observation timestamps are excluded because they can change solely as time passes; their underlying expiry timestamps and durable approval/lease identities remain bound where applicable.
+- Inspection freshness is checked separately (maximum 60 seconds), so excluding observation time from the digest does not weaken the freshness gate.
 - The persisted authorization expires within 15 minutes and is atomically paired with its append-only issuance audit.
+
+## Digest stability
+The SHA-256 tuple is versioned (`owner-manual-resume-inspection:v1`). A fresh inspection of unchanged durable evidence produces the same digest even when time-derived report fields change. A changed task snapshot produces a different digest. Tests cover both properties.
 
 ## Explicit non-capabilities
 This module is an isolated service primitive, not a route. It does not consume or revoke the authorization, change task state, acquire/release a lease, enqueue Queue/Cron work, invoke a provider, resume/retry a task, or deploy anything. No Owner Companion permission or runtime route is added.
