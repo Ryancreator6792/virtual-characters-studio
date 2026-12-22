@@ -39,41 +39,52 @@ function verifiedOwner(principal) {
   return principal?.authenticated === true && principal?.type === "owner" && principal?.id === "owner";
 }
 
+function replayResult(prior, resolution) {
+  return {
+    committed: true, replayed: true, approvalId: prior.approval_id,
+    taskId: prior.task_id, effectId: prior.effect_id, resolution: prior.resolution,
+    state: resolution === "applied" ? "reconciled_applied" : "reconciled_not_applied",
+    reconciliationEventId: prior.reconciliation_event_id,
+    leaseGeneration: prior.lease_generation, committedAt: prior.committed_at,
+    taskResumed: false, retryScheduled: false, providerInvoked: false
+  };
+}
+
 async function findCommittedReceipt({ db, principal, task, effect, approval, action }) {
   if (!verifiedOwner(principal)) return null;
   const target = action.resolution === "applied" ? "reconciled_applied" : "reconciled_not_applied";
   return db.prepare(`
-    SELECT commit.approval_id, commit.task_id, commit.effect_id, commit.resolution,
-           commit.operation_key, commit.request_fingerprint, commit.evidence_digest,
-           commit.reconciliation_event_id, commit.lease_generation, commit.committed_at
-    FROM owner_reconciliation_resolution_commits commit
+    SELECT resolution_commit.approval_id, resolution_commit.task_id, resolution_commit.effect_id, resolution_commit.resolution,
+           resolution_commit.operation_key, resolution_commit.request_fingerprint, resolution_commit.evidence_digest,
+           resolution_commit.reconciliation_event_id, resolution_commit.lease_generation, resolution_commit.committed_at
+    FROM owner_reconciliation_resolution_commits resolution_commit
     JOIN owner_reconciliation_approvals approval
-      ON approval.approval_id = commit.approval_id
+      ON approval.approval_id = resolution_commit.approval_id
     JOIN owner_reconciliation_approval_audit approval_audit
       ON approval_audit.approval_id = approval.approval_id
     JOIN agent_task_reconciliation_audit reconciliation_audit
-      ON reconciliation_audit.event_id = commit.reconciliation_event_id
+      ON reconciliation_audit.event_id = resolution_commit.reconciliation_event_id
      AND reconciliation_audit.event_type = 'effect_resolved'
     JOIN agent_task_effects effect_row
-      ON effect_row.id = commit.effect_id AND effect_row.task_id = commit.task_id
-    WHERE commit.approval_id = ?
-      AND commit.task_id = ? AND commit.effect_id = ?
-      AND commit.resolution = ?
-      AND commit.operation_key = ?
-      AND commit.request_fingerprint = ?
-      AND commit.evidence_digest = ?
+      ON effect_row.id = resolution_commit.effect_id AND effect_row.task_id = resolution_commit.task_id
+    WHERE resolution_commit.approval_id = ?
+      AND resolution_commit.task_id = ? AND resolution_commit.effect_id = ?
+      AND resolution_commit.resolution = ?
+      AND resolution_commit.operation_key = ?
+      AND resolution_commit.request_fingerprint = ?
+      AND resolution_commit.evidence_digest = ?
       AND approval.owner_id = 'owner'
-      AND approval.consumed_at = commit.committed_at
-      AND approval_audit.consumed_at = commit.committed_at
-      AND approval_audit.task_id = commit.task_id
-      AND approval_audit.effect_id = commit.effect_id
-      AND approval_audit.resolution = commit.resolution
-      AND approval_audit.operation_key = commit.operation_key
-      AND approval_audit.request_fingerprint = commit.request_fingerprint
-      AND approval_audit.evidence_digest = commit.evidence_digest
-      AND reconciliation_audit.task_id = commit.task_id
+      AND approval.consumed_at = resolution_commit.committed_at
+      AND approval_audit.consumed_at = resolution_commit.committed_at
+      AND approval_audit.task_id = resolution_commit.task_id
+      AND approval_audit.effect_id = resolution_commit.effect_id
+      AND approval_audit.resolution = resolution_commit.resolution
+      AND approval_audit.operation_key = resolution_commit.operation_key
+      AND approval_audit.request_fingerprint = resolution_commit.request_fingerprint
+      AND approval_audit.evidence_digest = resolution_commit.evidence_digest
+      AND reconciliation_audit.task_id = resolution_commit.task_id
       AND reconciliation_audit.actor_id = 'owner'
-      AND reconciliation_audit.generation = commit.lease_generation
+      AND reconciliation_audit.generation = resolution_commit.lease_generation
       AND effect_row.state = ?
   `).bind(approval.approvalId, task.id, effect.id, action.resolution,
     effect.operationKey, effect.requestFingerprint, action.evidenceDigest, target).first();
@@ -98,16 +109,7 @@ export async function commitOwnerReconciliationResolution({
   // A retry after a committed batch (for example, response lost on process
   // shutdown) returns the durable receipt, but only to the verified owner.
   const prior = await findCommittedReceipt({ db, principal, task, effect, approval, action });
-  if (prior) {
-    return {
-      committed: true, replayed: true, approvalId: prior.approval_id,
-      taskId: prior.task_id, effectId: prior.effect_id, resolution: prior.resolution,
-      state: action.resolution === "applied" ? "reconciled_applied" : "reconciled_not_applied",
-      reconciliationEventId: prior.reconciliation_event_id,
-      leaseGeneration: prior.lease_generation, committedAt: prior.committed_at,
-      taskResumed: false, retryScheduled: false, providerInvoked: false
-    };
-  }
+  if (prior) return replayResult(prior, action.resolution);
 
   const authorization = evaluateOwnerReconciliationAuthorization({
     principal, task, effect, approval, action, now: nowIso
@@ -224,9 +226,9 @@ export async function commitOwnerReconciliationResolution({
     SET actor_id = NULL, lease_token = NULL, expires_at = NULL, updated_at = ?
     WHERE task_id = ? AND actor_id = 'owner' AND lease_token = ?
       AND generation = ? AND expires_at > ?
-      AND EXISTS (SELECT 1 FROM owner_reconciliation_resolution_commits commit
-        WHERE commit.approval_id = ? AND commit.task_id = ?
-          AND commit.effect_id = ? AND commit.reconciliation_event_id = ?)
+      AND EXISTS (SELECT 1 FROM owner_reconciliation_resolution_commits resolution_commit
+        WHERE resolution_commit.approval_id = ? AND resolution_commit.task_id = ?
+          AND resolution_commit.effect_id = ? AND resolution_commit.reconciliation_event_id = ?)
   `).bind(nowIso, taskId, lease.token, lease.generation, nowIso,
     authorization.approvalId, taskId, effectId, receiptEventId);
 
@@ -261,7 +263,14 @@ export async function commitOwnerReconciliationResolution({
     commitReceipt, release, commitGuard, releaseGuard
   ]);
   const consumed = Number(results?.[0]?.meta?.changes ?? 0) === 1;
-  if (!consumed) return { committed: false, replayed: false, reason: "approval_or_lease_not_current" };
+  if (!consumed) {
+    // Another concurrent invocation may have committed after the initial
+    // read. Re-read the durable receipt so a lost response is distinguishable
+    // from a stale lease or approval denial.
+    const completed = await findCommittedReceipt({ db, principal, task, effect, approval, action });
+    if (completed) return replayResult(completed, action.resolution);
+    return { committed: false, replayed: false, reason: "approval_or_lease_not_current" };
+  }
   if (Number(results?.[1]?.meta?.changes ?? 0) !== 1 ||
       Number(results?.[2]?.meta?.changes ?? 0) !== 1 ||
       Number(results?.[3]?.meta?.changes ?? 0) !== 1 ||
