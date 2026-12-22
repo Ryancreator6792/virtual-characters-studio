@@ -32,7 +32,7 @@ function splitSqlStatements(sql) {
   return statements;
 }
 
-async function createDatabase(name) {
+async function createDatabase(name, { expiresAt = EXPIRES } = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     script: "",
@@ -111,7 +111,7 @@ async function createDatabase(name) {
     INSERT INTO owner_manual_resume_authorizations (
       authorization_id, owner_id, task_id, scope, inspection_digest, issued_at, expires_at
     ) VALUES (?, 'owner', 73, 'manual_resume', ?, ?, ?)
-  `).bind(AUTH_ID, digest, ISSUED, EXPIRES).run();
+  `).bind(AUTH_ID, digest, ISSUED, expiresAt).run();
   await DB.prepare(`
     INSERT INTO owner_manual_resume_authorization_audit (
       event_id, authorization_id, owner_id, task_id, inspection_digest, event_type, event_at
@@ -204,10 +204,10 @@ console.log("Manual resume authorization real local D1 integration tests passed.
 
 
 test("real local D1 rejects an expired authorization without consuming it", async () => {
-  const { mf, DB } = await createDatabase("manual-resume-local-d1-expired");
+  const { mf, DB } = await createDatabase("manual-resume-local-d1-expired", {
+    expiresAt: "2026-12-22T16:00:29.000Z"
+  });
   try {
-    await DB.prepare("UPDATE owner_manual_resume_authorizations SET expires_at = ? WHERE authorization_id = ?")
-      .bind("2026-12-22T16:00:30.000Z", AUTH_ID).run();
     const result = await consume(DB);
     assert.equal(result.consumed, false);
     assert.equal(result.reason, "authorization_not_current");
@@ -222,17 +222,24 @@ test("real local D1 rejects an expired authorization without consuming it", asyn
 test("real local D1 rejects task mutation between fresh inspection and atomic consumption", async () => {
   const { mf, DB } = await createDatabase("manual-resume-local-d1-task-fence");
   try {
-    const originalBatch = DB.batch.bind(DB);
     let injected = false;
-    DB.batch = async statements => {
-      if (!injected) {
-        injected = true;
-        await DB.prepare("UPDATE agent_tasks SET updated_at = ? WHERE id = ?")
-          .bind("2026-12-22T16:00:31.000Z", 73).run();
+    const fencedDB = new Proxy(DB, {
+      get(target, property) {
+        if (property === "batch") {
+          return async statements => {
+            if (!injected) {
+              injected = true;
+              await target.prepare("UPDATE agent_tasks SET updated_at = ? WHERE id = ?")
+                .bind("2026-12-22T16:00:31.000Z", 73).run();
+            }
+            return target.batch(statements);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
       }
-      return originalBatch(statements);
-    };
-    const result = await consume(DB);
+    });
+    const result = await consume(fencedDB);
     assert.equal(injected, true);
     assert.equal(result.consumed, false);
     assert.equal(result.reason, "authorization_not_current_or_tuple_mismatch");
