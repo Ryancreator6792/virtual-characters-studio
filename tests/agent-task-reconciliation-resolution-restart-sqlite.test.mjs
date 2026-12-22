@@ -89,6 +89,7 @@ test("reconciliation lease and effect resolution survive process restart without
   let connection = fixture.open();
   try {
     const before = { ...connection.sqlite.prepare("SELECT * FROM agent_tasks WHERE id=42").get() };
+    const effectLeaseGenerationBefore = connection.sqlite.prepare("SELECT last_lease_generation FROM agent_task_effects WHERE id=1").get().last_lease_generation;
     const claim = await claimAgentTaskReconciliationLease({
       db: connection.db, taskId: 42, actorId: "owner", now,
       tokenFactory: () => token, eventIdFactory: () => claimEvent
@@ -115,6 +116,7 @@ test("reconciliation lease and effect resolution survive process restart without
     assert.equal(resolved.providerInvoked, false);
     assert.deepEqual({ ...connection.sqlite.prepare("SELECT * FROM agent_tasks WHERE id=42").get() }, before);
     assert.equal(connection.sqlite.prepare("SELECT state FROM agent_task_effects WHERE id=1").get().state, "reconciled_applied");
+    assert.equal(connection.sqlite.prepare("SELECT last_lease_generation FROM agent_task_effects WHERE id=1").get().last_lease_generation, effectLeaseGenerationBefore);
     assert.deepEqual(
       connection.sqlite.prepare("SELECT from_state, to_state FROM agent_task_effect_events WHERE task_id=42 ORDER BY rowid")
         .all().map(row => [row.from_state, row.to_state]),
