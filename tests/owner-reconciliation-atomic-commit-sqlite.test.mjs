@@ -20,8 +20,11 @@ const approval = { approvalId: "approval-commit-1", ownerId: "owner", taskId: 42
 const eventIdFactory = () => "b".repeat(32);
 
 function createFixture({ durable = false } = {}) {
-  const directory = durable ? fs.mkdtempSync(path.join(os.tmpdir(), "vcs-owner-commit-")) : null;
-  const databasePath = durable ? path.join(directory, "commit.sqlite") : ":memory:";
+  // Use an on-disk SQLite file for every fixture so setup and reopened
+  // connections always observe the same schema and rows. durable documents
+  // the explicit process-restart scenario exercised by its caller.
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-owner-commit-"));
+  const databasePath = path.join(directory, "commit.sqlite");
   function open() {
     const sqlite = new DatabaseSync(databasePath);
     sqlite.exec("PRAGMA foreign_keys = ON");
@@ -79,7 +82,7 @@ function createFixture({ durable = false } = {}) {
   connection.sqlite.close();
   return {
     open,
-    cleanup() { if (directory) fs.rmSync(directory, { recursive: true, force: true }); }
+    cleanup() { fs.rmSync(directory, { recursive: true, force: true }); }
   };
 }
 const args = overrides => ({
