@@ -23,9 +23,12 @@ on:
       - "src/agents/owner-reconciliation-atomic-commit.js"
       - "src/agents/agent-task-recovery-inspection.js"
       - "src/agents/owner-manual-resume-authorization-store.js"
+      - "src/agents/owner-manual-resume-authorization-issuance.js"
       - "src/agents/owner-manual-resume-authorization-policy.js"
       - "tests/owner-manual-resume-authorization-policy.test.mjs"
+      - "tests/owner-manual-resume-authorization-issuance.test.mjs"
       - "docs/manual-resume-inspection-binding.md"
+      - "docs/manual-resume-authorization-issuance.md"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
@@ -49,6 +52,10 @@ on:
       - "migrations/0013_reconciliation_effect_resolution_audit.sql"
       - "migrations/0014_owner_reconciliation_approval_consumption.sql"
       - "migrations/0015_owner_reconciliation_atomic_commit.sql"
+      - "docs/manual-resume-authorization-issuance.md"
+      - "tests/owner-manual-resume-authorization-issuance.test.mjs"
+      - "src/agents/owner-manual-resume-authorization-issuance.js"
+      - "migrations/0016_manual_resume_authorization.sql"
       - "src/agents/agent-task-reconciliation-lease-store.js"
       - "src/agents/agent-task-reconciliation-resolution.js"
       - "src/agents/owner-reconciliation-authorization-policy.js"
@@ -106,3 +113,5 @@ jobs:
         run: node --experimental-default-type=module tests/owner-manual-resume-authorization-sqlite.test.mjs
       - name: Run fresh manual resume inspection binding tests
         run: node --experimental-default-type=module tests/owner-manual-resume-authorization-policy.test.mjs
+      - name: Run trusted manual resume authorization issuance tests
+        run: node --experimental-default-type=module tests/owner-manual-resume-authorization-issuance.test.mjs
