@@ -73,6 +73,8 @@ test("migration creates constrained approval storage and append-only audit recei
       );
     assert.throws(() => db.prepare("UPDATE owner_reconciliation_approval_audit SET owner_id='tampered'").run(), /append-only/);
     assert.throws(() => db.prepare("DELETE FROM owner_reconciliation_approval_audit").run(), /append-only/);
+    assert.throws(() => db.prepare("UPDATE owner_reconciliation_approvals SET evidence_digest = ? WHERE approval_id = ?").run("a".repeat(64), grant.approval_id), /identity is immutable/);
+    assert.throws(() => db.prepare("UPDATE owner_reconciliation_approvals SET consumed_at = ?, revoked_at = ? WHERE approval_id = ?").run(now, now, grant.approval_id), /CHECK constraint failed/);
     assert.throws(() => db.prepare("INSERT INTO owner_reconciliation_approvals VALUES ('bad','intruder',42,7,'applied','op','f','e','x',NULL,NULL,'x')").run(), /CHECK constraint failed/);
   } finally { db.close(); }
 });
