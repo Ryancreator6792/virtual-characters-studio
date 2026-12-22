@@ -144,3 +144,25 @@ test("active lease classification cannot be followed by task execution", async (
   assert.equal(result.results[0].recovery.reason, "lease_active");
   assert.equal(h.calls.execute.length, 0);
 });
+
+
+test("resolved reconciliation evidence does not make a quarantined task executable", async () => {
+  // Effect resolution is evidence-only: the task remains failed/awaiting_reconciliation.
+  // The normal recovery coordinator must continue to ignore it, even after the
+  // unknown effect has become reconciled_not_applied and its reconciliation lease
+  // has been released.
+  const h = harness(new Map([[1, task({
+    status: "failed",
+    recoveryState: "awaiting_reconciliation",
+    reconciliationEffectState: "reconciled_not_applied",
+    reconciliationLeaseToken: null
+  })]]));
+  const result = await coordinateDurableTaskRecoveryBatch({
+    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
+  });
+  assert.equal(result.results[0].action, "skipped");
+  assert.equal(result.results[0].reason, "reconciliation_required");
+  assert.equal(h.calls.execute.length, 0);
+  assert.equal(h.calls.recover.length, 0);
+});
