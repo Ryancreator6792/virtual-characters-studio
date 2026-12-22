@@ -12,6 +12,11 @@ on:
       - "src/agents/owner-manual-resume-authorization-issuance.js"
       - "src/agents/owner-manual-resume-authorization-policy.js"
       - "tests/owner-manual-resume-authorization-issuance.test.mjs"
+      - "src/agents/owner-manual-resume-authorization-consumption.js"
+      - "src/agents/owner-manual-resume-authorization-store.js"
+      - "tests/owner-manual-resume-authorization-consumption.test.mjs"
+      - "tests/owner-manual-resume-authorization-consumption-d1-integration.test.mjs"
+      - "docs/manual-resume-authorization-local-d1-concurrency-proof.md"
       - "src/agents/owner-manual-resume-authorization-store.js"
       - "src/agents/owner-manual-resume-authorization-consumption.js"
       - "tests/owner-manual-resume-authorization-consumption.test.mjs"
@@ -114,6 +119,7 @@ jobs:
       - name: Run Owner Companion local D1 batch integration tests
         run: node --experimental-default-type=module tests/owner-companion-d1-batch-integration.test.mjs
       - name: Run manual resume authorization local D1 race and rollback tests
+        timeout-minutes: 2
         run: node --experimental-default-type=module tests/owner-manual-resume-authorization-consumption-d1-integration.test.mjs
       - name: Run Owner Companion read-only settings page tests
         run: node --experimental-default-type=module tests/owner-companion-settings-page.test.mjs
