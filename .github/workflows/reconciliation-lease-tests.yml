@@ -20,6 +20,7 @@ on:
       - "src/agents/owner-reconciliation-approval-store.js"
       - "src/agents/owner-reconciliation-authorization-consumption.js"
       - "src/agents/owner-reconciliation-atomic-commit.js"
+      - "src/agents/agent-task-recovery-inspection.js"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
@@ -28,6 +29,7 @@ on:
       - "tests/owner-reconciliation-approval-store-sqlite.test.mjs"
       - "tests/owner-reconciliation-authorization-consumption-sqlite.test.mjs"
       - "tests/owner-reconciliation-atomic-commit-sqlite.test.mjs"
+      - "tests/agent-task-recovery-inspection.test.mjs"
       - ".github/workflows/reconciliation-lease-tests.yml"
   push:
     branches:
@@ -82,3 +84,5 @@ jobs:
         run: node --experimental-default-type=module tests/owner-reconciliation-authorization-consumption-sqlite.test.mjs
       - name: Run atomic owner reconciliation commit and restart tests
         run: node --experimental-default-type=module tests/owner-reconciliation-atomic-commit-sqlite.test.mjs
+      - name: Run read-only durable recovery inspection tests
+        run: node --experimental-default-type=module tests/agent-task-recovery-inspection.test.mjs
