@@ -111,9 +111,9 @@ test("one atomic batch consumes approval, resolves effect, writes linked receipt
     assert.equal(result.providerInvoked, false);
     assertCommittedState(sqlite);
     const linked = sqlite.prepare(`
-      SELECT commit.approval_id, commit.reconciliation_event_id, audit.event_type
-      FROM owner_reconciliation_resolution_commits commit
-      JOIN agent_task_reconciliation_audit audit ON audit.event_id=commit.reconciliation_event_id
+      SELECT resolution_commit.approval_id, resolution_commit.reconciliation_event_id, audit.event_type
+      FROM owner_reconciliation_resolution_commits resolution_commit
+      JOIN agent_task_reconciliation_audit audit ON audit.event_id=resolution_commit.reconciliation_event_id
     `).get();
     assert.equal(linked.approval_id, approval.approvalId);
     assert.equal(linked.event_type, "effect_resolved");
