@@ -18,8 +18,11 @@ export const MIGRATION_OBJECTS = Object.freeze([
 ]);
 
 export function assertReadOnlySql(sql) {
-  assert.match(String(sql).trim(), /^(SELECT|PRAGMA)\b/i,
+  const statement = String(sql).trim();
+  assert.match(statement, /^(SELECT|PRAGMA)\b/i,
     "Read-only verifier permits SELECT and PRAGMA statements only");
+  assert.ok(!statement.includes(";") && !statement.includes("--") && !statement.includes("/*"),
+    "Read-only verifier permits exactly one comment-free statement");
 }
 
 export async function inspectMigrationSchema(query) {
