@@ -16,6 +16,7 @@ on:
       - "src/agents/owner-manual-resume-authorization-consumption.js"
       - "tests/owner-manual-resume-authorization-consumption.test.mjs"
       - "tests/owner-manual-resume-authorization-consumption-d1-integration.test.mjs"
+      - "docs/manual-resume-authorization-local-d1-concurrency-proof.md"
       - "docs/fresh-owner-manual-resume-authorization-consumption.md"
       - "migrations/0016_manual_resume_authorization.sql"
       - "docs/owner-manual-resume-authorization-route.md"
