@@ -93,6 +93,10 @@ function auditRows(sqlite) {
   return sqlite.prepare("SELECT * FROM agent_task_recovery_audit WHERE task_id = 102").all();
 }
 
+function effectRows(sqlite) {
+  return sqlite.prepare("SELECT * FROM agent_task_effects WHERE task_id = 102 ORDER BY id").all();
+}
+
 test("prepared journal evidence permits only a policy-bounded atomic retry transition", async () => {
   const { sqlite, db } = await fixture();
   try {
@@ -131,6 +135,10 @@ test("ambiguous journal evidence overrides a forged caller outcome and is quaran
     assert.equal(taskRow(sqlite).status, "failed");
     assert.equal(taskRow(sqlite).recovery_state, "awaiting_reconciliation");
     assert.equal(auditRows(sqlite)[0].decision, "awaiting_reconciliation");
+    assert.equal(effectRows(sqlite)[0].state, "unknown");
+    assert.equal(effectRows(sqlite)[0].last_lease_generation, 5);
+    const effectEvents = sqlite.prepare("SELECT from_state, to_state FROM agent_task_effect_events WHERE task_id = 102 ORDER BY rowid").all();
+    assert.deepEqual(effectEvents.map(event => [event.from_state, event.to_state]), [[null, "prepared"], ["prepared", "dispatching"], ["dispatching", "unknown"]]);
   } finally {
     sqlite.close();
   }
@@ -166,12 +174,14 @@ test("a lease changed after journal read is fenced without an audit row", async 
     assert.equal(result.reason, "lease_changed_or_already_recovered");
     assert.equal(taskRow(sqlite).status, "processing");
     assert.equal(auditRows(sqlite).length, 0);
+    assert.equal(effectRows(sqlite)[0].state, "dispatching");
+    assert.equal(effectRows(sqlite)[0].last_lease_generation, 4);
   } finally {
     sqlite.close();
   }
 });
 
-test("audit failure rolls back the task transition", async () => {
+test("audit failure rolls back task fencing and ambiguous journal normalization", async () => {
   const { sqlite, db } = await fixture();
   try {
     sqlite.exec(`
@@ -179,6 +189,7 @@ test("audit failure rolls back the task transition", async () => {
       BEFORE INSERT ON agent_task_recovery_audit
       BEGIN SELECT RAISE(ABORT, 'synthetic audit rejection'); END;
     `);
+    addEffect(sqlite, "dispatching");
     await assert.rejects(() => recoverExpiredAgentTaskLeaseWithAtomicAudit({
       db, taskId: 102, agentId: "system_observer", now, eventIdFactory
     }), /synthetic audit rejection/);
