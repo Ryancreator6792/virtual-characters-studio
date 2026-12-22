@@ -1,0 +1,141 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+import { runAgentTask } from "../src/agents/agent-task-runner.js";
+
+const migration = fs.readFileSync(
+  new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url),
+  "utf8"
+);
+
+class Statement {
+  constructor(native, sql, onSql) {
+    this.native = native;
+    this.sql = sql;
+    this.values = [];
+    this.onSql = onSql;
+  }
+  bind(...values) { this.values = values; return this; }
+  async first() { return this.native.prepare(this.sql).get(...this.values) ?? null; }
+  async all() { return { results: this.native.prepare(this.sql).all(...this.values) }; }
+  async run() {
+    this.onSql(this.sql);
+    const result = this.native.prepare(this.sql).run(...this.values);
+    return { meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) } };
+  }
+}
+
+class D1Adapter {
+  constructor(native) {
+    this.native = native;
+    this.legacyClaimWrites = 0;
+  }
+  prepare(sql) {
+    return new Statement(this.native, sql, statement => {
+      if (/started_at\s*=\s*CURRENT_TIMESTAMP/i.test(statement)) {
+        this.legacyClaimWrites += 1;
+      }
+    });
+  }
+}
+
+function setup() {
+  const native = new DatabaseSync(":memory:");
+  native.exec("PRAGMA foreign_keys = ON;");
+  native.exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE content (id INTEGER PRIMARY KEY, name TEXT);");
+  native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
+  native.exec(migration);
+  native.prepare(
+    "INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, attempts, recovery_state) VALUES ('system_observer', 'agent_registry_snapshot', '{}', 'queued', 5, 0, 'ready')"
+  ).run();
+  return { native, db: new D1Adapter(native) };
+}
+
+test("server-side opt-in dispatches allowlisted observer task through durable executor before legacy claim", async () => {
+  const { native, db } = setup();
+  try {
+    const result = await runAgentTask({
+      db,
+      env: { DURABLE_AGENT_EXECUTOR_ENABLED: "true" },
+      taskId: 1,
+      agentId: "system_observer"
+    });
+
+    assert.equal(result.executed, true);
+    assert.equal(result.task.status, "completed");
+    assert.equal(result.task.outputData.registryVersion, "1.1.0");
+    assert.equal(result.task.outputData.totalAgents, 11);
+    assert.equal(db.legacyClaimWrites, 0);
+
+    const row = native.prepare(
+      "SELECT status, recovery_state, lease_token, lease_generation, attempts FROM agent_tasks WHERE id = 1"
+    ).get();
+    assert.equal(row.status, "completed");
+    assert.equal(row.recovery_state, "ready");
+    assert.equal(row.lease_token, null);
+    assert.equal(row.lease_generation, 1);
+    assert.equal(row.attempts, 1);
+  } finally {
+    native.close();
+  }
+});
+
+test("durable dispatch remains disabled unless trusted server configuration is exactly true", async () => {
+  const { native, db } = setup();
+  try {
+    const result = await runAgentTask({
+      db,
+      env: {},
+      taskId: 1,
+      agentId: "system_observer"
+    });
+
+    assert.equal(result.executed, true);
+    assert.equal(result.task.status, "completed");
+    assert.equal(db.legacyClaimWrites, 1);
+    const row = native.prepare(
+      "SELECT lease_generation, lease_token FROM agent_tasks WHERE id = 1"
+    ).get();
+    assert.equal(row.lease_generation, 0);
+    assert.equal(row.lease_token, null);
+  } finally {
+    native.close();
+  }
+});
+
+
+test("durable opt-in cannot bypass owner approval for restricted tasks", async () => {
+  const { native, db } = setup();
+  try {
+    native.prepare(
+      "UPDATE agent_tasks SET agent_role = 'localization_manager', task_type = 'episode_subtitle_translation_create' WHERE id = 1"
+    ).run();
+
+    const result = await runAgentTask({
+      db,
+      env: {
+        DURABLE_AGENT_EXECUTOR_ENABLED: "true"
+      },
+      taskId: 1,
+      agentId: "localization_manager"
+    });
+
+    assert.equal(result.executed, false);
+    assert.equal(result.reason, "owner_approval_required");
+    assert.equal(result.authorization.allowed, false);
+    assert.equal(result.authorization.requiresOwnerApproval, true);
+    assert.equal(db.legacyClaimWrites, 0);
+
+    const row = native.prepare(
+      "SELECT status, lease_generation, lease_token, attempts FROM agent_tasks WHERE id = 1"
+    ).get();
+    assert.equal(row.status, "queued");
+    assert.equal(row.lease_generation, 0);
+    assert.equal(row.lease_token, null);
+    assert.equal(row.attempts, 0);
+  } finally {
+    native.close();
+  }
+});

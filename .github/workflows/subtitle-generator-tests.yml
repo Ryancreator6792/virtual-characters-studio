@@ -1,0 +1,109 @@
+
+name: Subtitle Generator, Task Service and Export Integration Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/agents/subtitle-generator.js"
+      - "src/agents/subtitle-localization.js"
+      - "src/agents/subtitle-translation-generator.js"
+      - "src/agents/subtitle-task-service.js"
+      - "src/agents/subtitle-export-route.js"
+      - "src/agents/subtitle-quality-report-route.js"
+      - "src/agents/subtitle-quality-validator.js"
+      - "src/agents/agent-task-route.js"
+      - "src/agents/agent-task-engine.js"
+      - "tests/subtitle-generator.test.mjs"
+      - "tests/subtitle-localization.test.mjs"
+      - "tests/subtitle-translation-generator.test.mjs"
+      - "tests/subtitle-generator-duration-consistency.test.mjs"
+      - "tests/subtitle-task-service.test.mjs"
+      - "tests/subtitle-export-route.test.mjs"
+      - "tests/subtitle-quality-report-route.test.mjs"
+      - "tests/subtitle-quality-validation.test.mjs"
+      - "tests/subtitle-quality-report-validation.test.mjs"
+      - "tests/subtitle-quality-validator.test.mjs"
+      - "tests/subtitle-scene-order.test.mjs"
+      - "tests/agent-task-subtitle-export-integration.test.mjs"
+      - ".github/workflows/subtitle-generator-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/agents/subtitle-generator.js"
+      - "src/agents/subtitle-localization.js"
+      - "src/agents/subtitle-translation-generator.js"
+      - "src/agents/subtitle-task-service.js"
+      - "src/agents/subtitle-export-route.js"
+      - "src/agents/subtitle-quality-report-route.js"
+      - "src/agents/subtitle-quality-validator.js"
+      - "src/agents/agent-task-route.js"
+      - "src/agents/agent-task-engine.js"
+      - "tests/subtitle-generator.test.mjs"
+      - "tests/subtitle-localization.test.mjs"
+      - "tests/subtitle-translation-generator.test.mjs"
+      - "tests/subtitle-generator-duration-consistency.test.mjs"
+      - "tests/subtitle-task-service.test.mjs"
+      - "tests/subtitle-export-route.test.mjs"
+      - "tests/subtitle-quality-report-route.test.mjs"
+      - "tests/subtitle-quality-validation.test.mjs"
+      - "tests/subtitle-quality-report-validation.test.mjs"
+      - "tests/subtitle-quality-validator.test.mjs"
+      - "tests/subtitle-scene-order.test.mjs"
+      - "tests/agent-task-subtitle-export-integration.test.mjs"
+      - ".github/workflows/subtitle-generator-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  subtitle-tests:
+    name: Run Subtitle Generator, Task Service and Export Integration Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Subtitle Generator tests
+        run: node --experimental-default-type=module tests/subtitle-generator.test.mjs
+
+      - name: Run Subtitle Localization tests
+        run: node --experimental-default-type=module tests/subtitle-localization.test.mjs
+
+      - name: Run Subtitle Translation Generator tests
+        run: node --experimental-default-type=module tests/subtitle-translation-generator.test.mjs
+
+      - name: Run Subtitle Duration Consistency tests
+        run: node --experimental-default-type=module tests/subtitle-generator-duration-consistency.test.mjs
+
+      - name: Run Subtitle Task Service tests
+        run: node --experimental-default-type=module tests/subtitle-task-service.test.mjs
+
+      - name: Run Subtitle Export Route tests
+        run: node --experimental-default-type=module tests/subtitle-export-route.test.mjs
+
+      - name: Run Subtitle Quality Validator tests
+        run: node --experimental-default-type=module tests/subtitle-quality-validator.test.mjs
+
+      - name: Run Subtitle Scene Order tests
+        run: node --experimental-default-type=module tests/subtitle-scene-order.test.mjs
+
+      - name: Run Subtitle Quality Report Route tests
+        run: node --experimental-default-type=module tests/subtitle-quality-report-route.test.mjs
+
+      - name: Run Subtitle Quality Report Validation tests
+        run: node --experimental-default-type=module tests/subtitle-quality-report-validation.test.mjs
+
+      - name: Run Agent Task Subtitle Export Integration tests
+        run: node --experimental-default-type=module tests/agent-task-subtitle-export-integration.test.mjs

@@ -1,0 +1,37 @@
+name: VCS Durable Task Outbox Dispatch Store Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-outbox-dispatch-store.js"
+      - "tests/agent-task-outbox-dispatch-store.test.mjs"
+      - ".github/workflows/durable-task-outbox-dispatch-store-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-outbox-dispatch-store.js"
+      - "tests/agent-task-outbox-dispatch-store.test.mjs"
+      - ".github/workflows/durable-task-outbox-dispatch-store-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-durable-task-outbox-dispatch-store
+  cancel-in-progress: false
+
+jobs:
+  outbox-dispatch-store-tests:
+    name: Validate fenced outbox claim, retry and acknowledgement
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run outbox dispatch store tests
+        run: node --test tests/agent-task-outbox-dispatch-store.test.mjs

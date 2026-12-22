@@ -1,0 +1,52 @@
+
+name: Agent Task Queue Dashboard Languages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/agents/agent-task-queue-dashboard-page.js"
+      - "src/i18n/agent-task-queue-dashboard-page.js"
+      - "src/i18n/observer-dashboard.js"
+      - "src/entry.js"
+      - "tests/agent-task-queue-dashboard-i18n.test.mjs"
+      - "tests/entry-agent-task-queue-dashboard.test.mjs"
+      - ".github/workflows/agent-task-queue-dashboard-i18n-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/agents/agent-task-queue-dashboard-page.js"
+      - "src/i18n/agent-task-queue-dashboard-page.js"
+      - "src/i18n/observer-dashboard.js"
+      - "src/entry.js"
+      - "tests/agent-task-queue-dashboard-i18n.test.mjs"
+      - "tests/entry-agent-task-queue-dashboard.test.mjs"
+      - ".github/workflows/agent-task-queue-dashboard-i18n-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-agent-task-queue-dashboard-languages:
+    name: Check Queue Dashboard Languages
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Agent Task Queue dashboard internationalization tests
+        run: node --experimental-default-type=module tests/agent-task-queue-dashboard-i18n.test.mjs
+
+      - name: Run Agent Task Queue dashboard integration tests
+        run: node --experimental-default-type=module tests/entry-agent-task-queue-dashboard.test.mjs

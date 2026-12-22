@@ -1,0 +1,39 @@
+name: VCS Nonprod Agent Queue One-Shot Safety Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/run-agent-queue-nonprod-one-shot.mjs"
+      - "tests/agent-queue-nonprod-one-shot.test.mjs"
+      - ".github/workflows/nonprod-agent-queue-one-shot-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/run-agent-queue-nonprod-one-shot.mjs"
+      - "tests/agent-queue-nonprod-one-shot.test.mjs"
+      - ".github/workflows/nonprod-agent-queue-one-shot-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-nonprod-agent-queue-one-shot-tests
+  cancel-in-progress: false
+
+jobs:
+  one-shot-safety-tests:
+    name: Validate one-shot safety and consumer inventory parsing
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate runner syntax
+        run: node --check scripts/run-agent-queue-nonprod-one-shot.mjs
+      - name: Run isolated one-shot safety tests
+        run: node --test tests/agent-queue-nonprod-one-shot.test.mjs

@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  scanDurableTaskRecoveryCandidates
+} from "../src/agents/agent-task-recovery-candidate-scanner.js";
+
+const now = "2026-12-21T12:00:00.000Z";
+
+function database(rows = []) {
+  const calls = [];
+  return {
+    calls,
+    db: {
+      prepare(sql) {
+        calls.push({ sql: sql.replace(/\s+/g, " ").trim(), values: null });
+        const call = calls.at(-1);
+        return {
+          bind(...values) { call.values = values; return this; },
+          async all() { return { results: rows }; }
+        };
+      }
+    }
+  };
+}
+
+test("returns bounded minimal metadata for expired leases and due retries", async () => {
+  const rows = [
+    {
+      task_id: 7, agent_id: "system_observer", status: "processing",
+      recovery_state: "ready", candidate_reason: "expired_lease",
+      priority: 8, created_at: "2026-12-21T10:00:00.000Z",
+      due_at: "2026-12-21T11:59:00.000Z"
+    },
+    {
+      task_id: 9, agent_id: "system_observer", status: "queued",
+      recovery_state: "retry_wait", candidate_reason: "retry_due",
+      priority: 5, created_at: "2026-12-21T10:30:00.000Z",
+      due_at: "2026-12-21T11:58:00.000Z"
+    }
+  ];
+  const h = database(rows);
+  const result = await scanDurableTaskRecoveryCandidates({ db: h.db, now, limit: 5 });
+
+  assert.equal(result.observedAt, now);
+  assert.equal(result.count, 2);
+  assert.deepEqual(result.candidates.map(item => item.reason), ["expired_lease", "retry_due"]);
+  assert.equal(result.candidates[0].taskId, 7);
+  assert.equal("leaseToken" in result.candidates[0], false);
+  assert.equal("inputData" in result.candidates[0], false);
+  assert.equal("checkpoint" in result.candidates[0], false);
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual(h.calls[0].values, [now, now, 5]);
+  assert.match(h.calls[0].sql, /^SELECT /);
+  assert.match(h.calls[0].sql, /UNION ALL/);
+  assert.match(h.calls[0].sql, /ORDER BY priority DESC, created_at ASC, task_id ASC LIMIT \?/);
+});
+
+test("empty candidate set returns a stable empty result", async () => {
+  const h = database([]);
+  const result = await scanDurableTaskRecoveryCandidates({ db: h.db, now });
+  assert.deepEqual(result.candidates, []);
+  assert.equal(result.count, 0);
+  assert.equal(result.limit, 10);
+});
+
+test("rejects invalid database, timestamp and unsafe limits before querying", async () => {
+  await assert.rejects(
+    scanDurableTaskRecoveryCandidates({ db: null, now }),
+    /valid D1 database/
+  );
+  const h = database([]);
+  await assert.rejects(
+    scanDurableTaskRecoveryCandidates({ db: h.db, now: "not-a-date" }),
+    /valid timestamp/
+  );
+  for (const limit of [0, 26, 1.5, "10"]) {
+    await assert.rejects(
+      scanDurableTaskRecoveryCandidates({ db: h.db, now, limit }),
+      /between 1 and 25/
+    );
+  }
+  assert.equal(h.calls.length, 0);
+});
+
+test("hard limit cannot be raised above 25", async () => {
+  const h = database([]);
+  const result = await scanDurableTaskRecoveryCandidates({ db: h.db, now, limit: 25 });
+  assert.equal(result.limit, 25);
+  assert.equal(h.calls[0].values[2], 25);
+  await assert.rejects(
+    scanDurableTaskRecoveryCandidates({ db: h.db, now, limit: 100 }),
+    /between 1 and 25/
+  );
+  assert.equal(h.calls.length, 1);
+});
+
+console.log("Durable Task Recovery Candidate Scanner tests passed.");

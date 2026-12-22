@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "virtual-characters-studio",
+  "main": "src/entry.js",
+  "compatibility_date": "2026-11-24",
+  "ai": {
+    "binding": "AI"
+  },
+  "vars": {
+    "IMAGE_MAX_COST_USD": "0.015"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "virtual-characters-db",
+      "database_id": "5ca631c3-ce1e-4b7d-82d5-1d64b18c113a"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "IMAGE_STORAGE",
+      "bucket_name": "vcs-character-images"
+    }
+  ]
+}

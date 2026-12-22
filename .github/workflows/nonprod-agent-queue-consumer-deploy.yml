@@ -1,0 +1,65 @@
+name: VCS Nonprod Agent Queue Consumer Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type the exact Nonprod consumer deployment confirmation"
+        required: true
+        type: choice
+        options:
+          - DEPLOY_NONPROD_AGENT_QUEUE_CONSUMER
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-agent-queue-consumer-nonprod-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-consumer:
+    name: Deploy dedicated Nonprod Queue consumer only
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: vcs-agent-queue-smoke-nonprod
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify dedicated Nonprod Worker configuration
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const config = fs.readFileSync('wrangler.agent-queue-nonprod-worker.jsonc', 'utf8');
+          const required = [
+            '"name": "vcs-agent-queue-consumer-nonprod"',
+            '"account_id": "a1e4daaab4f7530b73066d440323d390"',
+            '"database_name": "vcs-agent-queue-nonprod"',
+            '"database_id": "436b1bbd-a360-40f4-9777-eb7c550e0c61"',
+            '"queue": "vcs-agent-task-dispatch-nonprod"'
+          ];
+          for (const item of required) {
+            if (!config.includes(item)) throw new Error(`Missing expected Nonprod config value: ${item}`);
+          }
+          if (/"routes"\s*:|workers_dev\s*:|\bcrons\s*:|\bproducers\s*:/.test(config)) {
+            throw new Error('Unexpected route, workers.dev, cron, or producer configuration');
+          }
+          NODE
+
+      - name: Validate actual Worker entrypoint tests
+        run: node --test tests/agent-queue-nonprod-worker-runtime.test.mjs
+
+      - name: Deploy dedicated Nonprod Queue consumer
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_NONPROD_CONSUMER_DEPLOY_TOKEN }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          npx --yes wrangler@4 deploy --config wrangler.agent-queue-nonprod-worker.jsonc

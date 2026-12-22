@@ -1,0 +1,285 @@
+
+name: Image, Budget, Storage and Agent Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/ai/**"
+      - "src/agents/**"
+      - "src/i18n/**"
+      - "src/entry.js"
+      - "src/index.js"
+      - "tests/**"
+      - "migrations/**"
+      - ".github/workflows/image-adapter-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/ai/**"
+      - "src/agents/**"
+      - "src/i18n/**"
+      - "src/entry.js"
+      - "src/index.js"
+      - "tests/**"
+      - "migrations/**"
+      - ".github/workflows/image-adapter-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  project-tests:
+    name: Run Project Quality and Security Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run admin read-route security tests
+        run: node --experimental-default-type=module tests/admin-read-routes-security.test.mjs
+
+      - name: Run public homepage route tests
+        run: node --experimental-default-type=module tests/public-home-page.test.mjs
+
+      - name: Run image adapter executor tests
+        run: node --experimental-default-type=module tests/image-adapter-executor.test.mjs
+
+      - name: Run image job store tests
+        run: node --experimental-default-type=module tests/image-job-store.test.mjs
+
+      - name: Run image job lifecycle tests
+        run: node --experimental-default-type=module tests/image-job-lifecycle.test.mjs
+
+      - name: Run image job service tests
+        run: node --experimental-default-type=module tests/image-job-service.test.mjs
+
+      - name: Run image job route tests
+        run: node --experimental-default-type=module tests/image-job-route.test.mjs
+
+      - name: Run legacy portrait job route tests
+        run: node --experimental-default-type=module tests/image-route.test.mjs
+
+      - name: Run image job route security tests
+        run: node --experimental-default-type=module tests/image-job-route-security.test.mjs
+
+      - name: Run image job process route tests
+        run: node --experimental-default-type=module tests/image-job-process-route.test.mjs
+
+      - name: Run image job readiness route tests
+        run: node --experimental-default-type=module tests/image-job-readiness-route.test.mjs
+
+      - name: Run image job readiness test page tests
+        run: node --experimental-default-type=module tests/image-job-readiness-test-page.test.mjs
+
+      - name: Run image job preflight tests
+        run: node --experimental-default-type=module tests/image-job-preflight.test.mjs
+
+      - name: Run image job processor tests
+        run: node --experimental-default-type=module tests/image-job-processor.test.mjs
+
+      - name: Run AI budget manager tests
+        run: node --experimental-default-type=module tests/budget-manager.test.mjs
+
+      - name: Run image budget tests
+        run: node --experimental-default-type=module tests/image-budget.test.mjs
+
+      - name: Run image storage tests
+        run: node --experimental-default-type=module tests/image-storage.test.mjs
+
+      - name: Run R2 storage diagnostic route tests
+        run: node --experimental-default-type=module tests/r2-storage-diagnostic-route.test.mjs
+
+      - name: Run image job storage lifecycle tests
+        run: node --experimental-default-type=module tests/image-job-storage-lifecycle.test.mjs
+
+      - name: Run image output route tests
+        run: node --experimental-default-type=module tests/image-output-route.test.mjs
+
+      - name: Run Agent Registry security tests
+        run: node --experimental-default-type=module tests/agent-registry.test.mjs
+
+      - name: Run System Observer report tests
+        run: node --experimental-default-type=module tests/observer-report.test.mjs
+
+      - name: Run System Observer checks tests
+        run: node --experimental-default-type=module tests/observer-checks.test.mjs
+
+      - name: Run System Observer route security tests
+        run: node --experimental-default-type=module tests/observer-route.test.mjs
+
+      - name: Run Agent Task Store tests
+        run: node --experimental-default-type=module tests/agent-task-store.test.mjs
+
+      - name: Run Agent Task Queue Store tests
+        run: node --experimental-default-type=module tests/agent-task-queue-store.test.mjs
+
+      - name: Run Agent Task Allocation Policy tests
+        run: node --experimental-default-type=module tests/agent-task-allocation-policy.test.mjs
+
+      - name: Run Agent Task Queue Route security tests
+        run: node --experimental-default-type=module tests/agent-task-queue-route.test.mjs
+
+      - name: Run Agent Task Stale Detection tests
+        run: node --experimental-default-type=module tests/agent-task-stale-detection.test.mjs
+
+      - name: Run Agent Task Stale Details tests
+        run: node --experimental-default-type=module tests/agent-task-stale-details.test.mjs
+
+      - name: Run Agent Task Retry Count tests
+        run: node --experimental-default-type=module tests/agent-task-retry-count.test.mjs
+
+      - name: Run Agent Performance Store tests
+        run: node --experimental-default-type=module tests/agent-performance-store.test.mjs
+
+      - name: Run Agent Performance Evaluator tests
+        run: node --experimental-default-type=module tests/agent-performance-evaluator.test.mjs
+
+      - name: Run Agent Task Engine tests
+        run: node --experimental-default-type=module tests/agent-task-engine.test.mjs
+
+      - name: Run Durable Task Recovery Policy tests
+        run: node --experimental-default-type=module tests/agent-task-recovery-policy.test.mjs
+
+      - name: Run Durable Task Lease Store tests
+        run: node --experimental-default-type=module tests/agent-task-lease-store.test.mjs
+
+      - name: Run Durable Side-Effect Journal Migration tests
+        run: node --test tests/durable-side-effect-journal-migration.test.mjs
+
+      - name: Validate Durable Side-Effect Journal remote verifier
+        run: node --check scripts/durable-side-effect-journal-remote-check.mjs
+
+      - name: Run Durable Side-Effect Journal Store tests
+        run: node --experimental-default-type=module tests/agent-task-effect-journal-store.test.mjs
+
+      - name: Run Durable Side-Effect Journal real SQLite integration tests
+        run: node --test tests/agent-task-effect-journal-sqlite-integration.test.mjs
+
+      - name: Run Durable Task process-restart SQLite integration tests
+        run: node --test tests/agent-task-process-restart-sqlite-integration.test.mjs
+
+      - name: Run Journal-Derived Side-Effect Outcome tests
+        run: node --experimental-default-type=module tests/agent-task-side-effect-outcome.test.mjs
+
+      - name: Run Agent Task Route security tests
+        run: node --experimental-default-type=module tests/agent-task-route.test.mjs
+
+      - name: Run Agent Task History Route tests
+        run: node --experimental-default-type=module tests/agent-task-history-route.test.mjs
+
+      - name: Run Agent Task History Dashboard Page tests
+        run: node --experimental-default-type=module tests/agent-task-history-dashboard-page.test.mjs
+
+      - name: Run Internationalization Locale tests
+        run: node --experimental-default-type=module tests/i18n-locales.test.mjs
+
+      - name: Run Internationalization Engine tests
+        run: node --experimental-default-type=module tests/i18n-engine.test.mjs
+
+      - name: Run Internationalization Browser tests
+        run: node --experimental-default-type=module tests/i18n-browser.test.mjs
+
+      - name: Run Internationalization Catalog Completeness tests
+        run: node --experimental-default-type=module tests/i18n-catalog-completeness.test.mjs
+
+      - name: Run Character Studio internationalization integration tests
+        run: node --experimental-default-type=module tests/entry-i18n.test.mjs
+
+      - name: Run Portrait Test Page internationalization tests
+        run: node --experimental-default-type=module tests/portrait-test-page-i18n.test.mjs
+
+      - name: Run Character language display tests
+        run: node --experimental-default-type=module tests/character-language-display.test.mjs
+
+      - name: Run Character language API tests
+        run: node --experimental-default-type=module tests/character-language-api.test.mjs
+
+      - name: Run Agent Task Runner tests
+        run: node --experimental-default-type=module tests/agent-task-runner.test.mjs
+
+      - name: Run Agent Task Runner Content tests
+        run: node --experimental-default-type=module tests/agent-task-runner-content.test.mjs
+
+      - name: Run Agent Task Run Route security tests
+        run: node --experimental-default-type=module tests/agent-task-run-route.test.mjs
+
+      - name: Run Main Worker Agent Task Run Route integration tests
+        run: node --experimental-default-type=module tests/entry-agent-task-run-route.test.mjs
+
+      - name: Run Main Worker Agent Task Queue integration tests
+        run: node --experimental-default-type=module tests/entry-agent-task-queue-route.test.mjs
+
+      - name: Run Main Worker Scriptwriter Workflow integration tests
+        run: node --experimental-default-type=module tests/entry-scriptwriter-workflow.test.mjs
+
+      - name: Run Main Worker Screenplay Workflow integration tests
+        run: node --experimental-default-type=module tests/entry-screenplay-workflow.test.mjs
+
+      - name: Run System Observer dashboard integration tests
+        run: node --experimental-default-type=module tests/entry-observer-dashboard.test.mjs
+
+      - name: Run Owner Operations Dashboard tests
+        run: node --experimental-default-type=module tests/owner-operations-dashboard.test.mjs
+
+      - name: Run Agent Task Queue dashboard integration tests
+        run: node --experimental-default-type=module tests/entry-agent-task-queue-dashboard.test.mjs
+
+      - name: Run Agent Context Store security tests
+        run: node --experimental-default-type=module tests/agent-context-store.test.mjs
+
+      - name: Run Scriptwriter Output Validator tests
+        run: node --experimental-default-type=module tests/scriptwriter-output-validator.test.mjs
+
+      - name: Run Scriptwriter Screenplay Validator tests
+        run: node --experimental-default-type=module tests/scriptwriter-screenplay-validator.test.mjs
+
+      - name: Run Scriptwriter Screenplay Generator safety tests
+        run: node --experimental-default-type=module tests/scriptwriter-screenplay-generator.test.mjs
+
+      - name: Run Production Shot Plan Generator tests
+        run: node --experimental-default-type=module tests/production-shot-plan-generator.test.mjs
+
+      - name: Run Production Shot Plan Runner tests
+        run: node --experimental-default-type=module tests/production-shot-plan-runner.test.mjs
+
+      - name: Run Visual Production Pack Generator tests
+        run: node --experimental-default-type=module tests/visual-production-pack-generator.test.mjs
+
+      - name: Run Visual Production Pack Runner integration tests
+        run: node --experimental-default-type=module tests/visual-production-pack-runner.test.mjs
+
+      - name: Run Visual Execution Plan Generator tests
+        run: node --experimental-default-type=module tests/visual-execution-plan-generator.test.mjs
+
+      - name: Run Visual Execution Plan Runner integration tests
+        run: node --experimental-default-type=module tests/visual-execution-plan-runner.test.mjs
+
+      - name: Run Visual Execution Plan Review Route security tests
+        run: node --experimental-default-type=module tests/visual-execution-plan-review-route.test.mjs
+
+      - name: Run Complete Episode Production Pipeline tests
+        run: node --experimental-default-type=module tests/episode-production-pipeline.test.mjs
+
+      - name: Run Multilingual Production Artifact tests
+        run: node --experimental-default-type=module tests/multilingual-production-artifact.test.mjs
+
+      - name: Run Budget Reservation Audit Worker integration tests
+        run: node --experimental-default-type=module tests/entry-budget-reservation-audit.test.mjs
+
+      - name: Run Nonprod Agent Queue one-shot safety tests
+        run: node --experimental-default-type=module tests/agent-queue-nonprod-one-shot.test.mjs
+
+      - name: Run Nonprod Agent Queue duplicate-delivery safety tests
+        run: node --experimental-default-type=module tests/agent-queue-nonprod-duplicate-delivery.test.mjs

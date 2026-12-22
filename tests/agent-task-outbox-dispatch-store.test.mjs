@@ -1,0 +1,158 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import {
+  claimNextAgentTaskOutbox,
+  markAgentTaskOutboxDelivered,
+  releaseAgentTaskOutboxForRetry
+} from "../src/agents/agent-task-outbox-dispatch-store.js";
+
+const migration = fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8");
+
+class Statement {
+  constructor(db, sql) { this.db = db; this.sql = sql; this.values = []; }
+  bind(...values) { this.values = values; return this; }
+  async first() { return this.db.prepare(this.sql).get(...this.values) ?? null; }
+  async run() {
+    const result = this.db.prepare(this.sql).run(...this.values);
+    return { meta: { changes: Number(result.changes) } };
+  }
+}
+class D1Adapter {
+  constructor(native) { this.native = native; }
+  prepare(sql) { return new Statement(this.native, sql); }
+}
+function setup() {
+  const native = new DatabaseSync(":memory:");
+  native.exec("PRAGMA foreign_keys = ON;");
+  native.exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE content (id INTEGER PRIMARY KEY, name TEXT);");
+  native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
+  native.exec(migration);
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('scriptwriter', 'write_script', '{}')").run();
+  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES ('evt_dispatch_test_0001', 1, 'test')").run();
+  native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES ('evt_dispatch_test_0001', 1, 'dedupe-test-0001', 'agent_task_dispatch', '{\"v\":1}', '2026-12-19T10:00:00.000Z')").run();
+  return { native, db: new D1Adapter(native) };
+}
+const fixedCrypto = { getRandomValues(bytes) { bytes.fill(7); return bytes; } };
+
+test("claims one due pending event with a bounded lease and increments attempts", async () => {
+  const { native, db } = setup();
+  const claimed = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", leaseMs: 5000, cryptoProvider: fixedCrypto });
+  assert.equal(claimed.event_id, "evt_dispatch_test_0001");
+  assert.equal(claimed.attempt_count, 1);
+  assert.equal(claimed.lease_expires_at, "2026-12-19T10:00:05.000Z");
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "delivering");
+  native.close();
+});
+
+test("does not claim an event before its available_at time", async () => {
+  const { native, db } = setup();
+  const claimed = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T09:59:59.000Z", cryptoProvider: fixedCrypto });
+  assert.equal(claimed, null);
+  native.close();
+});
+
+test("expired delivery lease can be reclaimed with a new fencing token", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET delivery_state='delivering', lease_token=?, lease_expires_at=?, attempt_count=1").run("a".repeat(48), "2026-12-19T10:00:00.000Z");
+  const claimed = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:01.000Z", cryptoProvider: fixedCrypto });
+  assert.equal(claimed.attempt_count, 2);
+  assert.equal(claimed.lease_token, "07".repeat(24));
+  native.close();
+});
+
+test("stale worker cannot acknowledge after its lease has been replaced", async () => {
+  const { native, db } = setup();
+  const first = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", leaseMs: 1000, cryptoProvider: fixedCrypto });
+  native.prepare("UPDATE agent_task_outbox SET lease_token=?, lease_expires_at=?").run("b".repeat(48), "2026-12-19T10:01:00.000Z");
+  const ack = await markAgentTaskOutboxDelivered({ db, eventId: first.event_id, leaseToken: first.lease_token, now: "2026-12-19T10:00:01.000Z" });
+  assert.equal(ack, false);
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "delivering");
+  native.close();
+});
+
+test("valid worker can acknowledge delivery exactly once", async () => {
+  const { native, db } = setup();
+  const claim = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", cryptoProvider: fixedCrypto });
+  const ack = await markAgentTaskOutboxDelivered({ db, eventId: claim.event_id, leaseToken: claim.lease_token, now: "2026-12-19T10:00:01.000Z" });
+  assert.equal(ack, true);
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "delivered");
+  assert.equal(native.prepare("SELECT lease_token FROM agent_task_outbox").get().lease_token, null);
+  native.close();
+});
+
+test("failed event is rescheduled with caller-supplied retry time", async () => {
+  const { native, db } = setup();
+  const claim = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", cryptoProvider: fixedCrypto });
+  const released = await releaseAgentTaskOutboxForRetry({
+    db, eventId: claim.event_id, leaseToken: claim.lease_token,
+    now: "2026-12-19T10:00:01.000Z", retryAt: "2026-12-19T10:01:00.000Z"
+  });
+  assert.equal(released, true);
+  const row = native.prepare("SELECT delivery_state, available_at, lease_token FROM agent_task_outbox").get();
+  assert.equal(row.delivery_state, "pending");
+  assert.equal(row.available_at, "2026-12-19T10:01:00.000Z");
+  assert.equal(row.lease_token, null);
+  native.close();
+});
+
+test("delivery moves to dead letter at the configured attempt limit", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET attempt_count=7").run();
+  const claim = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", cryptoProvider: fixedCrypto });
+  const released = await releaseAgentTaskOutboxForRetry({
+    db, eventId: claim.event_id, leaseToken: claim.lease_token,
+    now: "2026-12-19T10:00:01.000Z", retryAt: "2026-12-19T10:01:00.000Z", maxAttempts: 8
+  });
+  assert.equal(released, true);
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
+  native.close();
+});
+
+test("expired worker cannot release an event after lease expiry", async () => {
+  const { native, db } = setup();
+  const claim = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", leaseMs: 1000, cryptoProvider: fixedCrypto });
+  const released = await releaseAgentTaskOutboxForRetry({
+    db, eventId: claim.event_id, leaseToken: claim.lease_token,
+    now: "2026-12-19T10:00:01.000Z", retryAt: "2026-12-19T10:01:00.000Z"
+  });
+  assert.equal(released, false);
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "delivering");
+  native.close();
+});
+
+
+test("an expired final-attempt lease is dead-lettered instead of being claimed again", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET delivery_state='delivering', lease_token=?, lease_expires_at=?, attempt_count=8")
+    .run("c".repeat(48), "2026-12-19T10:00:00.000Z");
+  const claimed = await claimNextAgentTaskOutbox({
+    db, now: "2026-12-19T10:00:01.000Z", maxAttempts: 8, cryptoProvider: fixedCrypto
+  });
+  assert.equal(claimed, null);
+  const row = native.prepare("SELECT delivery_state, lease_token, lease_expires_at, attempt_count FROM agent_task_outbox").get();
+  assert.equal(row.delivery_state, "dead_letter");
+  assert.equal(row.lease_token, null);
+  assert.equal(row.lease_expires_at, null);
+  assert.equal(row.attempt_count, 8);
+  native.close();
+});
+
+test("a pending event already at its attempt cap is dead-lettered before claim", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET attempt_count=8").run();
+  const claimed = await claimNextAgentTaskOutbox({
+    db, now: "2026-12-19T10:00:00.000Z", maxAttempts: 8, cryptoProvider: fixedCrypto
+  });
+  assert.equal(claimed, null);
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
+  native.close();
+});
+
+test("rejects an oversized lease duration and missing secure randomness", async () => {
+  const { native, db } = setup();
+  await assert.rejects(() => claimNextAgentTaskOutbox({ db, leaseMs: 300001, cryptoProvider: fixedCrypto }), /leaseMs is invalid/);
+  await assert.rejects(() => claimNextAgentTaskOutbox({ db, cryptoProvider: null }), /secure random source/);
+  native.close();
+});

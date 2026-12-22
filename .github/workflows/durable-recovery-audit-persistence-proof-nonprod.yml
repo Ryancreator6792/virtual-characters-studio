@@ -1,19 +1,14 @@
 name: VCS Durable Recovery Audit Persistence Proof — Nonprod
-
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
   group: vcs-durable-recovery-audit-persistence-proof-nonprod
   cancel-in-progress: false
-
 jobs:
   persist-synthetic-audit:
     if: github.ref == 'refs/heads/main'
-    name: One-time synthetic audit persistence on pinned Nonprod D1
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -25,9 +20,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Validate script syntax
-        run: node --check scripts/durable-recovery-audit-persistence-proof-nonprod.mjs
-      - name: Install Wrangler-free proof dependencies
-        run: node --version
-      - name: Persist and verify bounded synthetic audit fixture
-        run: node scripts/durable-recovery-audit-persistence-proof-nonprod.mjs
+      - run: node --check scripts/durable-recovery-audit-persistence-proof-nonprod.mjs
+      - run: node scripts/durable-recovery-audit-persistence-proof-nonprod.mjs

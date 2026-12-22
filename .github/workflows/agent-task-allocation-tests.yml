@@ -1,0 +1,71 @@
+
+name: Agent Task Allocation Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/entry.js"
+      - "src/agents/agent-task-allocation-route.js"
+      - "src/agents/agent-task-allocation-dashboard-page.js"
+      - "src/agents/agent-task-allocation-policy.js"
+      - "src/agents/agent-task-allocation-readiness.js"
+      - "src/agents/agent-task-queue-store.js"
+      - "tests/agent-task-allocation-route.test.mjs"
+      - "tests/entry-agent-task-allocation-route.test.mjs"
+      - "tests/entry-agent-task-allocation-dashboard.test.mjs"
+      - "tests/agent-task-allocation-readiness.test.mjs"
+      - "tests/agent-task-allocation-readiness-route.test.mjs"
+      - ".github/workflows/agent-task-allocation-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/entry.js"
+      - "src/agents/agent-task-allocation-route.js"
+      - "src/agents/agent-task-allocation-dashboard-page.js"
+      - "src/agents/agent-task-allocation-policy.js"
+      - "src/agents/agent-task-allocation-readiness.js"
+      - "src/agents/agent-task-queue-store.js"
+      - "tests/agent-task-allocation-route.test.mjs"
+      - "tests/entry-agent-task-allocation-route.test.mjs"
+      - "tests/entry-agent-task-allocation-dashboard.test.mjs"
+      - "tests/agent-task-allocation-readiness.test.mjs"
+      - "tests/agent-task-allocation-readiness-route.test.mjs"
+      - ".github/workflows/agent-task-allocation-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  allocation-tests:
+    name: Run Allocation API, Dashboard and Readiness Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test Allocation Route
+        run: node --experimental-default-type=module tests/agent-task-allocation-route.test.mjs
+
+      - name: Test Worker Integration
+        run: node --experimental-default-type=module tests/entry-agent-task-allocation-route.test.mjs
+
+      - name: Test Allocation Dashboard Integration
+        run: node --experimental-default-type=module tests/entry-agent-task-allocation-dashboard.test.mjs
+
+      - name: Test Allocation Readiness
+        run: node --experimental-default-type=module tests/agent-task-allocation-readiness.test.mjs
+
+      - name: Test Allocation Readiness Route
+        run: node --experimental-default-type=module tests/agent-task-allocation-readiness-route.test.mjs

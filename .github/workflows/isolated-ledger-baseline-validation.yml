@@ -1,0 +1,63 @@
+name: VCS Isolated D1 Ledger Baseline Validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/isolated-ledger-baseline-validation.mjs"
+      - "tests/isolated-ledger-baseline-validation.test.mjs"
+      - ".github/workflows/isolated-ledger-baseline-validation.yml"
+  workflow_dispatch:
+    inputs:
+      database_id:
+        description: "UUID of vcs-ledger-baseline-validation only"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-isolated-d1-ledger-baseline-validation
+  cancel-in-progress: false
+
+jobs:
+  validate-definition:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run isolated validation unit tests
+        run: node --test tests/isolated-ledger-baseline-validation.test.mjs
+      - name: Check isolated validation script syntax
+        run: node --check scripts/isolated-ledger-baseline-validation.mjs
+
+  isolated-remote-validation:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: validate-definition
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: b13bdf6258abca0765d2376a1414a9f6
+      D1_DATABASE_ID: ${{ inputs.database_id }}
+      EXPECTED_DATABASE_NAME: vcs-ledger-baseline-validation
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate test secret and database UUID
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN}" || { echo "::error::CLOUDFLARE_D1_TEST_TOKEN is missing."; exit 1; }
+          [[ "${D1_DATABASE_ID}" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "::error::A valid D1 database UUID is required."; exit 1; }
+      - name: Install Wrangler
+        run: npm install --no-save --no-package-lock wrangler@4
+      - name: Run guarded isolated no-op ledger validation
+        run: node scripts/isolated-ledger-baseline-validation.mjs

@@ -1,0 +1,101 @@
+name: VCS Guarded Production Worker Deploy
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/production-worker-deploy.yml"
+      - "wrangler.jsonc"
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: Type deploy-production to authorize this deployment run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-production-worker-deploy
+  cancel-in-progress: false
+
+jobs:
+  validate-workflow:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate deployment workflow guardrails
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q 'production-worker-deploy' .github/workflows/production-worker-deploy.yml
+          grep -q 'deploy-production' .github/workflows/production-worker-deploy.yml
+          grep -q 'wrangler@4.175.0' .github/workflows/production-worker-deploy.yml
+          grep -q 'virtual-characters-studio' wrangler.jsonc
+          if grep -Eiq 'wrangler[[:space:]]+d1[[:space:]]+(migrations|execute)' .github/workflows/production-worker-deploy.yml; then
+            echo "::error::Production deploy workflow must not run D1 migrations or SQL."
+            exit 1
+          fi
+          echo "PASS: manual-only, protected-environment deployment definition; no D1 migration or SQL commands."
+
+  deploy-production-worker:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production-worker-deploy
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKER_DEPLOY_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: b13bdf6258abca0765d2376a1414a9f6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Require explicit deployment confirmation
+        shell: bash
+        env:
+          CONFIRM_DEPLOY: ${{ inputs.confirm_deploy }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRM_DEPLOY" = "deploy-production" || {
+            echo "::error::Confirmation mismatch. Enter deploy-production. No deployment was attempted."
+            exit 1
+          }
+
+      - name: Verify deployment credential is present
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "::error::CLOUDFLARE_WORKER_DEPLOY_TOKEN is missing. No Cloudflare request was made."
+            exit 1
+          }
+
+      - name: Deploy the existing VCS Worker
+        run: npx --yes wrangler@4.175.0 deploy --config wrangler.jsonc
+
+      - name: Verify production Worker health
+        run: |
+          node <<'NODE'
+          (async () => {
+            const url = "https://virtual-characters-studio.ryan-creator67.workers.dev/health";
+            const response = await fetch(url);
+            const body = await response.text();
+
+            console.log("WORKER_HEALTH_HTTP=" + response.status);
+            console.log("WORKER_HEALTH_RESPONSE=" + body.slice(0, 1200));
+
+            if (!response.ok) {
+              throw new Error("Production Worker health check failed after deployment.");
+            }
+
+            console.log("PRODUCTION_WORKER_DEPLOY_AND_HEALTH_CHECK=passed");
+          })().catch((error) => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          NODE
