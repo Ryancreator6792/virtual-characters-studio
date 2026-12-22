@@ -30,7 +30,7 @@ export const MIGRATION_OBJECTS = Object.freeze([
 
 export function assertReadOnlySql(sql) {
   const statement = String(sql).trim();
-  assert.match(statement, /^(SELECT|PRAGMA)\\b/i,
+  assert.match(statement, /^(SELECT|PRAGMA)\b/i,
     "Read-only verifier permits SELECT and PRAGMA statements only");
   assert.ok(!statement.includes(";") && !statement.includes("--") && !statement.includes("/*"),
     "Read-only verifier permits exactly one comment-free statement");
@@ -112,7 +112,7 @@ export async function inspectMigrationSchema(query) {
   if (presentExtension.length === MIGRATION_0017_OBJECTS.length) {
     const indexSql = objects.find(row =>
       row.name === "idx_owner_manual_resume_audit_one_event_per_type")?.sql ?? "";
-    assert.match(indexSql, /^CREATE UNIQUE INDEX\\b/i,
+    assert.match(indexSql, /^CREATE UNIQUE INDEX\b/i,
       "Migration 0017 lifecycle receipt index must be unique");
 
     const auditValidationSql = triggerSql.get("owner_manual_resume_authorization_audit_validate_insert") ?? "";
