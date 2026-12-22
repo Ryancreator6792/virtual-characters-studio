@@ -6,7 +6,13 @@ on:
       - main
     paths:
       - "migrations/0011_durable_reconciliation_lease.sql"
+      - "migrations/0013_reconciliation_effect_resolution_audit.sql"
+      - "src/agents/agent-task-reconciliation-resolution.js"
+      - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "migrations/0012_reconciliation_lease_lifecycle_audit.sql"
+      - "migrations/0013_reconciliation_effect_resolution_audit.sql"
+      - "src/agents/agent-task-reconciliation-resolution.js"
+      - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "src/agents/agent-task-reconciliation-lease-store.js"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
       - ".github/workflows/reconciliation-lease-tests.yml"
@@ -35,3 +41,5 @@ jobs:
           node-version: 22
       - name: Run reconciliation lease tests
         run: node --experimental-default-type=module tests/agent-task-reconciliation-lease-sqlite.test.mjs
+      - name: Run atomic reconciliation resolution tests
+        run: node --experimental-default-type=module tests/agent-task-reconciliation-resolution-sqlite.test.mjs
