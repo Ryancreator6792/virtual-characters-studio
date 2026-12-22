@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "migrations/0016_manual_resume_authorization.sql"
+      - "migrations/0017_manual_resume_audit_invariants.sql"
       - "scripts/manual-resume-authorization-d1-readonly-check.mjs"
       - "tests/manual-resume-authorization-d1-readonly-proof.test.mjs"
       - "tests/owner-manual-resume-authorization-sqlite.test.mjs"
@@ -21,7 +22,7 @@ concurrency:
 
 jobs:
   local-validation:
-    name: Local Migration 0016 validation
+    name: Local ordered Migration 0016 and 0017 validation
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -39,12 +40,12 @@ jobs:
       - name: Validate read-only verifier syntax
         run: node --check scripts/manual-resume-authorization-d1-readonly-check.mjs
 
-  apply-migration:
+  apply-migrations:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    name: Apply Migration 0016 to the pinned Stage A1 Nonprod D1 only
+    name: Apply ordered Migrations 0016 and 0017 to pinned Stage A1 Nonprod D1 only
     needs: local-validation
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     environment:
       name: vcs-durable-task-stage-a1-nonprod
     env:
@@ -70,7 +71,7 @@ jobs:
             exit 1
           }
 
-      - name: Read-only preflight and fail-closed state gate
+      - name: Read-only preflight and fail-closed clean-state gate
         shell: bash
         run: |
           set -euo pipefail
@@ -80,31 +81,76 @@ jobs:
           const result = JSON.parse(fs.readFileSync("/tmp/manual-resume-d1-preflight.json", "utf8"));
           if (result.database !== "vcs-durable-task-stage-a1-nonprod" ||
               result.databaseId !== "4ff159ed-76cb-4d52-91dd-db882132db37" ||
-              result.migration !== "0016_manual_resume_authorization.sql" ||
+              result.migration !== "0016_and_0017" ||
               result.status !== "not_applied" ||
               result.presentObjects !== 0 ||
-              result.expectedObjects !== 8 ||
+              result.expectedObjects !== 10 ||
               result.readOnly !== true ||
               result.writesPerformed !== false ||
               result.workerDeployed !== false) {
-            throw new Error("Migration preflight did not prove the exact clean not_applied state; refusing to write.");
+            throw new Error("Preflight did not prove the exact clean state for both migrations; refusing to write.");
           }
-          console.log("Preflight passed: exact target, clean not_applied state, no partial objects.");
+          console.log("Preflight passed: exact target, both migrations absent, no partial objects.");
           NODE
 
       - name: Install Wrangler CLI
         run: npm install --no-save --no-package-lock wrangler@4
 
-      - name: Apply reviewed Migration 0016 to the pinned Nonprod D1
+      - name: Apply Migration 0016 to the pinned Nonprod D1
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
         run: npx wrangler d1 execute vcs-durable-task-stage-a1-nonprod --remote --config wrangler.manual-resume-stage-a1-nonprod.jsonc --file migrations/0016_manual_resume_authorization.sql
 
-      - name: Verify complete Migration 0016 schema using read-only queries
+      - name: Verify exact complete Migration 0016 state before proceeding
+        shell: bash
         run: |
-          node scripts/manual-resume-authorization-d1-readonly-check.mjs
+          set -euo pipefail
+          node scripts/manual-resume-authorization-d1-readonly-check.mjs | tee /tmp/manual-resume-d1-after-0016.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const result = JSON.parse(fs.readFileSync("/tmp/manual-resume-d1-after-0016.json", "utf8"));
+          if (result.database !== "vcs-durable-task-stage-a1-nonprod" ||
+              result.databaseId !== "4ff159ed-76cb-4d52-91dd-db882132db37" ||
+              result.migration !== "0016" ||
+              result.status !== "applied" ||
+              result.presentObjects !== 8 ||
+              result.expectedObjects !== 10 ||
+              result.readOnly !== true ||
+              result.writesPerformed !== false ||
+              result.workerDeployed !== false) {
+            throw new Error("Migration 0016 did not verify as a complete isolated state; refusing to apply 0017.");
+          }
+          console.log("Migration 0016 verified: all 8 base objects present; 0017 not yet applied.");
+          NODE
+
+      - name: Apply Migration 0017 to the pinned Nonprod D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
+        run: npx wrangler d1 execute vcs-durable-task-stage-a1-nonprod --remote --config wrangler.manual-resume-stage-a1-nonprod.jsonc --file migrations/0017_manual_resume_audit_invariants.sql
+
+      - name: Verify complete ordered Migration 0016 and 0017 schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/manual-resume-authorization-d1-readonly-check.mjs | tee /tmp/manual-resume-d1-final.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const result = JSON.parse(fs.readFileSync("/tmp/manual-resume-d1-final.json", "utf8"));
+          if (result.database !== "vcs-durable-task-stage-a1-nonprod" ||
+              result.databaseId !== "4ff159ed-76cb-4d52-91dd-db882132db37" ||
+              result.migration !== "0017" ||
+              result.status !== "applied" ||
+              result.presentObjects !== 10 ||
+              result.expectedObjects !== 10 ||
+              result.readOnly !== true ||
+              result.writesPerformed !== false ||
+              result.workerDeployed !== false) {
+            throw new Error("The final ordered 0016+0017 schema did not verify exactly.");
+          }
+          console.log("Both migrations verified: all 10 expected schema objects are present.");
+          NODE
 
       - name: Record execution boundary
         run: |
-          echo "Migration 0016 applied and schema verified on the pinned Nonprod D1 only."
+          echo "Migrations 0016 and 0017 applied and schema verified on the pinned Nonprod D1 only."
           echo "No Worker deployment, queue dispatch, authorization issuance/consumption, task resume, or provider execution was performed."
