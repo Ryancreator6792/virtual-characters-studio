@@ -18,9 +18,11 @@ function canonicalInspectionDigestInput(inspection) {
   // Explicit field selection prevents future incidental report fields (or
   // non-deterministic metadata) from silently changing the authorization tuple.
   return JSON.stringify({
+    // Version the tuple so future schema changes cannot silently collide.
+    schema: "owner-manual-resume-inspection:v1",
     taskId: inspection.taskId,
-    observedAt: inspection.observedAt,
-    classification: inspection.classification,
+    // observedAt, classification, lease.active, approvals.pendingCount and
+    // report section timestamps are time-derived observations, not identity.
     safeToResume: inspection.safeToResume,
     executionInvoked: inspection.executionInvoked,
     task: {
@@ -39,12 +41,15 @@ function canonicalInspectionDigestInput(inspection) {
     },
     reconciliationLease: {
       present: inspection.reconciliationLease.present,
-      active: inspection.reconciliationLease.active,
       actorId: inspection.reconciliationLease.actorId,
       generation: inspection.reconciliationLease.generation,
       expiresAt: inspection.reconciliationLease.expiresAt
     },
-    approvals: inspection.approvals,
+    approvals: {
+      count: inspection.approvals.count,
+      consumedCount: inspection.approvals.consumedCount,
+      revokedCount: inspection.approvals.revokedCount
+    },
     commits: inspection.commits
   });
 }
