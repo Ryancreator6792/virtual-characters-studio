@@ -15,15 +15,16 @@ Authorization is separate from authentication. The task, effect, and approval mu
 1. **Pure policy:** `evaluateOwnerReconciliationAuthorization` is fail-closed and does not mutate storage.
 2. **Approval persistence:** migration `0014_owner_reconciliation_approval_consumption.sql` defines a dedicated approval table and append-only audit receipt. The approval tuple is immutable after issuance.
 3. **Atomic consumption:** `consumeOwnerReconciliationApproval` conditionally consumes only the exact unexpired, unrevoked, unused tuple and records its receipt in the same D1 batch.
-4. **Composed boundary:** `authorizeAndConsumeOwnerReconciliationApproval` evaluates the pure policy first, then atomically consumes the exact approval. The storage condition closes the policy-check/consume race. Local SQLite tests cover policy denial, stale/revoked/consumed storage records, tuple mismatch, concurrency, and one audit receipt.
+4. **Composed authorization boundary:** `authorizeAndConsumeOwnerReconciliationApproval` evaluates the pure policy first, then atomically consumes the exact approval. This remains an isolated primitive.
+5. **Atomic commit protocol:** migration `0015_owner_reconciliation_atomic_commit.sql` adds a durable cross-record commit receipt and unique consumption event linkage. `commitOwnerReconciliationResolution` performs approval consumption, approval audit, effect transition, reconciliation audit, commit receipt insertion, and exact lease release in one D1 batch. Any partial outcome aborts the batch. A retry after a lost response can recover the prior committed result from the linked immutable receipt without the lease token. Local SQLite tests cover concurrent requests, process restart, audit failures, release failure, tuple mismatch, and no task resume/retry/provider call.
 
 These are storage and authorization primitives only. The migration is repository-only and has not been applied to remote D1 or Production.
 
 ## Lease, resolution, and execution remain separate
 
-The reconciliation lease remains a separate authority domain. Lease tokens must remain server-side and must never be returned to a browser, AI model, Queue payload, logs, or audit rows. This composed boundary does not claim or release a lease and does not resolve an effect.
+The reconciliation lease remains a separate authority domain. Lease tokens must remain server-side and must never be returned to a browser, AI model, Queue payload, logs, or audit rows. The atomic commit primitive requires an already-held exact lease and releases it only in the same transaction as approval consumption, effect resolution, and both audit receipts.
 
-No reconciliation outcome resumes a task, schedules a retry, replays a provider request, or invokes a task handler. A future implementation must define an atomic or recoverable protocol for approval consumption, effect resolution, audit insertion, and lease release before any route can be exposed.
+No reconciliation outcome resumes a task, schedules a retry, replays a provider request, or invokes a task handler. The atomic commit receipt proves only the evidence-based state transition; it is not authorization to resume task execution.
 
 ## Required denial and adversarial tests
 
@@ -45,10 +46,11 @@ Tests use synthetic identities and local SQLite fixtures only.
 2. **Pure policy:** fail-closed policy and unit tests.
 3. **Approval persistence:** isolated migration and SQLite atomic-consumption proof.
 4. **Composed boundary:** policy evaluation followed by atomic approval consumption; local integration tests only.
-5. **Future manual-only service:** requires a separate review and explicit owner approval; not part of the current implementation.
-6. **Controlled Non-Production proof:** requires separate explicit approval before any remote D1 migration or operation.
-7. **Production decision:** separate explicit owner approval required.
+5. **Atomic commit protocol:** approval consumption, effect transition, audit receipts, durable cross-link, and lease release in one transaction; process-restart recovery proof.
+6. **Future manual-only service:** requires a separate review and explicit owner approval; not part of the current implementation.
+7. **Controlled Non-Production proof:** requires separate explicit approval before any remote D1 migration or operation.
+8. **Production decision:** separate explicit owner approval required.
 
 ## Explicit non-goals
 
-No route, Owner Companion permission, agent autonomy change, approval issuer, lease claim, effect resolution, task resume/retry, provider lookup/resubmission, Queue/Cron trigger, Worker entrypoint integration, remote D1 migration, credential change, or Production deployment is included.
+No route, Owner Companion permission, agent autonomy change, approval issuer, lease claim, task resume/retry, provider lookup/resubmission, Queue/Cron trigger, Worker entrypoint integration, remote D1 migration, credential change, or Production deployment is included. The new atomic commit module remains an isolated callable primitive pending separate review.
