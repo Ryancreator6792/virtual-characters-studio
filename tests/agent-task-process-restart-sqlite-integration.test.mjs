@@ -335,6 +335,26 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
       operationId: "synthetic-provider-operation-1"
     });
 
+    const leaseProof = connection.sqlite.prepare(`
+      SELECT status, lease_token, lease_generation, lease_expires_at,
+             CASE WHEN lease_expires_at > ? THEN 1 ELSE 0 END AS lease_is_live
+      FROM agent_tasks WHERE id = ?
+    `).get(new Date(baseTime + 4000).toISOString(), 1);
+    const effectProof = connection.sqlite.prepare(`
+      SELECT state, attempt_generation, last_lease_generation
+      FROM agent_task_effects WHERE id = ?
+    `).get(effect.effect.id);
+    assert.deepEqual(leaseProof, {
+      status: "processing",
+      lease_token: tokenB,
+      lease_generation: reconciliationGeneration,
+      lease_expires_at: new Date(baseTime + 10000).toISOString(),
+      lease_is_live: 1
+    });
+    assert.equal(effectProof.state, "unknown");
+    assert.equal(effectProof.attempt_generation, claimed.lease.generation);
+    assert.ok(effectProof.last_lease_generation <= reconciliationGeneration);
+
     const reconciled = await transitionAgentTaskEffect({
       db: connection.db,
       taskId: 1,
