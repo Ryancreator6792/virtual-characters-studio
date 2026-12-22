@@ -8,6 +8,7 @@ on:
       - "tests/manual-resume-authorization-d1-readonly-proof.test.mjs"
       - ".github/workflows/manual-resume-authorization-d1-readonly-verification.yml"
       - "migrations/0016_manual_resume_authorization.sql"
+      - "migrations/0017_manual_resume_audit_invariants.sql"
   workflow_dispatch:
 
 permissions:
