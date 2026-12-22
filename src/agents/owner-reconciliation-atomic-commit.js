@@ -198,7 +198,7 @@ export async function commitOwnerReconciliationResolution({
       AND approval_audit.approval_id = ? AND approval_audit.consumed_at = ?
       AND approval_audit.consumption_event_id = ?
   `).bind(receiptEventId, nowIso, taskId, lease.token, lease.generation, nowIso,
-    effectId, target, operationKey, fingerprint, authorization.approvalId, nowIso);
+    effectId, target, operationKey, fingerprint, authorization.approvalId, nowIso, receiptEventId);
 
   const commitReceipt = db.prepare(`
     INSERT INTO owner_reconciliation_resolution_commits
@@ -218,12 +218,14 @@ export async function commitOwnerReconciliationResolution({
      AND reconciliation_audit.task_id = approval.task_id
      AND reconciliation_audit.event_type = 'effect_resolved'
     WHERE approval.approval_id = ? AND approval.consumed_at = ?
+      AND approval.consumption_event_id = ?
       AND approval_audit.consumed_at = ?
+      AND approval_audit.consumption_event_id = ?
       AND effect_row.state = ?
       AND NOT EXISTS (SELECT 1 FROM owner_reconciliation_resolution_commits
         WHERE task_id = approval.task_id OR approval_id = approval.approval_id)
   `).bind(receiptEventId, lease.generation, nowIso, receiptEventId,
-    authorization.approvalId, nowIso, nowIso, receiptEventId, target);
+    authorization.approvalId, nowIso, receiptEventId, nowIso, receiptEventId, target);
 
   const release = db.prepare(`
     UPDATE agent_task_reconciliation_leases
