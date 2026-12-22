@@ -13,7 +13,7 @@ const task = {
 };
 const principal = Object.freeze({ authenticated: true, type: "owner", id: "owner" });
 
-function makeDb({ missingTask = false, batchChanges = [1, 1], taskOverrides = {}, lease = null, approvals = [], commits = [] } = {}) {
+function makeDb({ missingTask = false, batchChanges = [1, 1], taskOverrides = {}, lease = null, approvals = [], commits = [], effectRows = [], effectEvents = [], auditRows = [] } = {}) {
   const currentTask = { ...task, ...taskOverrides };
   const calls = [];
   const db = {
@@ -35,6 +35,10 @@ function makeDb({ missingTask = false, batchChanges = [1, 1], taskOverrides = {}
               return null;
             },
             async all() {
+              if (sql.includes("FROM agent_task_effect_events")) return { results: effectEvents };
+              if (sql.includes("SELECT id, state FROM agent_task_effects")) return { results: effectRows.map(({ id, state }) => ({ id, state })) };
+              if (sql.includes("FROM agent_task_effects")) return { results: effectRows };
+              if (sql.includes("FROM agent_task_recovery_audit")) return { results: auditRows };
               if (sql.includes("FROM owner_reconciliation_approvals")) return { results: approvals };
               if (sql.includes("FROM owner_reconciliation_resolution_commits")) return { results: commits };
               if (sql.includes("FROM agent_tasks")) return { results: missingTask ? [] : [currentTask] };
@@ -143,6 +147,35 @@ test("inspection digest changes when the trusted task snapshot changes", async (
   const firstDb = makeDb();
   const secondDb = makeDb({
     taskOverrides: { updated_at: "2026-12-22T16:00:01.000Z" }
+  });
+  const first = await issueFreshOwnerManualResumeAuthorization({
+    db: firstDb, principal, taskId: 73, now, cryptoProvider: webcrypto
+  });
+  const second = await issueFreshOwnerManualResumeAuthorization({
+    db: secondDb, principal, taskId: 73, now, cryptoProvider: webcrypto
+  });
+  assert.equal(first.issued, true);
+  assert.equal(second.issued, true);
+  assert.notEqual(persistedInspectionDigest(firstDb), persistedInspectionDigest(secondDb));
+});
+
+
+test("inspection digest changes when verified side-effect evidence identity changes", async () => {
+  const createdAt = "2026-12-22T15:59:00.000Z";
+  const effect = {
+    id: 1, task_id: 73, operation_key: "operation-one", operation_type: "publish",
+    request_fingerprint: "a".repeat(64), attempt_generation: 1, last_lease_generation: 1,
+    state: "prepared", created_at: createdAt, updated_at: createdAt, resolved_at: null
+  };
+  const event = {
+    event_id: "a".repeat(32), effect_id: 1, task_id: 73,
+    event_type: "effect.prepared", from_state: null, to_state: "prepared",
+    attempt_generation: 1, created_at: createdAt
+  };
+  const firstDb = makeDb({ effectRows: [effect], effectEvents: [event] });
+  const secondDb = makeDb({
+    effectRows: [{ ...effect, operation_key: "operation-two" }],
+    effectEvents: [event]
   });
   const first = await issueFreshOwnerManualResumeAuthorization({
     db: firstDb, principal, taskId: 73, now, cryptoProvider: webcrypto
