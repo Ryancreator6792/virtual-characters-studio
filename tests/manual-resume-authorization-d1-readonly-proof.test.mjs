@@ -3,20 +3,27 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
+  MIGRATION_0016_OBJECTS,
+  MIGRATION_0017_OBJECTS,
   MIGRATION_OBJECTS,
   assertReadOnlySql,
   inspectMigrationSchema
 } from "../scripts/manual-resume-authorization-d1-readonly-check.mjs";
 
-const migration = fs.readFileSync(
+const migration0016 = fs.readFileSync(
   new URL("../migrations/0016_manual_resume_authorization.sql", import.meta.url),
   "utf8"
 );
+const migration0017 = fs.readFileSync(
+  new URL("../migrations/0017_manual_resume_audit_invariants.sql", import.meta.url),
+  "utf8"
+);
 
-function fixture(applyMigration = false) {
+function fixture(migration = "none") {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE agent_tasks(id INTEGER PRIMARY KEY);");
-  if (applyMigration) sqlite.exec(migration);
+  if (migration === "0016" || migration === "0017") sqlite.exec(migration0016);
+  if (migration === "0017") sqlite.exec(migration0017);
   const statements = [];
   const query = async sql => {
     assertReadOnlySql(sql);
@@ -26,43 +33,74 @@ function fixture(applyMigration = false) {
   return { sqlite, query, statements };
 }
 
-test("reports Migration 0016 absent without attempting any write", async () => {
-  const { sqlite, query, statements } = fixture(false);
+test("reports both migrations absent without attempting any write", async () => {
+  const { sqlite, query, statements } = fixture();
   try {
     const result = await inspectMigrationSchema(query);
     assert.deepEqual(result, {
       status: "not_applied",
+      migration: "0016_and_0017",
       presentObjects: 0,
       expectedObjects: MIGRATION_OBJECTS.length
     });
-    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\b/i.test(sql.trim())));
+    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())));
   } finally {
     sqlite.close();
   }
 });
 
-test("recognizes the complete reviewed Migration 0016 schema", async () => {
-  const { sqlite, query, statements } = fixture(true);
+test("recognizes the complete Migration 0016 schema as a valid pre-0017 state", async () => {
+  const { sqlite, query, statements } = fixture("0016");
   try {
     const result = await inspectMigrationSchema(query);
     assert.deepEqual(result, {
       status: "applied",
+      migration: "0016",
+      presentObjects: MIGRATION_0016_OBJECTS.length,
+      expectedObjects: MIGRATION_OBJECTS.length
+    });
+    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())));
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("recognizes the complete ordered Migration 0016 plus 0017 schema", async () => {
+  const { sqlite, query, statements } = fixture("0017");
+  try {
+    const result = await inspectMigrationSchema(query);
+    assert.deepEqual(result, {
+      status: "applied",
+      migration: "0017",
       presentObjects: MIGRATION_OBJECTS.length,
       expectedObjects: MIGRATION_OBJECTS.length
     });
-    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\b/i.test(sql.trim())));
+    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())));
   } finally {
     sqlite.close();
   }
 });
 
 test("fails closed on a partial Migration 0016 schema", async () => {
-  const { sqlite, query } = fixture(false);
+  const { sqlite, query } = fixture();
   try {
     sqlite.exec("CREATE TABLE owner_manual_resume_authorizations(authorization_id TEXT PRIMARY KEY)");
     await assert.rejects(
       () => inspectMigrationSchema(query),
-      /partial or inconsistent/
+      /Migration 0016 schema is partial or inconsistent/
+    );
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("fails closed when only one Migration 0017 invariant object exists", async () => {
+  const { sqlite, query } = fixture("0016");
+  try {
+    sqlite.exec("CREATE UNIQUE INDEX idx_owner_manual_resume_audit_one_event_per_type ON owner_manual_resume_authorization_audit(authorization_id,event_type)");
+    await assert.rejects(
+      () => inspectMigrationSchema(query),
+      /Migration 0017 schema is partial or inconsistent/
     );
   } finally {
     sqlite.close();
