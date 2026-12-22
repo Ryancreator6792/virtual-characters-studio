@@ -6,6 +6,7 @@ on:
     paths:
       - "src/agents/agent-task-recovery-preview-audit.js"
       - "tests/agent-task-recovery-preview-audit.test.mjs"
+      - "tests/agent-task-recovery-preview-audit-sqlite-integration.test.mjs"
       - "docs/durable-task-recovery-preview-audit-integration.md"
       - ".github/workflows/durable-recovery-preview-audit-tests.yml"
   push:
@@ -13,6 +14,7 @@ on:
     paths:
       - "src/agents/agent-task-recovery-preview-audit.js"
       - "tests/agent-task-recovery-preview-audit.test.mjs"
+      - "tests/agent-task-recovery-preview-audit-sqlite-integration.test.mjs"
       - "docs/durable-task-recovery-preview-audit-integration.md"
       - ".github/workflows/durable-recovery-preview-audit-tests.yml"
 
@@ -35,5 +37,5 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run preview audit integration tests
-        run: node --test tests/agent-task-recovery-preview-audit.test.mjs
+      - name: Run preview audit unit and SQLite integration tests
+        run: node --test tests/agent-task-recovery-preview-audit.test.mjs tests/agent-task-recovery-preview-audit-sqlite-integration.test.mjs
