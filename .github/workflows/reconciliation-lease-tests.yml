@@ -60,3 +60,5 @@ jobs:
         run: node --experimental-default-type=module tests/agent-task-reconciliation-resolution-restart-sqlite.test.mjs
       - name: Run owner reconciliation authorization policy tests
         run: node --experimental-default-type=module tests/owner-reconciliation-authorization-policy.test.mjs
+      - name: Run owner approval atomic-consumption SQLite tests
+        run: node --experimental-default-type=module tests/owner-reconciliation-approval-store-sqlite.test.mjs
