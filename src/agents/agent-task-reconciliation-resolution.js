@@ -56,8 +56,7 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
 
   const transition = db.prepare(`
     UPDATE agent_task_effects
-    SET state = ?, updated_at = ?, resolved_at = ?,
-        last_lease_generation = ?
+    SET state = ?, updated_at = ?, resolved_at = ?
     WHERE id = ? AND task_id = ? AND state = 'unknown'
       AND operation_key = ? AND request_fingerprint = ?
       AND EXISTS (
@@ -69,7 +68,7 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
           AND lease.actor_id = ? AND lease.lease_token = ?
           AND lease.generation = ? AND lease.expires_at > ?
       )
-  `).bind(target, nowIso, nowIso, lease.generation, effect, id, key, fingerprint,
+  `).bind(target, nowIso, nowIso, effect, id, key, fingerprint,
     actor, lease.token, lease.generation, nowIso);
 
   const audit = db.prepare(`
@@ -115,7 +114,11 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
     WHERE EXISTS (SELECT 1 FROM agent_task_effects
       WHERE id = ? AND task_id = ? AND state = ?)
       AND NOT EXISTS (SELECT 1 FROM agent_task_reconciliation_audit WHERE event_id = ?)
-  `).bind(id, actor, lease.generation, nowIso, nowIso, effect, id, target, eventId);
+      AND EXISTS (SELECT 1 FROM agent_task_reconciliation_leases
+        WHERE task_id = ? AND actor_id = ? AND lease_token = ?
+          AND generation = ? AND expires_at > ?)
+  `).bind(id, actor, lease.generation, nowIso, nowIso, effect, id, target, eventId,
+    id, actor, lease.token, lease.generation, nowIso);
 
   // If release did not happen, the still-held exact lease causes a constraint failure.
   const releaseGuard = db.prepare(`
@@ -129,11 +132,11 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
   `).bind(id, actor, lease.generation, nowIso, nowIso, eventId,
     id, actor, lease.token, lease.generation, nowIso);
 
-  const results = await db.batch([transition, audit, release, auditGuard, releaseGuard]);
+  const results = await db.batch([transition, audit, auditGuard, release, releaseGuard]);
   const changed = Number(results?.[0]?.meta?.changes ?? 0);
   if (changed === 0) return { resolved: false, reason: "lease_or_effect_not_current", taskId: id, effectId: effect };
   if (changed !== 1 || Number(results?.[1]?.meta?.changes ?? 0) !== 1 ||
-      Number(results?.[2]?.meta?.changes ?? 0) !== 1) {
+      Number(results?.[3]?.meta?.changes ?? 0) !== 1) {
     throw new Error("Atomic reconciliation resolution receipt is inconsistent.");
   }
   return { resolved: true, taskId: id, effectId: effect, state: target,

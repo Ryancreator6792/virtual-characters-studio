@@ -1,4 +1,7 @@
 name: Reconciliation Lease Tests
+# Keep restart-resolution coverage in this focused SQLite-only workflow.
+# Guard tests also cover replay after the reconciliation lease has been consumed.
+# Verify audit guard ordering before the atomic lease release.
 
 on:
   pull_request:
@@ -6,23 +9,28 @@ on:
       - main
     paths:
       - "migrations/0011_durable_reconciliation_lease.sql"
-      - "migrations/0013_reconciliation_effect_resolution_audit.sql"
-      - "src/agents/agent-task-reconciliation-resolution.js"
-      - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "migrations/0012_reconciliation_lease_lifecycle_audit.sql"
       - "migrations/0013_reconciliation_effect_resolution_audit.sql"
-      - "src/agents/agent-task-reconciliation-resolution.js"
-      - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "src/agents/agent-task-reconciliation-lease-store.js"
+      - "src/agents/agent-task-reconciliation-resolution.js"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
+      - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
+      - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
+      - "tests/agent-task-reconciliation-resolution-restart-sqlite.test.mjs"
       - ".github/workflows/reconciliation-lease-tests.yml"
   push:
     branches:
       - main
     paths:
       - "migrations/0011_durable_reconciliation_lease.sql"
+      - "migrations/0012_reconciliation_lease_lifecycle_audit.sql"
+      - "migrations/0013_reconciliation_effect_resolution_audit.sql"
       - "src/agents/agent-task-reconciliation-lease-store.js"
+      - "src/agents/agent-task-reconciliation-resolution.js"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
+      - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
+      - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
+      - "tests/agent-task-reconciliation-resolution-restart-sqlite.test.mjs"
       - ".github/workflows/reconciliation-lease-tests.yml"
 
 permissions:
@@ -43,3 +51,5 @@ jobs:
         run: node --experimental-default-type=module tests/agent-task-reconciliation-lease-sqlite.test.mjs
       - name: Run atomic reconciliation resolution tests
         run: node --experimental-default-type=module tests/agent-task-reconciliation-resolution-sqlite.test.mjs
+      - name: Run reconciliation resolution restart proof
+        run: node --experimental-default-type=module tests/agent-task-reconciliation-resolution-restart-sqlite.test.mjs
