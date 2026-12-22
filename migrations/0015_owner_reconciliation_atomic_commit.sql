@@ -1,6 +1,37 @@
 -- Stage B8: durable linkage across owner approval, effect resolution, and lease release.
 -- This is additive and repository-only until a separately approved Non-Production migration.
 
+ALTER TABLE owner_reconciliation_approvals
+ADD COLUMN consumption_event_id TEXT
+CHECK (consumption_event_id IS NULL OR (
+  length(consumption_event_id) = 32 AND consumption_event_id NOT GLOB '*[^0-9a-f]*'
+));
+
+ALTER TABLE owner_reconciliation_approval_audit
+ADD COLUMN consumption_event_id TEXT
+CHECK (consumption_event_id IS NULL OR (
+  length(consumption_event_id) = 32 AND consumption_event_id NOT GLOB '*[^0-9a-f]*'
+));
+
+CREATE UNIQUE INDEX idx_owner_reconciliation_approvals_consumption_event
+ON owner_reconciliation_approvals(consumption_event_id)
+WHERE consumption_event_id IS NOT NULL;
+
+CREATE TRIGGER owner_reconciliation_approvals_consumption_event_immutable
+BEFORE UPDATE OF consumption_event_id ON owner_reconciliation_approvals
+WHEN OLD.consumption_event_id IS NOT NULL
+  AND NEW.consumption_event_id IS NOT OLD.consumption_event_id
+BEGIN
+  SELECT RAISE(ABORT, 'Owner reconciliation consumption event is immutable');
+END;
+
+CREATE TRIGGER owner_reconciliation_approvals_consumption_event_requires_consumption
+BEFORE UPDATE OF consumption_event_id ON owner_reconciliation_approvals
+WHEN NEW.consumption_event_id IS NOT NULL AND NEW.consumed_at IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'Owner reconciliation consumption event requires consumed approval');
+END;
+
 CREATE TABLE owner_reconciliation_resolution_commits (
   approval_id TEXT PRIMARY KEY NOT NULL
     REFERENCES owner_reconciliation_approval_audit(approval_id) ON DELETE RESTRICT,
