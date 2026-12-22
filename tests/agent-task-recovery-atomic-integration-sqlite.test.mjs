@@ -174,8 +174,6 @@ test("a lease changed after journal read is fenced without an audit row", async 
     assert.equal(result.reason, "lease_changed_or_already_recovered");
     assert.equal(taskRow(sqlite).status, "processing");
     assert.equal(auditRows(sqlite).length, 0);
-    assert.equal(effectRows(sqlite)[0].state, "dispatching");
-    assert.equal(effectRows(sqlite)[0].last_lease_generation, 4);
   } finally {
     sqlite.close();
   }
@@ -197,6 +195,8 @@ test("audit failure rolls back task fencing and ambiguous journal normalization"
     assert.equal(taskRow(sqlite).lease_token, leaseToken);
     assert.equal(taskRow(sqlite).lease_generation, 4);
     assert.equal(auditRows(sqlite).length, 0);
+    assert.equal(effectRows(sqlite)[0].state, "dispatching");
+    assert.equal(effectRows(sqlite)[0].last_lease_generation, 4);
   } finally {
     sqlite.close();
   }
