@@ -18,9 +18,11 @@ function canonicalInspectionDigestInput(inspection) {
   // Explicit field selection prevents future incidental report fields (or
   // non-deterministic metadata) from silently changing the authorization tuple.
   return JSON.stringify({
+    // Version the tuple so future schema changes cannot silently collide.
+    schema: "owner-manual-resume-inspection:v1",
     taskId: inspection.taskId,
-    observedAt: inspection.observedAt,
-    classification: inspection.classification,
+    // observedAt, classification, lease.active, approvals.pendingCount and
+    // report section timestamps are time-derived observations, not identity.
     safeToResume: inspection.safeToResume,
     executionInvoked: inspection.executionInvoked,
     task: {
@@ -35,21 +37,30 @@ function canonicalInspectionDigestInput(inspection) {
       effectCount: inspection.evidence.effectCount,
       auditCount: inspection.evidence.auditCount,
       unknownEffectCount: inspection.evidence.unknownEffectCount,
-      issues: inspection.evidence.issues
+      issues: inspection.evidence.issues,
+      fingerprintInput: inspection.evidence.fingerprintInput
     },
     reconciliationLease: {
       present: inspection.reconciliationLease.present,
-      active: inspection.reconciliationLease.active,
       actorId: inspection.reconciliationLease.actorId,
       generation: inspection.reconciliationLease.generation,
       expiresAt: inspection.reconciliationLease.expiresAt
     },
-    approvals: inspection.approvals,
+    approvals: {
+      count: inspection.approvals.count,
+      consumedCount: inspection.approvals.consumedCount,
+      revokedCount: inspection.approvals.revokedCount,
+      records: inspection.approvals.records
+    },
     commits: inspection.commits
   });
 }
 
 async function digestInspection(inspection, cryptoProvider) {
+  if (typeof inspection?.evidence?.fingerprintInput !== "string" ||
+      !Array.isArray(inspection?.approvals?.records)) {
+    throw new Error("Stable recovery evidence and approval snapshots are required.");
+  }
   if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
     throw new Error("Cryptographic digest support is unavailable.");
   }

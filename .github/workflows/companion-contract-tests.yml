@@ -10,6 +10,8 @@ on:
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-manual-resume-authorization-route.test.mjs"
       - "src/agents/owner-manual-resume-authorization-issuance.js"
+      - "src/agents/owner-manual-resume-authorization-policy.js"
+      - "tests/owner-manual-resume-authorization-issuance.test.mjs"
       - "migrations/0016_manual_resume_authorization.sql"
       - "docs/owner-manual-resume-authorization-route.md"
       - "tests/owner-companion-chat-route.test.mjs"
@@ -41,6 +43,11 @@ on:
       - "src/i18n/ai-language-policy.js"
       - "src/entry.js"
       - "migrations/0005_owner_companion_permission_storage.sql"
+      - "src/agents/owner-manual-resume-authorization-issuance.js"
+      - "src/agents/owner-manual-resume-authorization-policy.js"
+      - "tests/owner-manual-resume-authorization-issuance.test.mjs"
+      - "tests/owner-manual-resume-authorization-route.test.mjs"
+      - "migrations/0016_manual_resume_authorization.sql"
       - "tests/companion-contracts.test.mjs"
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-companion-chat-route.test.mjs"
@@ -78,6 +85,8 @@ jobs:
         run: node --experimental-default-type=module tests/companion-contracts.test.mjs
       - name: Run Owner Companion Access identity tests
         run: node --experimental-default-type=module tests/owner-companion-session-route.test.mjs
+      - name: Run Owner manual resume authorization issuance tests
+        run: node --experimental-default-type=module tests/owner-manual-resume-authorization-issuance.test.mjs
       - name: Run Owner manual resume authorization route tests
         run: node --experimental-default-type=module tests/owner-manual-resume-authorization-route.test.mjs
       - name: Run Owner Companion text chat tests
