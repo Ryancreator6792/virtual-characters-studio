@@ -195,3 +195,99 @@ export async function claimAgentTaskReconciliationLease({
     }
   };
 }
+
+function lifecycleCredentials(token, generation) {
+  const leaseToken = requiredText(token, "lease token", 64);
+  if (!/^[0-9a-f]{64}$/.test(leaseToken)) throw new Error("lease token must be 32 bytes of lowercase hexadecimal.");
+  if (!Number.isSafeInteger(generation) || generation < 1) throw new Error("generation must be a positive integer.");
+  return { token: leaseToken, generation };
+}
+function lifecycleEventId(factory) {
+  if (typeof factory !== "function") throw new Error("Trusted event ID factory is required.");
+  const id = requiredText(factory(), "generated event ID", 32);
+  if (!/^[0-9a-f]{32}$/.test(id)) throw new Error("Generated event ID must be 16 bytes of lowercase hexadecimal.");
+  return id;
+}
+
+/** Internal primitive. The caller must authenticate and authorize the owner. */
+export async function renewAgentTaskReconciliationLease({
+  db, taskId, actorId, token, generation, now = Date.now(),
+  leaseDurationMs = 60000, eventIdFactory = createEventId
+} = {}) {
+  validateDatabase(db);
+  const id = positiveTaskId(taskId), actor = requiredText(actorId, "actorId");
+  const credentials = lifecycleCredentials(token, generation);
+  const nowIso = normalizeNow(now), duration = validateDuration(leaseDurationMs);
+  const expiresAt = new Date(Date.parse(nowIso) + duration).toISOString();
+  const eventId = lifecycleEventId(eventIdFactory);
+  const update = db.prepare(`
+    UPDATE agent_task_reconciliation_leases SET expires_at = ?, updated_at = ?
+    WHERE task_id = ? AND actor_id = ? AND lease_token = ? AND generation = ?
+      AND expires_at > ?
+      AND EXISTS (SELECT 1 FROM agent_tasks task
+        WHERE task.id = agent_task_reconciliation_leases.task_id
+          AND task.status = 'failed' AND task.recovery_state = 'awaiting_reconciliation'
+          AND EXISTS (SELECT 1 FROM agent_task_effects effect
+            WHERE effect.task_id = task.id AND effect.state = 'unknown'))
+  `).bind(expiresAt, nowIso, id, actor, credentials.token, credentials.generation, nowIso);
+  const audit = db.prepare(`
+    INSERT INTO agent_task_reconciliation_audit
+      (event_id, task_id, actor_id, event_type, generation, expires_at, observed_at)
+    SELECT ?, task_id, actor_id, 'lease_renewed', generation, expires_at, ?
+    FROM agent_task_reconciliation_leases
+    WHERE task_id = ? AND actor_id = ? AND lease_token = ? AND generation = ? AND expires_at = ?
+  `).bind(eventId, nowIso, id, actor, credentials.token, credentials.generation, expiresAt);
+  const guard = db.prepare(`
+    INSERT INTO agent_task_reconciliation_audit
+      (event_id, task_id, actor_id, event_type, generation, expires_at, observed_at)
+    SELECT NULL, ?, ?, 'lease_renewed', ?, ?, ?
+    WHERE EXISTS (SELECT 1 FROM agent_task_reconciliation_leases
+      WHERE task_id = ? AND actor_id = ? AND lease_token = ? AND generation = ? AND expires_at = ?)
+      AND NOT EXISTS (SELECT 1 FROM agent_task_reconciliation_audit WHERE event_id = ?)
+  `).bind(id, actor, credentials.generation, expiresAt, nowIso,
+    id, actor, credentials.token, credentials.generation, expiresAt, eventId);
+  const results = await db.batch([update, audit, guard]);
+  if (Number(results?.[0]?.meta?.changes ?? 0) !== 1) return { renewed: false, reason: "lease_not_current_or_task_not_reconcilable" };
+  if (Number(results?.[1]?.meta?.changes ?? 0) !== 1) throw new Error("Reconciliation lease renewal audit receipt is inconsistent.");
+  return { renewed: true, taskId: id, actorId: actor,
+    lease: { token: credentials.token, generation: credentials.generation, expiresAt },
+    audit: { eventId, recorded: true } };
+}
+
+/** Internal primitive. Releases only the exact, unexpired owner-held lease. */
+export async function releaseAgentTaskReconciliationLease({
+  db, taskId, actorId, token, generation, now = Date.now(),
+  eventIdFactory = createEventId
+} = {}) {
+  validateDatabase(db);
+  const id = positiveTaskId(taskId), actor = requiredText(actorId, "actorId");
+  const credentials = lifecycleCredentials(token, generation);
+  const nowIso = normalizeNow(now), eventId = lifecycleEventId(eventIdFactory);
+  const audit = db.prepare(`
+    INSERT INTO agent_task_reconciliation_audit
+      (event_id, task_id, actor_id, event_type, generation, expires_at, observed_at)
+    SELECT ?, task_id, actor_id, 'lease_released', generation, expires_at, ?
+    FROM agent_task_reconciliation_leases
+    WHERE task_id = ? AND actor_id = ? AND lease_token = ? AND generation = ? AND expires_at > ?
+  `).bind(eventId, nowIso, id, actor, credentials.token, credentials.generation, nowIso);
+  const release = db.prepare(`
+    UPDATE agent_task_reconciliation_leases
+    SET actor_id = NULL, lease_token = NULL, expires_at = NULL, updated_at = ?
+    WHERE task_id = ? AND actor_id = ? AND lease_token = ? AND generation = ? AND expires_at > ?
+  `).bind(nowIso, id, actor, credentials.token, credentials.generation, nowIso);
+  const guard = db.prepare(`
+    INSERT INTO agent_task_reconciliation_audit
+      (event_id, task_id, actor_id, event_type, generation, expires_at, observed_at)
+    SELECT NULL, ?, ?, 'lease_released', ?, ?, ?
+    WHERE EXISTS (SELECT 1 FROM agent_task_reconciliation_audit WHERE event_id = ?)
+      AND EXISTS (SELECT 1 FROM agent_task_reconciliation_leases
+        WHERE task_id = ? AND actor_id = ? AND lease_token = ? AND generation = ? AND expires_at > ?)
+  `).bind(id, actor, credentials.generation, nowIso, nowIso, eventId,
+    id, actor, credentials.token, credentials.generation, nowIso);
+  const results = await db.batch([audit, release, guard]);
+  if (Number(results?.[0]?.meta?.changes ?? 0) !== 1 || Number(results?.[1]?.meta?.changes ?? 0) !== 1) {
+    return { released: false, reason: "lease_not_current_or_already_expired" };
+  }
+  return { released: true, taskId: id, actorId: actor, generation: credentials.generation,
+    audit: { eventId, recorded: true } };
+}
