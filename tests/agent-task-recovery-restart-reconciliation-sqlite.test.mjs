@@ -1,0 +1,174 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import {
+  prepareAgentTaskEffect,
+  transitionAgentTaskEffect
+} from "../src/agents/agent-task-effect-journal-store.js";
+import {
+  recoverExpiredAgentTaskLeaseWithAtomicAudit
+} from "../src/agents/agent-task-recovery-atomic-integration.js";
+
+const root = new URL("../migrations/agent-queue-durable-recovery-audit-proof-nonprod/", import.meta.url);
+const now = "2026-12-22T01:00:00.000Z";
+const dispatchAt = "2026-12-22T00:20:00.000Z";
+const leaseToken = "restart-reconcile-worker-000001";
+const eventIdFactory = () => "c".repeat(32);
+
+function createFixture() {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-recovery-restart-proof-"));
+  const databasePath = path.join(directory, "recovery.sqlite");
+
+  function open() {
+    const sqlite = new DatabaseSync(databasePath);
+    sqlite.exec("PRAGMA foreign_keys = ON;");
+    const db = {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            return {
+              async first() { return sqlite.prepare(sql).get(...values) ?? null; },
+              async all() { return { results: sqlite.prepare(sql).all(...values) }; },
+              async run() {
+                const result = sqlite.prepare(sql).run(...values);
+                return { meta: { changes: Number(result.changes) } };
+              }
+            };
+          }
+        };
+      },
+      async batch(statements) {
+        sqlite.exec("BEGIN IMMEDIATE");
+        try {
+          const results = [];
+          for (const statement of statements) results.push(await statement.run());
+          sqlite.exec("COMMIT");
+          return results;
+        } catch (error) {
+          sqlite.exec("ROLLBACK");
+          throw error;
+        }
+      }
+    };
+    return { db, sqlite };
+  }
+
+  const initial = open();
+  for (const migration of [
+    "0000_create_agent_task_legacy_baseline.sql",
+    "0006_durable_agent_task_recovery.sql",
+    "0007_durable_agent_task_queue_inbox.sql",
+    "0008_durable_agent_task_effect_journal.sql",
+    "0009_durable_task_recovery_audit.sql"
+  ]) {
+    initial.sqlite.exec(fs.readFileSync(new URL(migration, root), "utf8"));
+  }
+  initial.sqlite.exec(fs.readFileSync(
+    new URL("../migrations/0010_atomic_recovery_audit_transition.sql", import.meta.url),
+    "utf8"
+  ));
+  initial.sqlite.prepare(`
+    UPDATE agent_tasks
+    SET agent_role = 'system_observer', status = 'processing',
+      recovery_state = 'ready', attempts = 1, lease_token = ?,
+      lease_generation = 4, lease_expires_at = '2026-12-22T00:45:00.000Z',
+      heartbeat_at = '2026-12-22T00:30:00.000Z'
+    WHERE id = 102
+  `).run(leaseToken);
+  initial.sqlite.close();
+
+  return {
+    open,
+    cleanup() { fs.rmSync(directory, { recursive: true, force: true }); }
+  };
+}
+
+async function seedEffect(db, state) {
+  const prepared = await prepareAgentTaskEffect({
+    db, taskId: 102, operationKey: "restart-proof:provider-operation",
+    operationType: "provider.request", requestFingerprint: "d".repeat(64),
+    attemptGeneration: 4, leaseToken, provider: "synthetic-provider",
+    now: dispatchAt
+  });
+  if (state === "prepared") return prepared;
+  const transition = await transitionAgentTaskEffect({
+    db, taskId: 102, effectId: prepared.effect.id,
+    leaseToken, leaseGeneration: 4,
+    expectedState: "prepared", nextState: state, now: dispatchAt
+  });
+  assert.equal(transition.transitioned, true);
+  return prepared;
+}
+
+function readTask(sqlite) {
+  return sqlite.prepare("SELECT * FROM agent_tasks WHERE id = 102").get();
+}
+function readAudit(sqlite) {
+  return sqlite.prepare("SELECT * FROM agent_task_recovery_audit WHERE task_id = 102").all();
+}
+
+test("safe prepared intent survives process restart and is atomically moved to retry wait once", async () => {
+  const fixture = createFixture();
+  let connection = fixture.open();
+  try {
+    await seedEffect(connection.db, "prepared");
+    connection.sqlite.close();
+    connection = fixture.open();
+
+    const recovered = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: connection.db, taskId: 102, agentId: "system_observer",
+      now, random: () => 0.5, eventIdFactory
+    });
+    assert.equal(recovered.recovered, true);
+    assert.equal(recovered.decision, "reclaim_ready");
+    assert.equal(recovered.sideEffectOutcome, "not_started");
+    assert.equal(readTask(connection.sqlite).recovery_state, "retry_wait");
+    assert.equal(readAudit(connection.sqlite).length, 1);
+
+    const secondPass = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: connection.db, taskId: 102, agentId: "system_observer",
+      now, eventIdFactory
+    });
+    assert.equal(secondPass.recovered, false);
+    assert.equal(readAudit(connection.sqlite).length, 1);
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
+
+test("ambiguous dispatch survives process restart and remains quarantined without duplicate audit", async () => {
+  const fixture = createFixture();
+  let connection = fixture.open();
+  try {
+    await seedEffect(connection.db, "dispatching");
+    connection.sqlite.close();
+    connection = fixture.open();
+
+    const recovered = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: connection.db, taskId: 102, agentId: "system_observer",
+      now, eventIdFactory
+    });
+    assert.equal(recovered.recovered, true);
+    assert.equal(recovered.decision, "awaiting_reconciliation");
+    assert.equal(recovered.sideEffectOutcome, "unknown");
+    assert.equal(recovered.unresolvedEffectCount, 1);
+    assert.equal(readTask(connection.sqlite).recovery_state, "awaiting_reconciliation");
+    assert.equal(readTask(connection.sqlite).status, "failed");
+    assert.equal(readAudit(connection.sqlite).length, 1);
+
+    const secondPass = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: connection.db, taskId: 102, agentId: "system_observer",
+      now, eventIdFactory
+    });
+    assert.equal(secondPass.recovered, false);
+    assert.equal(readAudit(connection.sqlite).length, 1);
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
