@@ -12,6 +12,7 @@ import {
 import {
   recoverExpiredAgentTaskLeaseWithAtomicAudit
 } from "../src/agents/agent-task-recovery-atomic-integration.js";
+import { verifyAgentTaskRecoveryEvidence } from "../src/agents/agent-task-recovery-evidence-integrity.js";
 
 const root = new URL("../migrations/agent-queue-durable-recovery-audit-proof-nonprod/", import.meta.url);
 const now = "2026-12-22T01:00:00.000Z";
@@ -129,6 +130,12 @@ test("safe prepared intent survives process restart and is atomically moved to r
     assert.equal(readTask(connection.sqlite).recovery_state, "retry_wait");
     assert.equal(readAudit(connection.sqlite).length, 1);
 
+    const evidence = await verifyAgentTaskRecoveryEvidence({ db: connection.db, taskId: 102 });
+    assert.equal(evidence.verified, true);
+    assert.equal(evidence.effectCount, 1);
+    assert.equal(evidence.auditCount, 1);
+    assert.deepEqual(evidence.issues, []);
+
     const secondPass = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
       db: connection.db, taskId: 102, agentId: "system_observer",
       now, eventIdFactory
@@ -160,6 +167,12 @@ test("ambiguous dispatch survives process restart and remains quarantined withou
     assert.equal(readTask(connection.sqlite).recovery_state, "awaiting_reconciliation");
     assert.equal(readTask(connection.sqlite).status, "failed");
     assert.equal(readAudit(connection.sqlite).length, 1);
+
+    const evidence = await verifyAgentTaskRecoveryEvidence({ db: connection.db, taskId: 102 });
+    assert.equal(evidence.verified, true);
+    assert.equal(evidence.effectCount, 1);
+    assert.equal(evidence.auditCount, 1);
+    assert.deepEqual(evidence.issues, []);
 
     const secondPass = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
       db: connection.db, taskId: 102, agentId: "system_observer",
