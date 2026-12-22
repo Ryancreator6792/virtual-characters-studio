@@ -286,3 +286,6 @@ jobs:
 
       - name: Run Atomic Durable Recovery Audit Transition tests
         run: node --test tests/agent-task-recovery-atomic-commit.test.mjs
+
+      - name: Run Journal-Derived Atomic Recovery Integration tests
+        run: node --test tests/agent-task-recovery-atomic-integration-sqlite.test.mjs
