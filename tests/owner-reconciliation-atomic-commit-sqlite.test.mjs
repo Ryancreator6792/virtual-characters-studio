@@ -76,8 +76,8 @@ function createFixture({ durable = false, resolution = 'applied' } = {}) {
     INSERT INTO owner_reconciliation_approvals
       (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
        request_fingerprint, evidence_digest, expires_at, created_at)
-    VALUES (?, 'owner', 42, 1, 'applied', 'op-42', ?, ?, '2026-12-22T14:05:00.000Z', ?)
-  `).run(approval.approvalId, fingerprint, evidence, now);
+    VALUES (?, 'owner', 42, 1, ?, 'op-42', ?, ?, '2026-12-22T14:05:00.000Z', ?)
+  `).run(approval.approvalId, resolution, fingerprint, evidence, now);
   connection.sqlite.exec(fs.readFileSync(new URL("../migrations/0015_owner_reconciliation_atomic_commit.sql", import.meta.url), "utf8"));
   connection.sqlite.close();
   return {
