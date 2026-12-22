@@ -201,3 +201,48 @@ test("real local D1 rolls back authorization consumption when the audit insert f
 });
 
 console.log("Manual resume authorization real local D1 integration tests passed.");
+
+
+test("real local D1 rejects an expired authorization without consuming it", async () => {
+  const { mf, DB } = await createDatabase("manual-resume-local-d1-expired");
+  try {
+    await DB.prepare("UPDATE owner_manual_resume_authorizations SET expires_at = ? WHERE authorization_id = ?")
+      .bind("2026-12-22T16:00:30.000Z", AUTH_ID).run();
+    const result = await consume(DB);
+    assert.equal(result.consumed, false);
+    assert.equal(result.reason, "authorization_not_current");
+    const after = await state(DB);
+    assert.equal(after.authorization.consumed_at, null);
+    assert.equal(after.consumedEvents, 0);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test("real local D1 rejects task mutation between fresh inspection and atomic consumption", async () => {
+  const { mf, DB } = await createDatabase("manual-resume-local-d1-task-fence");
+  try {
+    const originalBatch = DB.batch.bind(DB);
+    let injected = false;
+    DB.batch = async statements => {
+      if (!injected) {
+        injected = true;
+        await DB.prepare("UPDATE agent_tasks SET updated_at = ? WHERE id = ?")
+          .bind("2026-12-22T16:00:31.000Z", 73).run();
+      }
+      return originalBatch(statements);
+    };
+    const result = await consume(DB);
+    assert.equal(injected, true);
+    assert.equal(result.consumed, false);
+    assert.equal(result.reason, "authorization_not_current_or_tuple_mismatch");
+    const after = await state(DB);
+    assert.equal(after.authorization.consumed_at, null);
+    assert.equal(after.consumedEvents, 0);
+    assert.equal(after.task.updated_at, "2026-12-22T16:00:31.000Z");
+    assert.equal(after.task.status, "queued");
+    assert.equal(after.task.lease_generation, 4);
+  } finally {
+    await mf.dispose();
+  }
+});
