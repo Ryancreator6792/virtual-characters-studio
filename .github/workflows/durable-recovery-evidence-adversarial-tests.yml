@@ -1,0 +1,34 @@
+name: Durable Recovery Evidence Adversarial SQLite Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-recovery-evidence-integrity.js"
+      - "tests/agent-task-recovery-evidence-integrity.test.mjs"
+      - "migrations/**"
+      - ".github/workflows/durable-recovery-evidence-adversarial-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-recovery-evidence-integrity.js"
+      - "tests/agent-task-recovery-evidence-integrity.test.mjs"
+      - "migrations/**"
+      - ".github/workflows/durable-recovery-evidence-adversarial-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  evidence-integrity:
+    name: Run adversarial recovery evidence SQLite tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run recovery evidence integrity SQLite tests
+        run: node --test tests/agent-task-recovery-evidence-integrity.test.mjs
