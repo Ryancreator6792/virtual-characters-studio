@@ -39,7 +39,7 @@ function createAdapter(sqlite) {
   };
 }
 
-function seed(sqlite) {
+function seed(sqlite, approval = grant) {
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY)");
   sqlite.exec("INSERT INTO agent_tasks (id) VALUES (42)");
@@ -50,7 +50,7 @@ function seed(sqlite) {
        request_fingerprint, evidence_digest, expires_at, consumed_at, revoked_at, created_at)
     VALUES (@approval_id, @owner_id, @task_id, @effect_id, @resolution, @operation_key,
        @request_fingerprint, @evidence_digest, @expires_at, @consumed_at, @revoked_at, @created_at)
-  `).run(grant);
+  `).run(approval);
 }
 
 const args = overrides => ({
@@ -106,7 +106,6 @@ test("mismatched tuples, expired, revoked, and previously consumed approvals fai
     finally { db.close(); }
   }
   for (const update of [
-    "UPDATE owner_reconciliation_approvals SET expires_at = '2026-12-22T13:00:00.000Z'",
     "UPDATE owner_reconciliation_approvals SET revoked_at = '2026-12-22T12:59:00.000Z'",
     "UPDATE owner_reconciliation_approvals SET consumed_at = '2026-12-22T12:59:00.000Z'"
   ]) {
@@ -114,6 +113,12 @@ test("mismatched tuples, expired, revoked, and previously consumed approvals fai
     try { seed(db); db.exec(update); const result = await consume({ db: createAdapter(db), ...args() }); assert.equal(result.consumed, false); }
     finally { db.close(); }
   }
+  const expiredDb = new DatabaseSync(":memory:");
+  try {
+    seed(expiredDb, { ...grant, expires_at: "2026-12-22T13:00:00.000Z" });
+    const expired = await consume({ db: createAdapter(expiredDb), ...args() });
+    assert.equal(expired.consumed, false);
+  } finally { expiredDb.close(); }
 });
 
 test("audit insertion failure rolls back consumption", async () => {
