@@ -283,3 +283,6 @@ jobs:
 
       - name: Run Nonprod Agent Queue duplicate-delivery safety tests
         run: node --experimental-default-type=module tests/agent-queue-nonprod-duplicate-delivery.test.mjs
+
+      - name: Run Atomic Durable Recovery Audit Transition tests
+        run: node --test tests/agent-task-recovery-atomic-commit.test.mjs
