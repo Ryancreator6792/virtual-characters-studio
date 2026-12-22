@@ -72,6 +72,7 @@ test("reports an unknown effect requiring owner review and never exposes lease c
     expires_at: "2026-12-22T14:05:00.000Z", updated_at: now,
     lease_token: "secret-should-never-be-selected" } });
   const result = await inspectDurableTaskRecovery({ db: h.db, taskId, now });
+  assert.equal(result.evidence.verified, true, JSON.stringify(result.evidence.issues));
   assert.equal(result.classification, "reconciliation_lease_active");
   assert.equal(result.safeToResume, false);
   assert.equal(result.executionInvoked, false);
