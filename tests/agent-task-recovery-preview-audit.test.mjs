@@ -114,7 +114,7 @@ test("rejects scan metadata and identity drift before validation or persistence"
     validateCandidates: async () => { validated = true; return validation; },
     persistAudit: true,
     persist: async () => { persisted = true; }
-  }), /invalid metadata/);
+  }), /metadata mismatch/);
   assert.equal(validated, false);
   assert.equal(persisted, false);
 
