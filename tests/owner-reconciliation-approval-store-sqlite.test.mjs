@@ -65,6 +65,12 @@ test("migration creates constrained approval storage and append-only audit recei
     seed(db);
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='owner_reconciliation_approvals'").get());
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='owner_reconciliation_approval_audit'").get());
+    db.prepare(`INSERT INTO owner_reconciliation_approval_audit
+      (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
+       request_fingerprint, evidence_digest, consumed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        grant.approval_id, "owner", 42, 7, "applied", "op-42", "f".repeat(64), "e".repeat(64), now
+      );
     assert.throws(() => db.prepare("UPDATE owner_reconciliation_approval_audit SET owner_id='tampered'").run(), /append-only/);
     assert.throws(() => db.prepare("DELETE FROM owner_reconciliation_approval_audit").run(), /append-only/);
     assert.throws(() => db.prepare("INSERT INTO owner_reconciliation_approvals VALUES ('bad','intruder',42,7,'applied','op','f','e','x',NULL,NULL,'x')").run(), /CHECK constraint failed/);
