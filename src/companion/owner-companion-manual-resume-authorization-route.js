@@ -1,0 +1,121 @@
+import { issueFreshOwnerManualResumeAuthorization } from "../agents/owner-manual-resume-authorization-issuance.js";
+import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
+
+const ROUTE_PATH = "/api/companion/owner/manual-resume-authorizations";
+const MAX_BODY_BYTES = 1024;
+
+function jsonResponse(data, status = 200) {
+  return Response.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer"
+    }
+  });
+}
+
+function validRequestOrigin(request, url) {
+  const origin = request.headers.get("Origin");
+  return typeof origin === "string" && origin === url.origin;
+}
+
+function mapIssuanceFailure(reason) {
+  if (reason === "task_id_invalid") return { status: 400, error: "A positive taskId is required." };
+  if (reason === "task_not_found") return { status: 404, error: "The requested task was not found." };
+  if (reason === "authorization_storage_unavailable" ||
+      reason === "recovery_inspection_unavailable" ||
+      reason === "inspection_digest_unavailable" ||
+      reason === "authorization_persistence_failed") {
+    return { status: 503, error: "Manual resume authorization is currently unavailable." };
+  }
+  return { status: 409, error: "The current recovery evidence does not permit issuing this authorization." };
+}
+
+/**
+ * Issues a short-lived owner authorization receipt after a fresh, read-only
+ * recovery inspection. It does not consume the authorization or resume work.
+ */
+export async function handleOwnerManualResumeAuthorizationRoute(request, env, access) {
+  const url = new URL(request.url);
+  if (url.pathname !== ROUTE_PATH) return null;
+
+  const resolution = await resolveOwnerAccessPrincipal({
+    access,
+    expectedEmail: env?.OWNER_ACCESS_EMAIL
+  });
+  if (!resolution.ok) {
+    return jsonResponse({
+      error: resolution.status === 503
+        ? "Owner authentication is not configured."
+        : "Unauthorized."
+    }, resolution.status);
+  }
+
+  if (request.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed." }, 405);
+  }
+
+  if (!validRequestOrigin(request, url)) {
+    return jsonResponse({ error: "A same-origin request is required." }, 403);
+  }
+
+  const contentType = request.headers.get("Content-Type") || "";
+  if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
+    return jsonResponse({ error: "Content-Type must be application/json." }, 415);
+  }
+
+  let rawBody;
+  try {
+    rawBody = await request.text();
+    if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
+      return jsonResponse({ error: "Request body is too large." }, 413);
+    }
+  } catch {
+    return jsonResponse({ error: "A valid JSON request is required." }, 400);
+  }
+
+  let body;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return jsonResponse({ error: "A valid JSON request is required." }, 400);
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).length !== 1 ||
+      !Object.prototype.hasOwnProperty.call(body, "taskId") ||
+      !Number.isSafeInteger(body.taskId) || body.taskId < 1) {
+    return jsonResponse({ error: "Body must contain only a positive integer taskId." }, 400);
+  }
+
+  if (!env?.DB || typeof env.DB.prepare !== "function" || typeof env.DB.batch !== "function") {
+    return jsonResponse({ error: "Manual resume authorization storage is unavailable." }, 503);
+  }
+
+  const result = await issueFreshOwnerManualResumeAuthorization({
+    db: env.DB,
+    principal: resolution.principal,
+    taskId: body.taskId
+  });
+
+  if (!result.issued) {
+    const failure = mapIssuanceFailure(result.reason);
+    return jsonResponse({ error: failure.error, reason: result.reason }, failure.status);
+  }
+
+  return jsonResponse({
+    success: true,
+    authorization: result.authorization,
+    inspection: result.inspection,
+    auditRecorded: result.auditRecorded,
+    safety: {
+      ownerAuthenticated: true,
+      authorizationConsumed: false,
+      taskResumed: false,
+      taskExecution: false,
+      queueDispatch: false,
+      providerInvocation: false
+    }
+  });
+}
