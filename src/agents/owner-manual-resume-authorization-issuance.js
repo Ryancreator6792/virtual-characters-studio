@@ -56,7 +56,7 @@ function canonicalInspectionDigestInput(inspection) {
   });
 }
 
-async function digestInspection(inspection, cryptoProvider) {
+export async function digestOwnerManualResumeInspection(inspection, cryptoProvider = globalThis.crypto) {
   if (typeof inspection?.evidence?.fingerprintInput !== "string" ||
       !Array.isArray(inspection?.approvals?.records)) {
     throw new Error("Stable recovery evidence and approval snapshots are required.");
@@ -123,7 +123,7 @@ export async function issueFreshOwnerManualResumeAuthorization({
 
   let inspectionDigest;
   try {
-    inspectionDigest = await digestInspection(inspection, cryptoProvider);
+    inspectionDigest = await digestOwnerManualResumeInspection(inspection, cryptoProvider);
   } catch {
     return Object.freeze({ issued: false, reason: "inspection_digest_unavailable", executionInvoked: false });
   }
