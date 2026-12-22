@@ -67,11 +67,25 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
     db.prepare("SELECT event_id,task_id,agent_id,stage,decision,reason_code,observed_at,created_at FROM agent_task_recovery_audit WHERE task_id=? ORDER BY created_at ASC,event_id ASC").bind(taskId).all()
   ]);
   const effects=effectsResult?.results??[], audits=auditsResult?.results??[], issues=[], keys=new Set();
+  const effectSnapshots = [];
   for (const effect of effects) {
     if (keys.has(effect.operation_key)) issues.push(issue("duplicate_effect_operation_key",{effectId:effect.id}));
     keys.add(effect.operation_key);
     const eventResult=await db.prepare("SELECT event_id,effect_id,task_id,event_type,from_state,to_state,attempt_generation,created_at FROM agent_task_effect_events WHERE effect_id=? ORDER BY rowid ASC").bind(effect.id).all();
-    issues.push(...verifyEffect(effect,eventResult?.results??[]));
+    const events = eventResult?.results ?? [];
+    issues.push(...verifyEffect(effect,events));
+    effectSnapshots.push({
+      id: effect.id, taskId: effect.task_id, operationKey: effect.operation_key,
+      operationType: effect.operation_type, requestFingerprint: effect.request_fingerprint,
+      attemptGeneration: effect.attempt_generation, lastLeaseGeneration: effect.last_lease_generation,
+      state: effect.state, createdAt: effect.created_at, updatedAt: effect.updated_at,
+      resolvedAt: effect.resolved_at,
+      events: events.map(event => ({
+        eventId: event.event_id, effectId: event.effect_id, taskId: event.task_id,
+        eventType: event.event_type, fromState: event.from_state, toState: event.to_state,
+        attemptGeneration: event.attempt_generation, createdAt: event.created_at
+      }))
+    });
   }
   for (const audit of audits) {
     if (!validEventId(audit.event_id)||audit.task_id!==task.id||audit.agent_id!==task.agent_role||
@@ -91,5 +105,18 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
       issues.push(issue("recovery_state_audit_decision_mismatch",{recoveryState:task.recovery_state,auditDecision:latest.decision}));
     }
   }
-  return {verified:issues.length===0,taskId,effectCount:effects.length,auditCount:audits.length,issues};
+  const auditSnapshots = audits.map(audit => ({
+    eventId: audit.event_id, taskId: audit.task_id, agentId: audit.agent_id,
+    stage: audit.stage, decision: audit.decision, reasonCode: audit.reason_code,
+    observedAt: audit.observed_at, createdAt: audit.created_at
+  }));
+  const fingerprintInput = JSON.stringify({
+    schema: "agent-task-recovery-evidence:v1",
+    effects: effectSnapshots,
+    audits: auditSnapshots
+  });
+  return {
+    verified:issues.length===0,taskId,effectCount:effects.length,auditCount:audits.length,
+    issues,fingerprintInput
+  };
 }
