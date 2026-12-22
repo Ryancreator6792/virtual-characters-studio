@@ -1,0 +1,197 @@
+const MIN_LEASE_DURATION_MS = 1000;
+const MAX_LEASE_DURATION_MS = 15 * 60 * 1000;
+
+function validateDatabase(db) {
+  if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
+    throw new Error("A D1 database with prepared statements and batch support is required.");
+  }
+}
+
+function positiveTaskId(value) {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error("taskId must be a positive integer.");
+  }
+  return value;
+}
+
+function requiredText(value, field, maxLength = 128) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) {
+    throw new Error(field + " is invalid.");
+  }
+  return value.trim();
+}
+
+function normalizeNow(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error("now must be a valid timestamp.");
+  }
+  return date.toISOString();
+}
+
+function validateDuration(value) {
+  if (
+    !Number.isSafeInteger(value) ||
+    value < MIN_LEASE_DURATION_MS ||
+    value > MAX_LEASE_DURATION_MS
+  ) {
+    throw new Error("leaseDurationMs must be between 1000 and 900000.");
+  }
+  return value;
+}
+
+function createSecureToken(cryptoProvider = globalThis.crypto) {
+  if (!cryptoProvider || typeof cryptoProvider.getRandomValues !== "function") {
+    throw new Error("A cryptographically secure random source is required.");
+  }
+  const bytes = new Uint8Array(32);
+  cryptoProvider.getRandomValues(bytes);
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function createEventId(cryptoProvider = globalThis.crypto) {
+  if (!cryptoProvider || typeof cryptoProvider.getRandomValues !== "function") {
+    throw new Error("A cryptographically secure random source is required.");
+  }
+  const bytes = new Uint8Array(16);
+  cryptoProvider.getRandomValues(bytes);
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Internal storage primitive only.
+ *
+ * The caller MUST authenticate the human owner and authorize the dedicated
+ * reconciliation operation before invoking this function. actorId is audit
+ * attribution, not an authentication credential. This module is intentionally
+ * not wired to an HTTP route, Owner Companion capability, agent executor,
+ * Queue, Cron, recovery coordinator, or Worker entrypoint.
+ *
+ * Claiming does not modify task execution state. A single D1 batch conditionally
+ * acquires the per-task lease and appends its audit record. An audit invariant
+ * failure aborts the batch so a lease cannot be committed without its audit.
+ */
+export async function claimAgentTaskReconciliationLease({
+  db,
+  taskId,
+  actorId,
+  now = Date.now(),
+  leaseDurationMs = 60000,
+  tokenFactory = createSecureToken,
+  eventIdFactory = createEventId
+} = {}) {
+  validateDatabase(db);
+  const id = positiveTaskId(taskId);
+  const actor = requiredText(actorId, "actorId");
+  const nowIso = normalizeNow(now);
+  const duration = validateDuration(leaseDurationMs);
+  const expiresAt = new Date(Date.parse(nowIso) + duration).toISOString();
+
+  if (typeof tokenFactory !== "function" || typeof eventIdFactory !== "function") {
+    throw new Error("Trusted token and event ID factories are required.");
+  }
+  const token = requiredText(tokenFactory(), "generated lease token", 64);
+  if (!/^[0-9a-f]{64}$/.test(token)) {
+    throw new Error("Generated lease token must be 32 bytes of lowercase hexadecimal.");
+  }
+  const eventId = requiredText(eventIdFactory(), "generated event ID", 32);
+  if (!/^[0-9a-f]{32}$/.test(eventId)) {
+    throw new Error("Generated event ID must be 16 bytes of lowercase hexadecimal.");
+  }
+
+  const claim = db.prepare(`
+    INSERT INTO agent_task_reconciliation_leases (
+      task_id, actor_id, lease_token, generation, expires_at, created_at, updated_at
+    )
+    SELECT ?, ?, ?, 1, ?, ?, ?
+    FROM agent_tasks AS task
+    WHERE task.id = ?
+      AND task.status = 'failed'
+      AND task.recovery_state = 'awaiting_reconciliation'
+      AND EXISTS (
+        SELECT 1
+        FROM agent_task_effects AS effect
+        WHERE effect.task_id = task.id
+          AND effect.state = 'unknown'
+      )
+    ON CONFLICT(task_id) DO UPDATE SET
+      actor_id = excluded.actor_id,
+      lease_token = excluded.lease_token,
+      generation = agent_task_reconciliation_leases.generation + 1,
+      expires_at = excluded.expires_at,
+      updated_at = excluded.updated_at
+    WHERE agent_task_reconciliation_leases.lease_token IS NULL
+       OR agent_task_reconciliation_leases.expires_at <= ?
+  `).bind(id, actor, token, expiresAt, nowIso, nowIso, id, nowIso);
+
+  const audit = db.prepare(`
+    INSERT INTO agent_task_reconciliation_audit (
+      event_id, task_id, actor_id, event_type, generation, expires_at, observed_at
+    )
+    SELECT ?, task_id, actor_id, 'lease_claimed', generation, expires_at, ?
+    FROM agent_task_reconciliation_leases
+    WHERE task_id = ?
+      AND actor_id = ?
+      AND lease_token = ?
+      AND expires_at = ?
+  `).bind(eventId, nowIso, id, actor, token, expiresAt);
+
+  // If the claim row exists but its audit row was not inserted, deliberately
+  // violate NOT NULL inside the same D1 batch to force rollback. A failed claim
+  // has no matching token and therefore does not trigger this guard.
+  const auditGuard = db.prepare(`
+    INSERT INTO agent_task_reconciliation_audit (
+      event_id, task_id, actor_id, event_type, generation, expires_at, observed_at
+    )
+    SELECT NULL, task_id, actor_id, 'lease_claimed', generation, expires_at, ?
+    FROM agent_task_reconciliation_leases
+    WHERE task_id = ?
+      AND actor_id = ?
+      AND lease_token = ?
+      AND expires_at = ?
+      AND NOT EXISTS (
+        SELECT 1 FROM agent_task_reconciliation_audit WHERE event_id = ?
+      )
+  `).bind(nowIso, id, actor, token, expiresAt, eventId);
+
+  const results = await db.batch([claim, audit, auditGuard]);
+  const claimed = Number(results?.[0]?.meta?.changes ?? 0) === 1;
+  const audited = Number(results?.[1]?.meta?.changes ?? 0) === 1;
+
+  if (!claimed) {
+    return { claimed: false, reason: "task_not_claimable_or_lease_held" };
+  }
+  if (!audited) {
+    throw new Error("Reconciliation lease audit receipt is inconsistent.");
+  }
+
+  const lease = await db.prepare(`
+    SELECT generation, expires_at
+    FROM agent_task_reconciliation_leases
+    WHERE task_id = ? AND actor_id = ? AND lease_token = ?
+  `).bind(id, actor, token).first();
+
+  if (
+    !lease ||
+    !Number.isSafeInteger(lease.generation) ||
+    lease.generation < 1 ||
+    lease.expires_at !== expiresAt
+  ) {
+    throw new Error("Claimed reconciliation lease could not be verified.");
+  }
+
+  return {
+    claimed: true,
+    taskId: id,
+    actorId: actor,
+    lease: {
+      token,
+      generation: lease.generation,
+      expiresAt: lease.expires_at
+    },
+    audit: {
+      eventId,
+      recorded: true
+    }
+  };
+}
