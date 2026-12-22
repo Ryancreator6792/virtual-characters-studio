@@ -95,6 +95,8 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
       agentRole: task.agent_role,
       status: task.status,
       recoveryState: task.recovery_state,
+      leaseGeneration: task.lease_generation,
+      recoveryTransitionId: task.recovery_transition_id,
       attempts: task.attempts,
       nextAttemptAt: task.next_attempt_at,
       createdAt: task.created_at,

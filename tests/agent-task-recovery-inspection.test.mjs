@@ -78,6 +78,8 @@ test("reports an unknown effect requiring owner review and never exposes lease c
   assert.equal(result.executionInvoked, false);
   assert.equal(result.evidence.verified, true);
   assert.equal(result.evidence.unknownEffectCount, 1);
+  assert.equal(result.task.leaseGeneration, baseTask.lease_generation);
+  assert.equal(result.task.recoveryTransitionId, auditId);
   assert.equal(result.reconciliationLease.active, true);
   assert.equal(JSON.stringify(result).includes("secret-should-never-be-selected"), false);
   assert.equal(h.calls.every(sql => /^SELECT\b/i.test(sql)), true);
