@@ -29,7 +29,7 @@ function makeDb({ taskOverrides = {}, expiresAt = "2026-12-22T16:10:00.000Z", re
       return {
         bind(...values) {
           calls.push({ type: "bind", sql, values });
-          return {
+          return { sql, values,
             async first() {
               if (sql.includes("FROM owner_manual_resume_authorizations")) {
                 return {
@@ -45,7 +45,7 @@ function makeDb({ taskOverrides = {}, expiresAt = "2026-12-22T16:10:00.000Z", re
                   lease_generation: currentTask.lease_generation,
                   updated_at: currentTask.updated_at };
               }
-              if (sql.includes("SELECT id, agent_role, status")) return currentTask;
+              if (sql.includes("SELECT id, agent_role, status") || sql.includes("SELECT id,agent_role,status")) return currentTask;
               if (sql.includes("FROM agent_task_reconciliation_leases")) return null;
               return null;
             },
