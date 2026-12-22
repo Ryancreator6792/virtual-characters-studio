@@ -99,7 +99,7 @@ export async function inspectMigrationSchema(query) {
   const triggerSql = new Map(objects.filter(row => row.type === "trigger").map(row => [row.name, row.sql ?? ""]));
   const triggerRequirements = [
     ["owner_manual_resume_authorizations_identity_immutable", "Manual resume authorization identity is immutable"],
-    ["owner_manual_resume_authorizations_status_transition_guard", "Invalid or out-of-window manual resume authorization transition"],
+    ["owner_manual_resume_authorizations_status_transition_guard", presentExtension.length === MIGRATION_0017_OBJECTS.length ? "Invalid or out-of-window manual resume authorization transition" : "Invalid manual resume authorization transition"],
     ["owner_manual_resume_authorization_audit_block_update", "Manual resume authorization audit is append-only"],
     ["owner_manual_resume_authorization_audit_block_delete", "Manual resume authorization audit is append-only"]
   ];
