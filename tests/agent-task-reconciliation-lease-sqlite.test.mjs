@@ -159,7 +159,7 @@ test("expired lease reclaim increments the dedicated generation and fences the o
     assert.equal(reclaimed.lease.generation, 2);
     assert.equal(reclaimed.lease.token, tokenB);
     const stored = sqlite.prepare("SELECT actor_id, lease_token, generation FROM agent_task_reconciliation_leases WHERE task_id = 42").get();
-    assert.deepEqual(stored, { actor_id: "owner-b", lease_token: tokenB, generation: 2 });
+    assert.deepEqual({ ...stored }, { actor_id: "owner-b", lease_token: tokenB, generation: 2 });
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 2);
   } finally {
     sqlite.close();
