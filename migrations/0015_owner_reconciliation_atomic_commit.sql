@@ -19,7 +19,7 @@ WHERE consumption_event_id IS NOT NULL;
 
 CREATE TRIGGER owner_reconciliation_approvals_consumption_event_immutable
 BEFORE UPDATE OF consumption_event_id ON owner_reconciliation_approvals
-WHEN OLD.consumption_event_id IS NOT NULL
+WHEN OLD.consumed_at IS NOT NULL
   AND NEW.consumption_event_id IS NOT OLD.consumption_event_id
 BEGIN
   SELECT RAISE(ABORT, 'Owner reconciliation consumption event is immutable');
