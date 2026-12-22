@@ -13,7 +13,7 @@ function assertOwner(p) { if(!p || p.authenticated!==true || p.type!=="owner" ||
 function auditInsert(db, id, eventId, task, digest, type, at) {
  const sql = [
  "INSERT INTO owner_manual_resume_authorization_audit (event_id,authorization_id,owner_id,task_id,inspection_digest,event_type,event_at)",
- "SELECT ?,authorization_id,owner_id,task_id,inspection_digest,?,?,? FROM owner_manual_resume_authorizations",
+ "SELECT ?,authorization_id,owner_id,task_id,inspection_digest,?,? FROM owner_manual_resume_authorizations",
  "WHERE authorization_id=? AND owner_id='owner' AND task_id=? AND inspection_digest=?",
  "AND NOT EXISTS (SELECT 1 FROM owner_manual_resume_authorization_audit WHERE event_id=?)"
  ].join(" ");
