@@ -82,6 +82,10 @@ function normalizeTransition({ decision, nextAttemptAt, reason } = {}, nowIso) {
  * Atomically commits one expired-lease state transition and its privacy-minimized
  * recovery audit row using D1 batch transaction semantics.
  *
+ * For ambiguous recovery, dispatching effect rows are normalized to unknown in
+ * the same transaction, after the task has been fenced and before the audit is
+ * committed. This preserves the journal's explicit unresolved state across restart.
+ *
  * This primitive is deliberately not wired to the recovery coordinator,
  * HTTP routes, Queue, Cron, or Worker entrypoints. It performs no task execution.
  */
@@ -119,6 +123,7 @@ export async function commitExpiredLeaseRecoveryWithAudit({
   const eventId = eventIdFactory();
   if (!validEventId(eventId)) throw new Error("Event ID factory returned an invalid ID.");
 
+  const fencedGeneration = leaseGeneration + 1;
   const statements = [
     db.prepare(`
       UPDATE agent_tasks
@@ -147,6 +152,29 @@ export async function commitExpiredLeaseRecoveryWithAudit({
       taskId, agentId, leaseToken, leaseGeneration, leaseExpiresAt, nowIso, attempts
     ),
     db.prepare(`
+      UPDATE agent_task_effects
+      SET state = 'unknown',
+        error_class = COALESCE(error_class, 'expired_lease_ambiguous_dispatch'),
+        updated_at = ?,
+        resolved_at = ?,
+        last_lease_generation = ?
+      WHERE task_id = ?
+        AND state = 'dispatching'
+        AND ? = 'awaiting_reconciliation'
+        AND EXISTS (
+          SELECT 1 FROM agent_tasks
+          WHERE id = ?
+            AND recovery_transition_id = ?
+            AND lease_generation = ?
+            AND status = 'failed'
+            AND recovery_state = 'awaiting_reconciliation'
+            AND lease_token IS NULL
+        )
+    `).bind(
+      nowIso, nowIso, fencedGeneration, taskId,
+      transition.decision, taskId, eventId, fencedGeneration
+    ),
+    db.prepare(`
       INSERT INTO agent_task_recovery_audit (
         event_id, task_id, agent_id, stage, decision, reason_code, observed_at
       )
@@ -166,8 +194,8 @@ export async function commitExpiredLeaseRecoveryWithAudit({
 
   const results = await db.batch(statements);
   const changed = Number(results?.[0]?.meta?.changes ?? 0);
-  const audited = Number(results?.[1]?.meta?.changes ?? 0);
-  const markerCleared = Number(results?.[2]?.meta?.changes ?? 0);
+  const audited = Number(results?.[2]?.meta?.changes ?? 0);
+  const markerCleared = Number(results?.[3]?.meta?.changes ?? 0);
 
   if (changed === 0) {
     return { committed: false, reason: "lease_changed_or_already_recovered", taskId };
@@ -182,7 +210,8 @@ export async function commitExpiredLeaseRecoveryWithAudit({
     agentId,
     decision: transition.decision,
     eventId,
-    leaseGeneration: leaseGeneration + 1,
-    observedAt: nowIso
+    leaseGeneration: fencedGeneration,
+    observedAt: nowIso,
+    normalizedUnknownEffectCount: Number(results?.[1]?.meta?.changes ?? 0)
   };
 }

@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - "migrations/0009_durable_task_recovery_audit.sql"
+      - "src/agents/agent-task-recovery-atomic-commit.js"
+      - "src/agents/agent-task-recovery-atomic-integration.js"
+      - "tests/agent-task-recovery-atomic-integration-sqlite.test.mjs"
+      - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
+      - "docs/journal-derived-atomic-recovery-integration.md"
       - "src/agents/agent-task-recovery-audit-store.js"
       - "tests/durable-task-recovery-audit-store.test.mjs"
       - ".github/workflows/durable-recovery-audit-persistence-tests.yml"
@@ -12,6 +17,11 @@ on:
     branches: [main]
     paths:
       - "migrations/0009_durable_task_recovery_audit.sql"
+      - "src/agents/agent-task-recovery-atomic-commit.js"
+      - "src/agents/agent-task-recovery-atomic-integration.js"
+      - "tests/agent-task-recovery-atomic-integration-sqlite.test.mjs"
+      - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
+      - "docs/journal-derived-atomic-recovery-integration.md"
       - "src/agents/agent-task-recovery-audit-store.js"
       - "tests/durable-task-recovery-audit-store.test.mjs"
       - ".github/workflows/durable-recovery-audit-persistence-tests.yml"
@@ -37,3 +47,5 @@ jobs:
           node-version: 22
       - name: Run SQLite-backed migration and persistence tests
         run: node --test tests/durable-task-recovery-audit-store.test.mjs
+      - name: Run atomic recovery and journal normalization SQLite tests
+        run: node --experimental-default-type=module --test tests/agent-task-recovery-atomic-integration-sqlite.test.mjs tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs

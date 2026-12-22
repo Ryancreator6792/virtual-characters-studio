@@ -166,6 +166,11 @@ test("ambiguous dispatch survives process restart and remains quarantined withou
     assert.equal(recovered.unresolvedEffectCount, 1);
     assert.equal(readTask(connection.sqlite).recovery_state, "awaiting_reconciliation");
     assert.equal(readTask(connection.sqlite).status, "failed");
+    const effect = connection.sqlite.prepare("SELECT * FROM agent_task_effects WHERE task_id = 102").get();
+    assert.equal(effect.state, "unknown");
+    assert.equal(effect.last_lease_generation, 5);
+    const effectEvents = connection.sqlite.prepare("SELECT from_state, to_state FROM agent_task_effect_events WHERE task_id = 102 ORDER BY rowid").all();
+    assert.deepEqual(effectEvents.map(event => [event.from_state, event.to_state]), [[null, "prepared"], ["prepared", "dispatching"], ["dispatching", "unknown"]]);
     assert.equal(readAudit(connection.sqlite).length, 1);
 
     const evidence = await verifyAgentTaskRecoveryEvidence({ db: connection.db, taskId: 102 });

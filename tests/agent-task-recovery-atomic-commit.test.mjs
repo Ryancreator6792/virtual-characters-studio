@@ -20,6 +20,14 @@ CREATE TABLE agent_tasks (
   heartbeat_at TEXT,
   attempts INTEGER NOT NULL
 );
+CREATE TABLE agent_task_effects (
+  task_id INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  error_class TEXT,
+  updated_at TEXT,
+  resolved_at TEXT,
+  last_lease_generation INTEGER NOT NULL
+);
 CREATE TABLE agent_task_recovery_audit (
   event_id TEXT PRIMARY KEY NOT NULL CHECK (
     length(event_id) = 32 AND event_id NOT GLOB '*[^0-9a-f]*'
