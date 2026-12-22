@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { issueOwnerManualResumeAuthorization, revokeOwnerManualResumeAuthorization, consumeOwnerManualResumeAuthorization } from "../src/agents/owner-manual-resume-authorization-store.js";
 const owner={authenticated:true,type:"owner",id:"owner"}, digest="a".repeat(64);
-const now="2026-12-22T15:00:00.000Z", expiry="2026-12-22T15:10:00.000Z";
+const now="2026-12-22T15:01:00.000Z", expiry="2026-12-22T15:10:00.000Z";
 function fixture(){
  const sqlite=new DatabaseSync(":memory:"); sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE agent_tasks(id INTEGER PRIMARY KEY); INSERT INTO agent_tasks VALUES(73);");
  sqlite.exec(fs.readFileSync(new URL("../migrations/0016_manual_resume_authorization.sql",import.meta.url),"utf8"));
