@@ -30,7 +30,7 @@ function makeDb({ missingTask = false, batchChanges = [1, 1], taskOverrides = {}
                   recovery_state: currentTask.recovery_state, lease_generation: currentTask.lease_generation,
                   updated_at: currentTask.updated_at };
               }
-              if (sql.includes("FROM agent_tasks WHERE id=?")) return missingTask ? null : task;
+              if (sql.includes("FROM agent_tasks WHERE id=?")) return missingTask ? null : currentTask;
               if (sql.includes("FROM agent_task_reconciliation_leases")) return lease;
               return null;
             },
