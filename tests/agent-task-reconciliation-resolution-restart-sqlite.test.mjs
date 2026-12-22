@@ -84,6 +84,7 @@ function createFixture() {
   };
 }
 
+// The reconciliation lease generation is independent of the task effect execution generation.
 test("reconciliation lease and effect resolution survive process restart without resuming the task", async () => {
   const fixture = createFixture();
   let connection = fixture.open();
