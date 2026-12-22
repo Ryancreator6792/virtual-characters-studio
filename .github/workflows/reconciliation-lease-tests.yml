@@ -23,6 +23,9 @@ on:
       - "src/agents/owner-reconciliation-atomic-commit.js"
       - "src/agents/agent-task-recovery-inspection.js"
       - "src/agents/owner-manual-resume-authorization-store.js"
+      - "src/agents/owner-manual-resume-authorization-policy.js"
+      - "tests/owner-manual-resume-authorization-policy.test.mjs"
+      - "docs/manual-resume-inspection-binding.md"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
@@ -33,6 +36,9 @@ on:
       - "tests/owner-reconciliation-atomic-commit-sqlite.test.mjs"
       - "tests/agent-task-recovery-inspection.test.mjs"
       - "tests/owner-manual-resume-authorization-sqlite.test.mjs"
+      - "tests/owner-manual-resume-authorization-policy.test.mjs"
+      - "src/agents/owner-manual-resume-authorization-policy.js"
+      - "docs/manual-resume-inspection-binding.md"
       - ".github/workflows/reconciliation-lease-tests.yml"
   push:
     branches:
