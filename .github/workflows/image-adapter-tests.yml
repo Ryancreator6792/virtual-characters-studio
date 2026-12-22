@@ -292,3 +292,6 @@ jobs:
 
       - name: Run Durable Recovery Reconciliation process-restart SQLite proof
         run: node --test tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs
+
+      - name: Run Durable Recovery Evidence Integrity SQLite tests
+        run: node --test tests/agent-task-recovery-evidence-integrity.test.mjs
