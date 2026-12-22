@@ -107,7 +107,8 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
       effectCount: evidence.effectCount,
       auditCount: evidence.auditCount,
       unknownEffectCount,
-      issues: evidence.issues
+      issues: evidence.issues,
+      fingerprintInput: evidence.fingerprintInput
     },
     reconciliationLease: {
       present: Boolean(lease),
@@ -121,7 +122,14 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
       count: approvals.length,
       pendingCount: pendingApprovalCount,
       consumedCount: approvals.filter(item => Boolean(item.consumed_at)).length,
-      revokedCount: approvals.filter(item => Boolean(item.revoked_at)).length
+      revokedCount: approvals.filter(item => Boolean(item.revoked_at)).length,
+      records: approvals.map(item => ({
+        approvalId: item.approval_id,
+        resolution: item.resolution,
+        expiresAt: item.expires_at,
+        consumedAt: item.consumed_at ?? null,
+        revokedAt: item.revoked_at ?? null
+      }))
     },
     commits: {
       count: commits.length,
