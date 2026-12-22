@@ -7,6 +7,8 @@ import {
   claimAgentTaskReconciliationLease
 } from "../src/agents/agent-task-reconciliation-lease-store.js";
 
+const migrationRoot = new URL("../migrations/", import.meta.url);
+const readMigration = name => readFile(new URL(name, migrationRoot), "utf8");
 const now = "2026-12-22T12:00:00.000Z";
 const tokenA = "a".repeat(64);
 const tokenB = "b".repeat(64);
