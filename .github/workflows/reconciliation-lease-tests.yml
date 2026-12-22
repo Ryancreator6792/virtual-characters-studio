@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "migrations/0011_durable_reconciliation_lease.sql"
+      - "migrations/0012_reconciliation_lease_lifecycle_audit.sql"
       - "src/agents/agent-task-reconciliation-lease-store.js"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
       - ".github/workflows/reconciliation-lease-tests.yml"
