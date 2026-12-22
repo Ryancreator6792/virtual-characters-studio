@@ -43,7 +43,7 @@ test("reports both migrations absent without attempting any write", async () => 
       presentObjects: 0,
       expectedObjects: MIGRATION_OBJECTS.length
     });
-    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())));
+    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\b/i.test(sql.trim())));
   } finally {
     sqlite.close();
   }
@@ -59,7 +59,7 @@ test("recognizes the complete Migration 0016 schema as a valid pre-0017 state", 
       presentObjects: MIGRATION_0016_OBJECTS.length,
       expectedObjects: MIGRATION_OBJECTS.length
     });
-    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())));
+    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\b/i.test(sql.trim())));
   } finally {
     sqlite.close();
   }
@@ -75,7 +75,7 @@ test("recognizes the complete ordered Migration 0016 plus 0017 schema", async ()
       presentObjects: MIGRATION_OBJECTS.length,
       expectedObjects: MIGRATION_OBJECTS.length
     });
-    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())));
+    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\b/i.test(sql.trim())));
   } finally {
     sqlite.close();
   }
