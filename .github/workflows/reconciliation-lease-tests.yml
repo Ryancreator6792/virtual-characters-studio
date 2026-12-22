@@ -1,5 +1,6 @@
 name: Reconciliation Lease Tests
 # Keep restart-resolution coverage in this focused SQLite-only workflow.
+# Guard tests also cover replay after the reconciliation lease has been consumed.
 
 on:
   pull_request:
