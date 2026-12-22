@@ -17,12 +17,14 @@ on:
       - "src/agents/agent-task-reconciliation-resolution.js"
       - "src/agents/owner-reconciliation-authorization-policy.js"
       - "src/agents/owner-reconciliation-approval-store.js"
+      - "src/agents/owner-reconciliation-authorization-consumption.js"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-resolution-restart-sqlite.test.mjs"
       - "tests/owner-reconciliation-authorization-policy.test.mjs"
       - "tests/owner-reconciliation-approval-store-sqlite.test.mjs"
+      - "tests/owner-reconciliation-authorization-consumption-sqlite.test.mjs"
       - ".github/workflows/reconciliation-lease-tests.yml"
   push:
     branches:
@@ -36,12 +38,14 @@ on:
       - "src/agents/agent-task-reconciliation-resolution.js"
       - "src/agents/owner-reconciliation-authorization-policy.js"
       - "src/agents/owner-reconciliation-approval-store.js"
+      - "src/agents/owner-reconciliation-authorization-consumption.js"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-resolution-restart-sqlite.test.mjs"
       - "tests/owner-reconciliation-authorization-policy.test.mjs"
       - "tests/owner-reconciliation-approval-store-sqlite.test.mjs"
+      - "tests/owner-reconciliation-authorization-consumption-sqlite.test.mjs"
       - ".github/workflows/reconciliation-lease-tests.yml"
 
 permissions:
@@ -68,3 +72,5 @@ jobs:
         run: node --experimental-default-type=module tests/owner-reconciliation-authorization-policy.test.mjs
       - name: Run owner approval atomic-consumption SQLite tests
         run: node --experimental-default-type=module tests/owner-reconciliation-approval-store-sqlite.test.mjs
+      - name: Run composed owner authorization and consumption SQLite tests
+        run: node --experimental-default-type=module tests/owner-reconciliation-authorization-consumption-sqlite.test.mjs
