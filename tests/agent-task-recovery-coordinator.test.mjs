@@ -166,3 +166,40 @@ test("resolved reconciliation evidence does not make a quarantined task executab
   assert.equal(h.calls.execute.length, 0);
   assert.equal(h.calls.recover.length, 0);
 });
+
+
+test("both reconciled terminal outcomes remain quarantined from normal recovery", async () => {
+  const tasks = new Map([
+    [1, task({
+      status: "failed",
+      recoveryState: "awaiting_reconciliation",
+      reconciliationEffectState: "reconciled_applied",
+      reconciliationLeaseToken: null
+    })],
+    [2, task({
+      id: 2,
+      status: "failed",
+      recoveryState: "awaiting_reconciliation",
+      reconciliationEffectState: "reconciled_not_applied",
+      reconciliationLeaseToken: null
+    })]
+  ]);
+  const h = harness(tasks);
+  const result = await coordinateDurableTaskRecoveryBatch({
+    db,
+    candidates: [
+      { taskId: 1, agentId: "system_observer" },
+      { taskId: 2, agentId: "system_observer" }
+    ],
+    loadTask: h.loadTask,
+    recoverExpired: h.recoverExpired,
+    executeTask: h.executeTask,
+    now
+  });
+  assert.deepEqual(result.results.map(item => item.reason), [
+    "reconciliation_required",
+    "reconciliation_required"
+  ]);
+  assert.equal(h.calls.execute.length, 0);
+  assert.equal(h.calls.recover.length, 0);
+});
