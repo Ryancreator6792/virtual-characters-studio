@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {DatabaseSync} from "node:sqlite";
+import {prepareAgentTaskEffect} from "../src/agents/agent-task-effect-journal-store.js";
+import {verifyAgentTaskRecoveryEvidence} from "../src/agents/agent-task-recovery-evidence-integrity.js";
+const token="evidence-integrity-worker-000001", root=new URL("../migrations/agent-queue-durable-recovery-audit-proof-nonprod/",import.meta.url);
+function fixture(){
+ const sqlite=new DatabaseSync(":memory:"); sqlite.exec("PRAGMA foreign_keys=ON;");
+ for(const file of ["0000_create_agent_task_legacy_baseline.sql","0006_durable_agent_task_recovery.sql","0007_durable_agent_task_queue_inbox.sql","0008_durable_agent_task_effect_journal.sql","0009_durable_task_recovery_audit.sql"]) sqlite.exec(fs.readFileSync(new URL(file,root),"utf8"));
+ sqlite.exec(fs.readFileSync(new URL("../migrations/0010_atomic_recovery_audit_transition.sql",import.meta.url),"utf8"));
+ sqlite.prepare("UPDATE agent_tasks SET agent_role='system_observer',status='processing',recovery_state='ready',attempts=1,lease_token=?,lease_generation=4,lease_expires_at='2026-12-22T00:45:00.000Z' WHERE id=102").run(token);
+ const db={
+  prepare(sql){
+   return {
+    bind(...values){
+     return {
+      async first(){return sqlite.prepare(sql).get(...values)??null;},
+      async all(){return {results:sqlite.prepare(sql).all(...values)};},
+      async run(){const result=sqlite.prepare(sql).run(...values);return {meta:{changes:Number(result.changes)}};}
+     };
+    }
+   };
+  }
+ };
+ return {sqlite,db};
+}
+async function seed(db){return prepareAgentTaskEffect({db,taskId:102,operationKey:"integrity:test:operation",operationType:"provider.request",requestFingerprint:"e".repeat(64),attemptGeneration:4,leaseToken:token,provider:"synthetic-provider",now:"2026-12-22T00:30:00.000Z"});}
+function audit(sqlite,decision="reclaim_ready"){
+ const reason=decision==="awaiting_reconciliation"?"reconciliation_required":decision==="dead_letter"?"unspecified":"expired_lease_requires_side_effect_journal_and_retry_policy";
+ sqlite.prepare("INSERT INTO agent_task_recovery_audit(event_id,task_id,agent_id,stage,decision,reason_code,observed_at) VALUES(?,102,'system_observer','recover',?,?,?)").run("f".repeat(32),decision,reason,"2026-12-22T01:00:00.000Z");
+}
+test("empty task evidence verifies and inspection is read-only",async()=>{const {sqlite,db}=fixture();try{const before=sqlite.prepare("SELECT status,recovery_state FROM agent_tasks WHERE id=102").get();const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,true);assert.deepEqual(sqlite.prepare("SELECT status,recovery_state FROM agent_tasks WHERE id=102").get(),before);assert.equal(r.effectCount,0);}finally{sqlite.close();}});
+test("valid effect snapshot and append-only event lineage verify",async()=>{const {sqlite,db}=fixture();try{await seed(db);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,true);assert.equal(r.effectCount,1);assert.deepEqual(r.issues,[]);}finally{sqlite.close();}});
+test("tampered effect event history fails closed",async()=>{const {sqlite,db}=fixture();try{const e=await seed(db);sqlite.exec("DROP TRIGGER agent_task_effect_events_block_update");sqlite.prepare("UPDATE agent_task_effect_events SET to_state='dispatching' WHERE effect_id=?").run(e.effect.id);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>["effect_event_initial_evidence_invalid","effect_snapshot_does_not_match_event_history"].includes(x.code)));}finally{sqlite.close();}});
+test("recovery state without audit evidence is rejected",async()=>{const {sqlite,db}=fixture();try{sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait' WHERE id=102");const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="recovery_state_missing_audit_evidence"));}finally{sqlite.close();}});
+test("contradictory recovery audit decision is rejected",async()=>{const {sqlite,db}=fixture();try{sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait' WHERE id=102");audit(sqlite,"dead_letter");const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="recovery_state_audit_decision_mismatch"));}finally{sqlite.close();}});
+test("dangling atomic transition marker is reported",async()=>{const {sqlite,db}=fixture();try{sqlite.prepare("UPDATE agent_tasks SET recovery_transition_id=? WHERE id=102").run("a".repeat(32));const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="recovery_transition_has_no_matching_audit"));}finally{sqlite.close();}});
+test("matching recovery audit evidence verifies",async()=>{const {sqlite,db}=fixture();try{sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait' WHERE id=102");audit(sqlite);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,true);assert.equal(r.auditCount,1);}finally{sqlite.close();}});
