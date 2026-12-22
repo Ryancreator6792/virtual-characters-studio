@@ -10,7 +10,19 @@ function fixture(){
  for(const file of ["0000_create_agent_task_legacy_baseline.sql","0006_durable_agent_task_recovery.sql","0007_durable_agent_task_queue_inbox.sql","0008_durable_agent_task_effect_journal.sql","0009_durable_task_recovery_audit.sql"]) sqlite.exec(fs.readFileSync(new URL(file,root),"utf8"));
  sqlite.exec(fs.readFileSync(new URL("../migrations/0010_atomic_recovery_audit_transition.sql",import.meta.url),"utf8"));
  sqlite.prepare("UPDATE agent_tasks SET agent_role='system_observer',status='processing',recovery_state='ready',attempts=1,lease_token=?,lease_generation=4,lease_expires_at='2026-12-22T00:45:00.000Z' WHERE id=102").run(token);
- const db={prepare(sql){return {bind(...v){return {async first(){return sqlite.prepare(sql).get(...v)??null;},async all(){return {results:sqlite.prepare(sql).all(...v)};},async run(){const r=sqlite.prepare(sql).run(...v);return {meta:{changes:Number(r.changes)}};}};}}};
+ const db={
+  prepare(sql){
+   return {
+    bind(...values){
+     return {
+      async first(){return sqlite.prepare(sql).get(...values)??null;},
+      async all(){return {results:sqlite.prepare(sql).all(...values)};},
+      async run(){const result=sqlite.prepare(sql).run(...values);return {meta:{changes:Number(result.changes)}};}
+     };
+    }
+   };
+  }
+ };
  return {sqlite,db};
 }
 async function seed(db){return prepareAgentTaskEffect({db,taskId:102,operationKey:"integrity:test:operation",operationType:"provider.request",requestFingerprint:"e".repeat(64),attemptGeneration:4,leaseToken:token,provider:"synthetic-provider",now:"2026-12-22T00:30:00.000Z"});}
