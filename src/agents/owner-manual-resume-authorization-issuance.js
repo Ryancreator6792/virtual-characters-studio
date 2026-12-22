@@ -37,7 +37,8 @@ function canonicalInspectionDigestInput(inspection) {
       effectCount: inspection.evidence.effectCount,
       auditCount: inspection.evidence.auditCount,
       unknownEffectCount: inspection.evidence.unknownEffectCount,
-      issues: inspection.evidence.issues
+      issues: inspection.evidence.issues,
+      fingerprintInput: inspection.evidence.fingerprintInput
     },
     reconciliationLease: {
       present: inspection.reconciliationLease.present,
@@ -48,7 +49,8 @@ function canonicalInspectionDigestInput(inspection) {
     approvals: {
       count: inspection.approvals.count,
       consumedCount: inspection.approvals.consumedCount,
-      revokedCount: inspection.approvals.revokedCount
+      revokedCount: inspection.approvals.revokedCount,
+      records: inspection.approvals.records
     },
     commits: inspection.commits
   });
