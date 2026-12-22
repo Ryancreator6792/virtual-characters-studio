@@ -19,7 +19,7 @@ const approval = { approvalId: "approval-commit-1", ownerId: "owner", taskId: 42
   evidenceDigest: evidence, expiresAt: "2026-12-22T14:05:00.000Z", consumedAt: null, revokedAt: null };
 const eventIdFactory = () => "b".repeat(32);
 
-function createFixture({ durable = false } = {}) {
+function createFixture({ durable = false, resolution = 'applied' } = {}) {
   // Use an on-disk SQLite file for every fixture so setup and reopened
   // connections always observe the same schema and rows. durable documents
   // the explicit process-restart scenario exercised by its caller.
