@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { webcrypto } from "node:crypto";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { consumeFreshOwnerManualResumeAuthorization } from "../src/agents/owner-manual-resume-authorization-consumption.js";
+import { revokeOwnerManualResumeAuthorization } from "../src/agents/owner-manual-resume-authorization-store.js";
 import { digestOwnerManualResumeInspection } from "../src/agents/owner-manual-resume-authorization-issuance.js";
 import { inspectDurableTaskRecovery } from "../src/agents/agent-task-recovery-inspection.js";
 
@@ -133,7 +134,8 @@ async function state(DB) {
   return {
     task: await DB.prepare("SELECT status, recovery_state, lease_generation, updated_at FROM agent_tasks WHERE id=73").first(),
     authorization: await DB.prepare("SELECT consumed_at, consumed_by, revoked_at FROM owner_manual_resume_authorizations WHERE authorization_id=?").bind(AUTH_ID).first(),
-    consumedEvents: (await DB.prepare("SELECT COUNT(*) AS count FROM owner_manual_resume_authorization_audit WHERE authorization_id=? AND event_type='consumed'").bind(AUTH_ID).first()).count
+    consumedEvents: (await DB.prepare("SELECT COUNT(*) AS count FROM owner_manual_resume_authorization_audit WHERE authorization_id=? AND event_type='consumed'").bind(AUTH_ID).first()).count,
+    revokedEvents: (await DB.prepare("SELECT COUNT(*) AS count FROM owner_manual_resume_authorization_audit WHERE authorization_id=? AND event_type='revoked'").bind(AUTH_ID).first()).count
   };
 }
 
@@ -249,6 +251,42 @@ test("real local D1 rejects task mutation between fresh inspection and atomic co
     assert.equal(after.task.updated_at, "2026-12-22T16:00:31.000Z");
     assert.equal(after.task.status, "queued");
     assert.equal(after.task.lease_generation, 4);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+
+test("real local D1 serializes a revoke-versus-consume race to exactly one terminal outcome", async () => {
+  const { mf, DB, digest } = await createDatabase("manual-resume-local-d1-revoke-consume-race");
+  try {
+    const revoke = () => revokeOwnerManualResumeAuthorization({
+      db: DB,
+      principal: OWNER,
+      authorizationId: AUTH_ID,
+      auditEventId: "manual-resume-revoked-event-race-0001",
+      taskId: 73,
+      inspectionDigest: digest,
+      now: NOW
+    });
+    const [consumeResult, revokeResult] = await Promise.all([
+      consume(DB),
+      revoke()
+    ]);
+    const after = await state(DB);
+    const consumed = consumeResult.consumed === true;
+    const revoked = revokeResult.revoked === true;
+
+    assert.notEqual(consumed, revoked, "exactly one terminal operation must win");
+    assert.equal(after.consumedEvents, consumed ? 1 : 0);
+    assert.equal(after.revokedEvents, revoked ? 1 : 0);
+    assert.equal(Number(Boolean(after.authorization.consumed_at)) +
+      Number(Boolean(after.authorization.revoked_at)), 1);
+    assert.equal(after.task.status, "queued");
+    assert.equal(after.task.recovery_state, "none");
+    assert.equal(after.task.lease_generation, 4);
+    assert.equal(consumeResult.taskResumed ?? false, false);
+    assert.equal(consumeResult.taskExecution ?? false, false);
   } finally {
     await mf.dispose();
   }
