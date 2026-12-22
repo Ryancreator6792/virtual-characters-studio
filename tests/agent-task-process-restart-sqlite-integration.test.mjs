@@ -233,7 +233,28 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
     });
     assert.equal(dispatching.transitioned, true);
 
-    // The process disappears after durable dispatch intent, before a result is recorded.
+    // Simulate a provider that commits the external effect but whose response is lost.
+    // This is deliberately local and synthetic: no real provider or network is called.
+    let providerRequestCount = 0;
+    const providerSideEffects = new Map();
+    const syntheticProvider = {
+      async submit({ operationKey, payload }) {
+        providerRequestCount += 1;
+        providerSideEffects.set(operationKey, { payload, committed: true });
+        throw new Error("synthetic response lost after provider commit");
+      }
+    };
+    await assert.rejects(
+      () => syntheticProvider.submit({
+        operationKey: "stage-draft:provider-call",
+        payload: { draft: "synthetic accepted content" }
+      }),
+      /response lost after provider commit/
+    );
+    assert.equal(providerRequestCount, 1);
+    assert.equal(providerSideEffects.size, 1);
+
+    // The process disappears after provider acceptance but before VCS records a result.
     connection.sqlite.close();
     connection = fixture.open();
 
@@ -261,6 +282,14 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
     assert.equal(blockedClaim.claimed, false);
     assert.equal(blockedClaim.task.status, "failed");
     assert.equal(blockedClaim.task.recoveryState, "awaiting_reconciliation");
+
+    // Recovery must not dispatch again while the provider outcome is ambiguous.
+    assert.equal(providerRequestCount, 1);
+    assert.equal(providerSideEffects.size, 1);
+    assert.deepEqual(providerSideEffects.get("stage-draft:provider-call"), {
+      payload: { draft: "synthetic accepted content" },
+      committed: true
+    });
   } finally {
     try { connection.sqlite.close(); } catch {}
     fixture.cleanup();
