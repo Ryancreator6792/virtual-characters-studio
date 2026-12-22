@@ -114,7 +114,11 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
     WHERE EXISTS (SELECT 1 FROM agent_task_effects
       WHERE id = ? AND task_id = ? AND state = ?)
       AND NOT EXISTS (SELECT 1 FROM agent_task_reconciliation_audit WHERE event_id = ?)
-  `).bind(id, actor, lease.generation, nowIso, nowIso, effect, id, target, eventId);
+      AND EXISTS (SELECT 1 FROM agent_task_reconciliation_leases
+        WHERE task_id = ? AND actor_id = ? AND lease_token = ?
+          AND generation = ? AND expires_at > ?)
+  `).bind(id, actor, lease.generation, nowIso, nowIso, effect, id, target, eventId,
+    id, actor, lease.token, lease.generation, nowIso);
 
   // If release did not happen, the still-held exact lease causes a constraint failure.
   const releaseGuard = db.prepare(`
@@ -128,7 +132,7 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
   `).bind(id, actor, lease.generation, nowIso, nowIso, eventId,
     id, actor, lease.token, lease.generation, nowIso);
 
-  const results = await db.batch([transition, audit, release, auditGuard, releaseGuard]);
+  const results = await db.batch([transition, audit, auditGuard, release, releaseGuard]);
   const changed = Number(results?.[0]?.meta?.changes ?? 0);
   if (changed === 0) return { resolved: false, reason: "lease_or_effect_not_current", taskId: id, effectId: effect };
   if (changed !== 1 || Number(results?.[1]?.meta?.changes ?? 0) !== 1 ||
