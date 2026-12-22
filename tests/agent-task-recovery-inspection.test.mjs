@@ -51,7 +51,7 @@ function harness(overrides = {}) {
               return null;
             },
             async all() {
-              if (normalized.includes("FROM agent_task_effects") && normalized.includes("effect_events")) return { results: data.effects };
+              if (normalized.includes("FROM agent_task_effects") && normalized.includes("SELECT id,task_id")) return { results: data.effects };
               if (normalized.includes("FROM agent_task_effects")) return { results: data.effects.map(({id,state}) => ({id,state})) };
               if (normalized.includes("FROM agent_task_recovery_audit")) return { results: data.audits };
               if (normalized.includes("FROM agent_task_effect_events")) return { results: data.events };
