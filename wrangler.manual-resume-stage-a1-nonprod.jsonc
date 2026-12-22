@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vcs-manual-resume-stage-a1-nonprod-migration",
+  "account_id": "a1e4daaab4f7530b73066d440323d390",
+  "d1_databases": [
+    {
+      "binding": "MANUAL_RESUME_STAGE_A1_DB",
+      "database_name": "vcs-durable-task-stage-a1-nonprod",
+      "database_id": "4ff159ed-76cb-4d52-91dd-db882132db37"
+    }
+  ]
+}
