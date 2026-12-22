@@ -1,0 +1,110 @@
+name: VCS Manual Resume Authorization D1 Nonprod Migration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "migrations/0016_manual_resume_authorization.sql"
+      - "scripts/manual-resume-authorization-d1-readonly-check.mjs"
+      - "tests/manual-resume-authorization-d1-readonly-proof.test.mjs"
+      - "tests/owner-manual-resume-authorization-sqlite.test.mjs"
+      - ".github/workflows/manual-resume-authorization-d1-nonprod-migration.yml"
+      - "wrangler.manual-resume-stage-a1-nonprod.jsonc"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-manual-resume-authorization-d1-nonprod-migration
+  cancel-in-progress: false
+
+jobs:
+  local-validation:
+    name: Local Migration 0016 validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run migration and read-only proof tests
+        run: node --test tests/manual-resume-authorization-d1-readonly-proof.test.mjs tests/owner-manual-resume-authorization-sqlite.test.mjs
+
+      - name: Validate read-only verifier syntax
+        run: node --check scripts/manual-resume-authorization-d1-readonly-check.mjs
+
+  apply-migration:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    name: Apply Migration 0016 to the pinned Stage A1 Nonprod D1 only
+    needs: local-validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment:
+      name: vcs-durable-task-stage-a1-nonprod
+    env:
+      CLOUDFLARE_ACCOUNT_ID: a1e4daaab4f7530b73066d440323d390
+      D1_DATABASE_ID: 4ff159ed-76cb-4d52-91dd-db882132db37
+      EXPECTED_DATABASE_NAME: vcs-durable-task-stage-a1-nonprod
+      CLOUDFLARE_D1_TEST_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify dedicated D1 token exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_D1_TEST_TOKEN}" || {
+            echo "::error::The dedicated Nonprod D1 token is missing."
+            exit 1
+          }
+
+      - name: Read-only preflight and fail-closed state gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/manual-resume-authorization-d1-readonly-check.mjs | tee /tmp/manual-resume-d1-preflight.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const result = JSON.parse(fs.readFileSync("/tmp/manual-resume-d1-preflight.json", "utf8"));
+          if (result.database !== "vcs-durable-task-stage-a1-nonprod" ||
+              result.databaseId !== "4ff159ed-76cb-4d52-91dd-db882132db37" ||
+              result.migration !== "0016_manual_resume_authorization.sql" ||
+              result.status !== "not_applied" ||
+              result.presentObjects !== 0 ||
+              result.expectedObjects !== 8 ||
+              result.readOnly !== true ||
+              result.writesPerformed !== false ||
+              result.workerDeployed !== false) {
+            throw new Error("Migration preflight did not prove the exact clean not_applied state; refusing to write.");
+          }
+          console.log("Preflight passed: exact target, clean not_applied state, no partial objects.");
+          NODE
+
+      - name: Install Wrangler CLI
+        run: npm install --no-save --no-package-lock wrangler@4
+
+      - name: Apply reviewed Migration 0016 to the pinned Nonprod D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
+        run: npx wrangler d1 execute vcs-durable-task-stage-a1-nonprod --remote --config wrangler.manual-resume-stage-a1-nonprod.jsonc --file migrations/0016_manual_resume_authorization.sql
+
+      - name: Verify complete Migration 0016 schema using read-only queries
+        run: |
+          node scripts/manual-resume-authorization-d1-readonly-check.mjs
+
+      - name: Record execution boundary
+        run: |
+          echo "Migration 0016 applied and schema verified on the pinned Nonprod D1 only."
+          echo "No Worker deployment, queue dispatch, authorization issuance/consumption, task resume, or provider execution was performed."
