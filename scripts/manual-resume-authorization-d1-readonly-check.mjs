@@ -6,7 +6,7 @@ export const EXPECTED_DATABASE = Object.freeze({
   databaseName: "vcs-durable-task-stage-a1-nonprod"
 });
 
-export const MIGRATION_OBJECTS = Object.freeze([
+export const MIGRATION_0016_OBJECTS = Object.freeze([
   "owner_manual_resume_authorizations",
   "idx_owner_manual_resume_authorizations_task",
   "owner_manual_resume_authorization_audit",
@@ -17,9 +17,20 @@ export const MIGRATION_OBJECTS = Object.freeze([
   "owner_manual_resume_authorization_audit_block_delete"
 ]);
 
+export const MIGRATION_0017_OBJECTS = Object.freeze([
+  "idx_owner_manual_resume_audit_one_event_per_type",
+  "owner_manual_resume_authorization_audit_validate_insert"
+]);
+
+// Retain the combined export for callers that need the complete expected schema.
+export const MIGRATION_OBJECTS = Object.freeze([
+  ...MIGRATION_0016_OBJECTS,
+  ...MIGRATION_0017_OBJECTS
+]);
+
 export function assertReadOnlySql(sql) {
   const statement = String(sql).trim();
-  assert.match(statement, /^(SELECT|PRAGMA)\b/i,
+  assert.match(statement, /^(SELECT|PRAGMA)\\b/i,
     "Read-only verifier permits SELECT and PRAGMA statements only");
   assert.ok(!statement.includes(";") && !statement.includes("--") && !statement.includes("/*"),
     "Read-only verifier permits exactly one comment-free statement");
@@ -33,7 +44,9 @@ export async function inspectMigrationSchema(query) {
     ORDER BY type, name
   `);
   const names = new Set(objects.map(row => row.name));
-  const present = MIGRATION_OBJECTS.filter(name => names.has(name));
+  const presentBase = MIGRATION_0016_OBJECTS.filter(name => names.has(name));
+  const presentExtension = MIGRATION_0017_OBJECTS.filter(name => names.has(name));
+  const present = [...presentBase, ...presentExtension];
 
   if (present.length === 0) {
     const taskTables = await query(`
@@ -41,11 +54,19 @@ export async function inspectMigrationSchema(query) {
     `);
     assert.equal(taskTables.length, 1,
       "Target D1 does not contain the required agent_tasks base table; refusing to classify migration state");
-    return { status: "not_applied", presentObjects: 0, expectedObjects: MIGRATION_OBJECTS.length };
+    return {
+      status: "not_applied",
+      migration: "0016_and_0017",
+      presentObjects: 0,
+      expectedObjects: MIGRATION_OBJECTS.length
+    };
   }
 
-  assert.deepEqual(present, MIGRATION_OBJECTS,
-    `Migration 0016 schema is partial or inconsistent (${present.length}/${MIGRATION_OBJECTS.length} expected objects). No writes performed.`);
+  assert.deepEqual(presentBase, MIGRATION_0016_OBJECTS,
+    `Migration 0016 schema is partial or inconsistent (${presentBase.length}/${MIGRATION_0016_OBJECTS.length} expected objects). No writes performed.`);
+
+  assert.ok(presentExtension.length === 0 || presentExtension.length === MIGRATION_0017_OBJECTS.length,
+    `Migration 0017 schema is partial or inconsistent (${presentExtension.length}/${MIGRATION_0017_OBJECTS.length} expected objects). No writes performed.`);
 
   const authorizationColumns = await query("PRAGMA table_info(owner_manual_resume_authorizations)");
   const auditColumns = await query("PRAGMA table_info(owner_manual_resume_authorization_audit)");
@@ -78,17 +99,43 @@ export async function inspectMigrationSchema(query) {
   const triggerSql = new Map(objects.filter(row => row.type === "trigger").map(row => [row.name, row.sql ?? ""]));
   const triggerRequirements = [
     ["owner_manual_resume_authorizations_identity_immutable", "Manual resume authorization identity is immutable"],
-    ["owner_manual_resume_authorizations_status_transition_guard", "Invalid manual resume authorization transition"],
+    ["owner_manual_resume_authorizations_status_transition_guard", "Invalid or out-of-window manual resume authorization transition"],
     ["owner_manual_resume_authorization_audit_block_update", "Manual resume authorization audit is append-only"],
     ["owner_manual_resume_authorization_audit_block_delete", "Manual resume authorization audit is append-only"]
   ];
   for (const [name, message] of triggerRequirements) {
     const sql = triggerSql.get(name) ?? "";
     assert.ok(sql.includes("RAISE(ABORT") && sql.includes(message),
-      `Migration 0016 trigger definition is incomplete: ${name}`);
+      `Migration 0016/0017 trigger definition is incomplete: ${name}`);
   }
 
-  return { status: "applied", presentObjects: present.length, expectedObjects: MIGRATION_OBJECTS.length };
+  if (presentExtension.length === MIGRATION_0017_OBJECTS.length) {
+    const indexSql = objects.find(row =>
+      row.name === "idx_owner_manual_resume_audit_one_event_per_type")?.sql ?? "";
+    assert.match(indexSql, /^CREATE UNIQUE INDEX\\b/i,
+      "Migration 0017 lifecycle receipt index must be unique");
+
+    const auditValidationSql = triggerSql.get("owner_manual_resume_authorization_audit_validate_insert") ?? "";
+    assert.ok(
+      auditValidationSql.includes("RAISE(ABORT") &&
+      auditValidationSql.includes("Manual resume audit receipt does not match authorization lifecycle state"),
+      "Migration 0017 audit receipt validation trigger is incomplete"
+    );
+
+    return {
+      status: "applied",
+      migration: "0017",
+      presentObjects: MIGRATION_OBJECTS.length,
+      expectedObjects: MIGRATION_OBJECTS.length
+    };
+  }
+
+  return {
+    status: "applied",
+    migration: "0016",
+    presentObjects: MIGRATION_0016_OBJECTS.length,
+    expectedObjects: MIGRATION_OBJECTS.length
+  };
 }
 
 async function main() {
@@ -137,7 +184,7 @@ async function main() {
   console.log(JSON.stringify({
     database: expectedName,
     databaseId,
-    migration: "0016_manual_resume_authorization.sql",
+    migrations: ["0016_manual_resume_authorization.sql", "0017_manual_resume_audit_invariants.sql"],
     ...state,
     readOnly: true,
     writesPerformed: false,
