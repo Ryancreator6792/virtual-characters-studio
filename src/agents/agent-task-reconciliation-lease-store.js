@@ -291,3 +291,53 @@ export async function releaseAgentTaskReconciliationLease({
   return { released: true, taskId: id, actorId: actor, generation: credentials.generation,
     audit: { eventId, recorded: true } };
 }
+
+
+/**
+ * Read-only validation for a currently held reconciliation lease.
+ * This is not an authentication boundary: callers must authenticate the owner
+ * and authorize the operation before using the result to gate any action.
+ */
+export async function validateAgentTaskReconciliationLease({
+  db, taskId, actorId, token, generation, now = Date.now()
+} = {}) {
+  validateDatabase(db);
+  const id = positiveTaskId(taskId);
+  const actor = requiredText(actorId, "actorId");
+  const credentials = lifecycleCredentials(token, generation);
+  const nowIso = normalizeNow(now);
+  const row = await db.prepare(`
+    SELECT lease.task_id, lease.actor_id, lease.lease_token,
+           lease.generation, lease.expires_at,
+           task.status AS task_status,
+           task.recovery_state AS recovery_state,
+           EXISTS (
+             SELECT 1 FROM agent_task_effects AS effect
+             WHERE effect.task_id = task.id AND effect.state = 'unknown'
+           ) AS has_unknown_effect
+    FROM agent_task_reconciliation_leases AS lease
+    JOIN agent_tasks AS task ON task.id = lease.task_id
+    WHERE lease.task_id = ?
+  `).bind(id).first();
+
+  if (!row) return { valid: false, reason: "lease_not_found" };
+  if (row.actor_id !== actor) return { valid: false, reason: "actor_mismatch" };
+  if (row.lease_token !== credentials.token) return { valid: false, reason: "token_mismatch" };
+  if (Number(row.generation) !== credentials.generation) return { valid: false, reason: "generation_mismatch" };
+  const expiresAt = Date.parse(row.expires_at);
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.parse(nowIso)) {
+    return { valid: false, reason: "lease_expired" };
+  }
+  if (row.task_status !== "failed" || row.recovery_state !== "awaiting_reconciliation" ||
+      Number(row.has_unknown_effect) !== 1) {
+    return { valid: false, reason: "task_not_reconcilable" };
+  }
+  return {
+    valid: true,
+    taskId: id,
+    actorId: actor,
+    generation: credentials.generation,
+    expiresAt: row.expires_at,
+    checkedAt: nowIso
+  };
+}
