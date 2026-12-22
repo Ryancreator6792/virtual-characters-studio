@@ -51,7 +51,9 @@ function replayResult(prior, resolution) {
 }
 
 async function findCommittedReceipt({ db, principal, task, effect, approval, action }) {
-  if (!verifiedOwner(principal)) return null;
+  if (!verifiedOwner(principal) || !task || !effect || !approval || !action ||
+      !Number.isSafeInteger(task.id) || !Number.isSafeInteger(effect.id) ||
+      typeof approval.approvalId !== "string") return null;
   const target = action.resolution === "applied" ? "reconciled_applied" : "reconciled_not_applied";
   return db.prepare(`
     SELECT resolution_commit.approval_id, resolution_commit.task_id, resolution_commit.effect_id, resolution_commit.resolution,
