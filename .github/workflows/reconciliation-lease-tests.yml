@@ -1,4 +1,5 @@
 name: Reconciliation Lease Tests
+# Keep restart-resolution coverage in this focused SQLite-only workflow.
 
 on:
   pull_request:
