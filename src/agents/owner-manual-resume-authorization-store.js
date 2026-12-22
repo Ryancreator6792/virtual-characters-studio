@@ -45,11 +45,25 @@ export async function revokeOwnerManualResumeAuthorization({db,principal,authori
  if(!recorded) throw new Error("Manual resume authorization revocation audit is inconsistent.");
  return {revoked:true,authorizationId:id,revokedAt:at,executionInvoked:false};
 }
-export async function consumeOwnerManualResumeAuthorization({db,principal,authorizationId,auditEventId,taskId,inspectionDigest,now=Date.now()}={}) {
+export async function consumeOwnerManualResumeAuthorization({db,principal,authorizationId,auditEventId,taskId,inspectionDigest,expectedTaskSnapshot,now=Date.now()}={}) {
  validateDatabase(db); assertOwner(principal);
  const id=requiredText(authorizationId,"authorizationId",16), ev=requiredText(auditEventId,"auditEventId",16);
  const task=positiveId(taskId), digest=validDigest(inspectionDigest), at=iso(now,"now");
- const update=db.prepare("UPDATE owner_manual_resume_authorizations SET consumed_at=?,consumed_by='owner' WHERE authorization_id=? AND owner_id='owner' AND task_id=? AND scope='manual_resume' AND inspection_digest=? AND expires_at>? AND revoked_at IS NULL AND consumed_at IS NULL").bind(at,id,task,digest,at);
+ let updateSql="UPDATE owner_manual_resume_authorizations SET consumed_at=?,consumed_by='owner' WHERE authorization_id=? AND owner_id='owner' AND task_id=? AND scope='manual_resume' AND inspection_digest=? AND expires_at>? AND revoked_at IS NULL AND consumed_at IS NULL";
+ const updateValues=[at,id,task,digest,at];
+ if(expectedTaskSnapshot!==undefined){
+  const snapshot=expectedTaskSnapshot;
+  if(!snapshot || snapshot.taskId!==task || typeof snapshot.status!=="string" || !snapshot.status ||
+     typeof snapshot.recoveryState!=="string" || !snapshot.recoveryState ||
+     !Number.isSafeInteger(snapshot.leaseGeneration) || snapshot.leaseGeneration<0 ||
+     typeof snapshot.updatedAt!=="string" || !Number.isFinite(Date.parse(snapshot.updatedAt)) ||
+     new Date(snapshot.updatedAt).toISOString()!==snapshot.updatedAt) {
+   throw new Error("expectedTaskSnapshot is invalid.");
+  }
+  updateSql+=" AND EXISTS (SELECT 1 FROM agent_tasks WHERE id=? AND status=? AND recovery_state=? AND lease_generation=? AND updated_at=?)";
+  updateValues.push(task,snapshot.status,snapshot.recoveryState,snapshot.leaseGeneration,snapshot.updatedAt);
+ }
+ const update=db.prepare(updateSql).bind(...updateValues);
  const audit=auditInsert(db,id,ev,task,digest,"consumed",at), r=await db.batch([update,audit]);
  const changed=changes(r?.[0])===1, recorded=changes(r?.[1])===1;
  if(!changed) return {consumed:false,reason:"authorization_not_current_or_tuple_mismatch"};
