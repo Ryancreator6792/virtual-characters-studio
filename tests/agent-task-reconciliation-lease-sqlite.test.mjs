@@ -1,0 +1,212 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+
+import {
+  claimAgentTaskReconciliationLease
+} from "../src/agents/agent-task-reconciliation-lease-store.js";
+
+const now = "2026-12-22T12:00:00.000Z";
+const tokenA = "a".repeat(64);
+const tokenB = "b".repeat(64);
+const eventA = "1".repeat(32);
+const eventB = "2".repeat(32);
+
+function createD1Adapter(sqlite) {
+  return {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            first() {
+              return sqlite.prepare(sql).get(...values) ?? null;
+            },
+            run() {
+              const result = sqlite.prepare(sql).run(...values);
+              return { meta: { changes: Number(result.changes) } };
+            }
+          };
+        }
+      };
+    },
+    async batch(statements) {
+      sqlite.exec("BEGIN IMMEDIATE");
+      try {
+        const results = statements.map(statement => statement.run());
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
+    }
+  };
+}
+
+async function fixture() {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON");
+  sqlite.exec(`
+    CREATE TABLE agent_tasks (
+      id INTEGER PRIMARY KEY,
+      status TEXT NOT NULL,
+      recovery_state TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 3,
+      next_attempt_at TEXT,
+      lease_token TEXT,
+      lease_generation INTEGER NOT NULL DEFAULT 8,
+      lease_expires_at TEXT
+    );
+    INSERT INTO agent_tasks
+      (id, status, recovery_state, attempts, next_attempt_at,
+       lease_token, lease_generation, lease_expires_at)
+    VALUES
+      (42, 'failed', 'awaiting_reconciliation', 3, NULL, NULL, 9, NULL),
+      (43, 'failed', 'dead_letter', 1, NULL, NULL, 2, NULL),
+      (44, 'queued', 'ready', 0, NULL, NULL, 0, NULL);
+    CREATE TABLE agent_task_effects (
+      id INTEGER PRIMARY KEY,
+      task_id INTEGER NOT NULL,
+      state TEXT NOT NULL
+    );
+    INSERT INTO agent_task_effects (task_id, state) VALUES (42, 'unknown');
+    CREATE TABLE agent_task_reconciliation_leases (
+      task_id INTEGER PRIMARY KEY,
+      actor_id TEXT,
+      lease_token TEXT,
+      generation INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE agent_task_reconciliation_audit (
+      event_id TEXT PRIMARY KEY NOT NULL,
+      task_id INTEGER NOT NULL,
+      actor_id TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      generation INTEGER NOT NULL,
+      expires_at TEXT NOT NULL,
+      observed_at TEXT NOT NULL
+    );
+    CREATE TRIGGER reconciliation_audit_no_update
+    BEFORE UPDATE ON agent_task_reconciliation_audit
+    BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+    CREATE TRIGGER reconciliation_audit_no_delete
+    BEFORE DELETE ON agent_task_reconciliation_audit
+    BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+  `);
+  return { sqlite, db: createD1Adapter(sqlite) };
+}
+
+test("one claimant acquires the task-scoped lease and task execution fields remain unchanged", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    const before = sqlite.prepare("SELECT * FROM agent_tasks WHERE id = 42").get();
+    const result = await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA
+    });
+    const after = sqlite.prepare("SELECT * FROM agent_tasks WHERE id = 42").get();
+
+    assert.equal(result.claimed, true);
+    assert.equal(result.lease.generation, 1);
+    assert.equal(result.lease.token, tokenA);
+    assert.deepEqual(after, before);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 1);
+    const audit = sqlite.prepare("SELECT * FROM agent_task_reconciliation_audit").get();
+    assert.equal(audit.actor_id, "owner");
+    assert.equal(audit.event_type, "lease_claimed");
+    assert.equal("lease_token" in audit, false);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("an unexpired lease rejects a second claimant", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    const first = await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA
+    });
+    const second = await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now: "2026-12-22T12:00:10.000Z",
+      tokenFactory: () => tokenB, eventIdFactory: () => eventB
+    });
+    assert.equal(first.claimed, true);
+    assert.equal(second.claimed, false);
+    assert.equal(sqlite.prepare("SELECT generation FROM agent_task_reconciliation_leases WHERE task_id = 42").get().generation, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("expired lease reclaim increments the dedicated generation and fences the old token", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner-a", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA,
+      leaseDurationMs: 1000
+    });
+    const reclaimed = await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner-b", now: "2026-12-22T12:00:01.000Z",
+      tokenFactory: () => tokenB, eventIdFactory: () => eventB
+    });
+    assert.equal(reclaimed.claimed, true);
+    assert.equal(reclaimed.lease.generation, 2);
+    assert.equal(reclaimed.lease.token, tokenB);
+    const stored = sqlite.prepare("SELECT actor_id, lease_token, generation FROM agent_task_reconciliation_leases WHERE task_id = 42").get();
+    assert.deepEqual(stored, { actor_id: "owner-b", lease_token: tokenB, generation: 2 });
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 2);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("claim fails closed for non-quarantined tasks and tasks without unknown effects", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    const deadLetter = await claimAgentTaskReconciliationLease({
+      db, taskId: 43, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA
+    });
+    const queued = await claimAgentTaskReconciliationLease({
+      db, taskId: 44, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventB
+    });
+    sqlite.prepare("UPDATE agent_task_effects SET state = 'applied' WHERE task_id = 42").run();
+    const noUnknown = await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => "3".repeat(32)
+    });
+    assert.equal(deadLetter.claimed, false);
+    assert.equal(queued.claimed, false);
+    assert.equal(noUnknown.claimed, false);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_leases").get().count, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("audit insertion failure rolls back lease acquisition", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    sqlite.exec(`
+      CREATE TRIGGER reject_reconciliation_audit
+      BEFORE INSERT ON agent_task_reconciliation_audit
+      BEGIN SELECT RAISE(ABORT, 'synthetic audit failure'); END;
+    `);
+    await assert.rejects(() => claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA
+    }), /synthetic audit failure/);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_leases").get().count, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 0);
+  } finally {
+    sqlite.close();
+  }
+});
