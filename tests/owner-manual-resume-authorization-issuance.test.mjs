@@ -13,7 +13,8 @@ const task = {
 };
 const principal = Object.freeze({ authenticated: true, type: "owner", id: "owner" });
 
-function makeDb({ missingTask = false, batchChanges = [1, 1] } = {}) {
+function makeDb({ missingTask = false, batchChanges = [1, 1], taskOverrides = {}, lease = null, approvals = [], commits = [] } = {}) {
+  const currentTask = { ...task, ...taskOverrides };
   const calls = [];
   const db = {
     calls,
@@ -25,16 +26,18 @@ function makeDb({ missingTask = false, batchChanges = [1, 1] } = {}) {
           return {
             async first() {
               if (sql.includes("FROM agent_tasks WHERE id = ?")) {
-                return missingTask ? null : { id: task.id, status: task.status,
-                  recovery_state: task.recovery_state, lease_generation: task.lease_generation,
-                  updated_at: task.updated_at };
+                return missingTask ? null : { id: currentTask.id, status: currentTask.status,
+                  recovery_state: currentTask.recovery_state, lease_generation: currentTask.lease_generation,
+                  updated_at: currentTask.updated_at };
               }
               if (sql.includes("FROM agent_tasks WHERE id=?")) return missingTask ? null : task;
-              if (sql.includes("FROM agent_task_reconciliation_leases")) return null;
+              if (sql.includes("FROM agent_task_reconciliation_leases")) return lease;
               return null;
             },
             async all() {
-              if (sql.includes("FROM agent_tasks")) return { results: missingTask ? [] : [task] };
+              if (sql.includes("FROM owner_reconciliation_approvals")) return { results: approvals };
+              if (sql.includes("FROM owner_reconciliation_resolution_commits")) return { results: commits };
+              if (sql.includes("FROM agent_tasks")) return { results: missingTask ? [] : [currentTask] };
               return { results: [] };
             }
           };
@@ -94,4 +97,60 @@ test("fails closed when persistence does not atomically record both rows", async
   assert.equal(result.issued, false);
   assert.equal(result.reason, "authorization_persistence_failed");
   assert.equal(result.executionInvoked, false);
+});
+
+
+function persistedInspectionDigest(db) {
+  const insert = db.calls.find(call =>
+    call.type === "bind" &&
+    call.sql.includes("INSERT INTO owner_manual_resume_authorizations")
+  );
+  assert.ok(insert, "authorization insert must be prepared");
+  return insert.values[2];
+}
+
+test("inspection digest is stable when only observation time and derived expiry flags change", async () => {
+  const lease = {
+    actor_id: "owner",
+    generation: 4,
+    expires_at: "2026-12-22T16:00:45.000Z",
+    updated_at: "2026-12-22T16:00:00.000Z"
+  };
+  const approvals = [{
+    approval_id: "approval-0000000001",
+    resolution: "resume",
+    expires_at: "2026-12-22T16:00:45.000Z",
+    consumed_at: null,
+    revoked_at: null
+  }];
+  const firstDb = makeDb({ lease, approvals });
+  const secondDb = makeDb({ lease, approvals });
+  const first = await issueFreshOwnerManualResumeAuthorization({
+    db: firstDb, principal, taskId: 73, now: new Date("2026-12-22T16:00:30.000Z"),
+    cryptoProvider: webcrypto
+  });
+  const second = await issueFreshOwnerManualResumeAuthorization({
+    db: secondDb, principal, taskId: 73, now: new Date("2026-12-22T16:01:00.000Z"),
+    cryptoProvider: webcrypto
+  });
+  assert.equal(first.issued, true);
+  assert.equal(second.issued, true);
+  assert.notEqual(first.inspection.observedAt, second.inspection.observedAt);
+  assert.equal(persistedInspectionDigest(firstDb), persistedInspectionDigest(secondDb));
+});
+
+test("inspection digest changes when the trusted task snapshot changes", async () => {
+  const firstDb = makeDb();
+  const secondDb = makeDb({
+    taskOverrides: { updated_at: "2026-12-22T16:00:01.000Z" }
+  });
+  const first = await issueFreshOwnerManualResumeAuthorization({
+    db: firstDb, principal, taskId: 73, now, cryptoProvider: webcrypto
+  });
+  const second = await issueFreshOwnerManualResumeAuthorization({
+    db: secondDb, principal, taskId: 73, now, cryptoProvider: webcrypto
+  });
+  assert.equal(first.issued, true);
+  assert.equal(second.issued, true);
+  assert.notEqual(persistedInspectionDigest(firstDb), persistedInspectionDigest(secondDb));
 });
