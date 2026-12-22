@@ -56,8 +56,7 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
 
   const transition = db.prepare(`
     UPDATE agent_task_effects
-    SET state = ?, updated_at = ?, resolved_at = ?,
-        last_lease_generation = ?
+    SET state = ?, updated_at = ?, resolved_at = ?
     WHERE id = ? AND task_id = ? AND state = 'unknown'
       AND operation_key = ? AND request_fingerprint = ?
       AND EXISTS (
@@ -69,7 +68,7 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
           AND lease.actor_id = ? AND lease.lease_token = ?
           AND lease.generation = ? AND lease.expires_at > ?
       )
-  `).bind(target, nowIso, nowIso, lease.generation, effect, id, key, fingerprint,
+  `).bind(target, nowIso, nowIso, effect, id, key, fingerprint,
     actor, lease.token, lease.generation, nowIso);
 
   const audit = db.prepare(`
