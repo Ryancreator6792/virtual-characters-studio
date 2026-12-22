@@ -1,0 +1,216 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { commitOwnerReconciliationResolution as commit } from "../src/agents/owner-reconciliation-atomic-commit.js";
+
+const now = "2026-12-22T14:00:00.000Z";
+const token = "a".repeat(64), fingerprint = "f".repeat(64), evidence = "e".repeat(64);
+const principal = Object.freeze({ authenticated: true, type: "owner", id: "owner" });
+const task = { id: 42, status: "failed", recoveryState: "awaiting_reconciliation" };
+const effect = { id: 1, taskId: 42, state: "unknown", operationKey: "op-42", requestFingerprint: fingerprint };
+const action = { taskId: 42, effectId: 1, resolution: "applied", operationKey: "op-42",
+  requestFingerprint: fingerprint, evidenceDigest: evidence };
+const approval = { approvalId: "approval-commit-1", ownerId: "owner", taskId: 42, effectId: 1,
+  resolution: "applied", operationKey: "op-42", requestFingerprint: fingerprint,
+  evidenceDigest: evidence, expiresAt: "2026-12-22T14:05:00.000Z", consumedAt: null, revokedAt: null };
+const eventIdFactory = () => "b".repeat(32);
+
+function createFixture({ durable = false } = {}) {
+  const directory = durable ? fs.mkdtempSync(path.join(os.tmpdir(), "vcs-owner-commit-")) : null;
+  const databasePath = durable ? path.join(directory, "commit.sqlite") : ":memory:";
+  function open() {
+    const sqlite = new DatabaseSync(databasePath);
+    sqlite.exec("PRAGMA foreign_keys = ON");
+    const db = {
+      prepare(sql) { return { bind(...values) {
+        return {
+          first() { return sqlite.prepare(sql).get(...values) ?? null; },
+          run() { const r = sqlite.prepare(sql).run(...values); return { meta: { changes: Number(r.changes) } }; }
+        };
+      } }; },
+      async batch(items) {
+        sqlite.exec("BEGIN IMMEDIATE");
+        try { const results = items.map(item => item.run()); sqlite.exec("COMMIT"); return results; }
+        catch (error) { sqlite.exec("ROLLBACK"); throw error; }
+      }
+    };
+    return { sqlite, db };
+  }
+  const connection = open();
+  connection.sqlite.exec(`
+    CREATE TABLE agent_tasks (
+      id INTEGER PRIMARY KEY, status TEXT NOT NULL, recovery_state TEXT NOT NULL
+    );
+    INSERT INTO agent_tasks VALUES (42, 'failed', 'awaiting_reconciliation');
+  `);
+  for (const name of [
+    "0008_durable_agent_task_effect_journal.sql",
+    "0011_durable_reconciliation_lease.sql",
+    "0012_reconciliation_lease_lifecycle_audit.sql",
+    "0013_reconciliation_effect_resolution_audit.sql",
+    "0014_owner_reconciliation_approval_consumption.sql",
+    "0015_owner_reconciliation_atomic_commit.sql"
+  ]) {
+    if (name === "0015_owner_reconciliation_atomic_commit.sql") continue;
+    connection.sqlite.exec(fs.readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
+  }
+  connection.sqlite.prepare(`
+    INSERT INTO agent_task_effects
+      (task_id, operation_key, operation_type, request_fingerprint, attempt_generation,
+       last_lease_generation, state, created_at, updated_at)
+    VALUES (42, 'op-42', 'image.generate', ?, 1, 1, 'unknown', ?, ?)
+  `).run(fingerprint, now, now);
+  connection.sqlite.prepare(`
+    INSERT INTO agent_task_reconciliation_leases
+      (task_id, actor_id, lease_token, generation, expires_at, created_at, updated_at)
+    VALUES (42, 'owner', ?, 4, '2026-12-22T14:05:00.000Z', ?, ?)
+  `).run(token, now, now);
+  connection.sqlite.prepare(`
+    INSERT INTO owner_reconciliation_approvals
+      (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
+       request_fingerprint, evidence_digest, expires_at, created_at)
+    VALUES (?, 'owner', 42, 1, 'applied', 'op-42', ?, ?, '2026-12-22T14:05:00.000Z', ?)
+  `).run(approval.approvalId, fingerprint, evidence, now);
+  connection.sqlite.exec(fs.readFileSync(new URL("../migrations/0015_owner_reconciliation_atomic_commit.sql", import.meta.url), "utf8"));
+  connection.sqlite.close();
+  return {
+    open,
+    cleanup() { if (directory) fs.rmSync(directory, { recursive: true, force: true }); }
+  };
+}
+const args = overrides => ({
+  principal, task, effect, approval, action, leaseToken: token, leaseGeneration: 4,
+  now, eventIdFactory, ...overrides
+});
+
+function assertCommittedState(sqlite) {
+  assert.equal(sqlite.prepare("SELECT consumed_at FROM owner_reconciliation_approvals WHERE approval_id=?").get(approval.approvalId).consumed_at, now);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_approval_audit").get().n, 1);
+  assert.equal(sqlite.prepare("SELECT state FROM agent_task_effects WHERE id=1").get().state, "reconciled_applied");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agent_task_reconciliation_audit WHERE event_type='effect_resolved'").get().n, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_resolution_commits").get().n, 1);
+  assert.equal(sqlite.prepare("SELECT lease_token FROM agent_task_reconciliation_leases WHERE task_id=42").get().lease_token, null);
+}
+
+test("one atomic batch consumes approval, resolves effect, writes linked receipts, and releases lease", async () => {
+  const fixture = createFixture(), { sqlite, db } = fixture.open();
+  try {
+    const result = await commit({ db, ...args() });
+    assert.equal(result.committed, true);
+    assert.equal(result.replayed, false);
+    assert.equal(result.state, "reconciled_applied");
+    assert.equal(result.taskResumed, false);
+    assert.equal(result.retryScheduled, false);
+    assert.equal(result.providerInvoked, false);
+    assertCommittedState(sqlite);
+    const linked = sqlite.prepare(`
+      SELECT commit.approval_id, commit.reconciliation_event_id, audit.event_type
+      FROM owner_reconciliation_resolution_commits commit
+      JOIN agent_task_reconciliation_audit audit ON audit.event_id=commit.reconciliation_event_id
+    `).get();
+    assert.equal(linked.approval_id, approval.approvalId);
+    assert.equal(linked.event_type, "effect_resolved");
+  } finally { sqlite.close(); fixture.cleanup(); }
+});
+
+test("unauthorized principal and mismatched evidence do not consume approval or mutate effect", async () => {
+  const fixture = createFixture(), { sqlite, db } = fixture.open();
+  try {
+    const denied = await commit({ db, ...args({ principal: { authenticated: true, type: "agent", id: "owner" } }) });
+    assert.equal(denied.committed, false);
+    assert.equal(denied.reason, "verified_owner_required");
+    const mismatch = await commit({ db, ...args({ action: { ...action, evidenceDigest: "c".repeat(64) } }) });
+    assert.equal(mismatch.committed, false);
+    assert.equal(mismatch.reason, "approval_tuple_mismatch");
+    assert.equal(sqlite.prepare("SELECT consumed_at FROM owner_reconciliation_approvals").get().consumed_at, null);
+    assert.equal(sqlite.prepare("SELECT state FROM agent_task_effects").get().state, "unknown");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_resolution_commits").get().n, 0);
+  } finally { sqlite.close(); fixture.cleanup(); }
+});
+
+test("missing or expired exact lease leaves approval and effect untouched", async () => {
+  for (const change of [
+    "UPDATE agent_task_reconciliation_leases SET lease_token=NULL, actor_id=NULL, expires_at=NULL WHERE task_id=42",
+    "UPDATE agent_task_reconciliation_leases SET expires_at='2026-12-22T14:00:00.000Z' WHERE task_id=42"
+  ]) {
+    const fixture = createFixture(), { sqlite, db } = fixture.open();
+    try {
+      sqlite.exec(change);
+      const result = await commit({ db, ...args() });
+      assert.equal(result.committed, false);
+      assert.equal(sqlite.prepare("SELECT consumed_at FROM owner_reconciliation_approvals").get().consumed_at, null);
+      assert.equal(sqlite.prepare("SELECT state FROM agent_task_effects").get().state, "unknown");
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_resolution_commits").get().n, 0);
+    } finally { sqlite.close(); fixture.cleanup(); }
+  }
+});
+
+test("failure in either audit domain or lease release rolls back every earlier write", async () => {
+  for (const trigger of [
+    "CREATE TRIGGER fail_approval_audit BEFORE INSERT ON owner_reconciliation_approval_audit BEGIN SELECT RAISE(ABORT, 'approval audit failure'); END",
+    "CREATE TRIGGER fail_resolution_audit BEFORE INSERT ON agent_task_reconciliation_audit WHEN NEW.event_type='effect_resolved' BEGIN SELECT RAISE(ABORT, 'resolution audit failure'); END",
+    "CREATE TRIGGER fail_commit_receipt BEFORE INSERT ON owner_reconciliation_resolution_commits BEGIN SELECT RAISE(ABORT, 'commit receipt failure'); END",
+    "CREATE TRIGGER fail_lease_release BEFORE UPDATE OF lease_token ON agent_task_reconciliation_leases WHEN OLD.lease_token IS NOT NULL BEGIN SELECT RAISE(ABORT, 'lease release failure'); END"
+  ]) {
+    const fixture = createFixture(), { sqlite, db } = fixture.open();
+    try {
+      sqlite.exec(trigger);
+      await assert.rejects(() => commit({ db, ...args() }), /failure/);
+      assert.equal(sqlite.prepare("SELECT consumed_at FROM owner_reconciliation_approvals").get().consumed_at, null);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_approval_audit").get().n, 0);
+      assert.equal(sqlite.prepare("SELECT state FROM agent_task_effects").get().state, "unknown");
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agent_task_reconciliation_audit WHERE event_type='effect_resolved'").get().n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_resolution_commits").get().n, 0);
+      assert.equal(sqlite.prepare("SELECT lease_token FROM agent_task_reconciliation_leases").get().lease_token, token);
+    } finally { sqlite.close(); fixture.cleanup(); }
+  }
+});
+
+test("lost response after commit is recovered from the linked receipt after process restart", async () => {
+  const fixture = createFixture({ durable: true });
+  let connection = fixture.open();
+  try {
+    const first = await commit({ db: connection.db, ...args() });
+    assert.equal(first.committed, true);
+    connection.sqlite.close();
+
+    connection = fixture.open();
+    const replay = await commit({ db: connection.db, ...args() });
+    assert.equal(replay.committed, true);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.reconciliationEventId, eventIdFactory());
+    assertCommittedState(connection.sqlite);
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
+
+test("concurrent duplicate commits produce one durable commit receipt", async () => {
+  const fixture = createFixture(), { sqlite, db } = fixture.open();
+  try {
+    const results = await Promise.all([commit({ db, ...args() }), commit({ db, ...args() })]);
+    assert.equal(results.filter(result => result.committed).length, 2);
+    assert.equal(results.filter(result => result.replayed).length, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_resolution_commits").get().n, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agent_task_reconciliation_audit WHERE event_type='effect_resolved'").get().n, 1);
+  } finally { sqlite.close(); fixture.cleanup(); }
+});
+
+test("not-applied outcome remains quarantined and never resumes task or retries", async () => {
+  const fixture = createFixture(), { sqlite, db } = fixture.open();
+  try {
+    const result = await commit({ db, ...args({
+      action: { ...action, resolution: "not_applied" },
+      approval: { ...approval, resolution: "not_applied" }
+    }) });
+    assert.equal(result.committed, true);
+    assert.equal(result.state, "reconciled_not_applied");
+    assert.deepEqual({ ...sqlite.prepare("SELECT status, recovery_state FROM agent_tasks WHERE id=42").get() },
+      { status: "failed", recovery_state: "awaiting_reconciliation" });
+  } finally { sqlite.close(); fixture.cleanup(); }
+});
