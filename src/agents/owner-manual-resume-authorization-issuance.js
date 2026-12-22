@@ -57,6 +57,10 @@ function canonicalInspectionDigestInput(inspection) {
 }
 
 async function digestInspection(inspection, cryptoProvider) {
+  if (typeof inspection?.evidence?.fingerprintInput !== "string" ||
+      !Array.isArray(inspection?.approvals?.records)) {
+    throw new Error("Stable recovery evidence and approval snapshots are required.");
+  }
   if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
     throw new Error("Cryptographic digest support is unavailable.");
   }
