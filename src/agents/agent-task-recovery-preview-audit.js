@@ -44,7 +44,7 @@ export async function runDurableRecoveryPreviewWithAudit({
   const scan = await scanCandidates({ db, now, limit });
   if (!scan || !Array.isArray(scan.candidates) || scan.candidates.length > limit ||
       scan.count !== scan.candidates.length || scan.limit !== limit || !validObservedAt(scan.observedAt)) {
-    throw new Error("Recovery candidate scan returned invalid metadata or an oversized result.");
+    throw new Error("Recovery candidate scan returned an invalid or oversized result (metadata mismatch).");
   }
 
   const validation = await validateCandidates({
