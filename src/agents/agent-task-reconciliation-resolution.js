@@ -93,7 +93,19 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
     SET actor_id = NULL, lease_token = NULL, expires_at = NULL, updated_at = ?
     WHERE task_id = ? AND actor_id = ? AND lease_token = ?
       AND generation = ? AND expires_at > ?
-  `).bind(nowIso, id, actor, lease.token, lease.generation, nowIso);
+      AND EXISTS (
+        SELECT 1 FROM agent_task_effects effect
+        WHERE effect.task_id = agent_task_reconciliation_leases.task_id
+          AND effect.id = ? AND effect.state = ?
+          AND effect.operation_key = ? AND effect.request_fingerprint = ?
+      )
+      AND EXISTS (
+        SELECT 1 FROM agent_task_reconciliation_audit audit
+        WHERE audit.event_id = ? AND audit.task_id = agent_task_reconciliation_leases.task_id
+          AND audit.event_type = 'effect_resolved'
+      )
+  `).bind(nowIso, id, actor, lease.token, lease.generation, nowIso,
+    effect, target, key, fingerprint, eventId);
 
   // Force batch rollback if a successful state transition lacks its audit receipt.
   const auditGuard = db.prepare(`
