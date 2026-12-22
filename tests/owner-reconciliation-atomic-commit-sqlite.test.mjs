@@ -210,7 +210,7 @@ test("concurrent duplicate commits produce one durable commit receipt", async ()
 });
 
 test("not-applied outcome remains quarantined and never resumes task or retries", async () => {
-  const fixture = createFixture(), { sqlite, db } = fixture.open();
+  const fixture = createFixture({ resolution: "not_applied" }), { sqlite, db } = fixture.open();
   try {
     const result = await commit({ db, ...args({
       action: { ...action, resolution: "not_applied" },
