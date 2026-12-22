@@ -6,7 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import {
   claimAgentTaskReconciliationLease,
   renewAgentTaskReconciliationLease,
-  releaseAgentTaskReconciliationLease
+  releaseAgentTaskReconciliationLease,
+  validateAgentTaskReconciliationLease
 } from "../src/agents/agent-task-reconciliation-lease-store.js";
 
 const migrationRoot = new URL("../migrations/", import.meta.url);
@@ -307,4 +308,45 @@ test("expired lease cannot be renewed or released and audit failures roll back l
       assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 1);
     } finally { sqlite.close(); }
   }
+});
+
+test("validation accepts only the exact active lease and does not mutate storage", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    await claimAgentTaskReconciliationLease({ db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA, leaseDurationMs: 5000 });
+    const leaseBefore = { ...sqlite.prepare("SELECT * FROM agent_task_reconciliation_leases WHERE task_id = 42").get() };
+    const auditBefore = sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count;
+    const valid = await validateAgentTaskReconciliationLease({ db, taskId: 42, actorId: "owner",
+      token: tokenA, generation: 1, now: "2026-12-22T12:00:01.000Z" });
+    assert.equal(valid.valid, true);
+    assert.equal(valid.generation, 1);
+    assert.equal(valid.expiresAt, "2026-12-22T12:00:05.000Z");
+    assert.deepEqual({ ...sqlite.prepare("SELECT * FROM agent_task_reconciliation_leases WHERE task_id = 42").get() }, leaseBefore);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, auditBefore);
+  } finally { sqlite.close(); }
+});
+
+test("validation rejects missing lease, wrong actor, stale token, stale generation, expiry, and ineligible task", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    const missing = await validateAgentTaskReconciliationLease({ db, taskId: 42, actorId: "owner",
+      token: tokenA, generation: 1, now });
+    assert.deepEqual(missing, { valid: false, reason: "lease_not_found" });
+    await claimAgentTaskReconciliationLease({ db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA, leaseDurationMs: 5000 });
+    const check = overrides => validateAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", token: tokenA, generation: 1,
+      now: "2026-12-22T12:00:01.000Z", ...overrides
+    });
+    assert.equal((await check({ actorId: "intruder" })).reason, "actor_mismatch");
+    assert.equal((await check({ token: tokenB })).reason, "token_mismatch");
+    assert.equal((await check({ generation: 2 })).reason, "generation_mismatch");
+    assert.equal((await check({ now: "2026-12-22T12:00:05.000Z" })).reason, "lease_expired");
+    sqlite.prepare("UPDATE agent_tasks SET recovery_state = 'ready' WHERE id = 42").run();
+    assert.equal((await check({})).reason, "task_not_reconcilable");
+    sqlite.prepare("UPDATE agent_tasks SET recovery_state = 'awaiting_reconciliation' WHERE id = 42").run();
+    sqlite.prepare("UPDATE agent_task_effects SET state = 'applied' WHERE task_id = 42").run();
+    assert.equal((await check({})).reason, "task_not_reconcilable");
+  } finally { sqlite.close(); }
 });
