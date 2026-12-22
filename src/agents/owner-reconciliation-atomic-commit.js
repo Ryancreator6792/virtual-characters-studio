@@ -75,7 +75,9 @@ async function findCommittedReceipt({ db, principal, task, effect, approval, act
       AND resolution_commit.evidence_digest = ?
       AND approval.owner_id = 'owner'
       AND approval.consumed_at = resolution_commit.committed_at
+      AND approval.consumption_event_id = resolution_commit.reconciliation_event_id
       AND approval_audit.consumed_at = resolution_commit.committed_at
+      AND approval_audit.consumption_event_id = resolution_commit.reconciliation_event_id
       AND approval_audit.task_id = resolution_commit.task_id
       AND approval_audit.effect_id = resolution_commit.effect_id
       AND approval_audit.resolution = resolution_commit.resolution
@@ -104,13 +106,13 @@ export async function commitOwnerReconciliationResolution({
 } = {}) {
   validateDatabase(db);
   const nowIso = normalizeNow(now);
-  const lease = leaseCredentials(leaseToken, leaseGeneration);
 
   // A retry after a committed batch (for example, response lost on process
   // shutdown) returns the durable receipt, but only to the verified owner.
   const prior = await findCommittedReceipt({ db, principal, task, effect, approval, action });
   if (prior) return replayResult(prior, action.resolution);
 
+  const lease = leaseCredentials(leaseToken, leaseGeneration);
   const authorization = evaluateOwnerReconciliationAuthorization({
     principal, task, effect, approval, action, now: nowIso
   });
@@ -133,7 +135,7 @@ export async function commitOwnerReconciliationResolution({
   // Step 1: consume only if the complete approval tuple, current task/effect,
   // and exact active lease all still match at transaction time.
   const consume = db.prepare(`
-    UPDATE owner_reconciliation_approvals SET consumed_at = ?
+    UPDATE owner_reconciliation_approvals SET consumed_at = ?, consumption_event_id = ?
     WHERE approval_id = ? AND owner_id = 'owner'
       AND task_id = ? AND effect_id = ? AND resolution = ?
       AND operation_key = ? AND request_fingerprint = ? AND evidence_digest = ?
@@ -148,21 +150,21 @@ export async function commitOwnerReconciliationResolution({
           AND lease.actor_id = 'owner' AND lease.lease_token = ?
           AND lease.generation = ? AND lease.expires_at > ?
       )
-  `).bind(nowIso, authorization.approvalId, taskId, effectId, authorization.resolution,
+  `).bind(nowIso, receiptEventId, authorization.approvalId, taskId, effectId, authorization.resolution,
     operationKey, fingerprint, evidenceDigest, nowIso, taskId, effectId,
     operationKey, fingerprint, lease.token, lease.generation, nowIso);
 
   const approvalAudit = db.prepare(`
     INSERT INTO owner_reconciliation_approval_audit
       (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
-       request_fingerprint, evidence_digest, consumed_at)
+       request_fingerprint, evidence_digest, consumed_at, consumption_event_id)
     SELECT approval_id, owner_id, task_id, effect_id, resolution, operation_key,
-           request_fingerprint, evidence_digest, consumed_at
+           request_fingerprint, evidence_digest, consumed_at, consumption_event_id
     FROM owner_reconciliation_approvals
-    WHERE approval_id = ? AND consumed_at = ?
+    WHERE approval_id = ? AND consumed_at = ? AND consumption_event_id = ?
       AND EXISTS (SELECT 1 FROM agent_task_effects
         WHERE id = ? AND task_id = ? AND state = 'unknown')
-  `).bind(authorization.approvalId, nowIso, effectId, taskId);
+  `).bind(authorization.approvalId, nowIso, receiptEventId, effectId, taskId);
 
   const transition = db.prepare(`
     UPDATE agent_task_effects SET state = ?, updated_at = ?, resolved_at = ?
@@ -175,10 +177,11 @@ export async function commitOwnerReconciliationResolution({
         WHERE task.id = agent_task_effects.task_id
           AND task.status = 'failed' AND task.recovery_state = 'awaiting_reconciliation'
           AND approval_audit.approval_id = ? AND approval_audit.consumed_at = ?
+          AND approval_audit.consumption_event_id = ?
           AND lease.actor_id = 'owner' AND lease.lease_token = ?
           AND lease.generation = ? AND lease.expires_at > ?)
   `).bind(target, nowIso, nowIso, effectId, taskId, operationKey, fingerprint,
-    authorization.approvalId, nowIso, lease.token, lease.generation, nowIso);
+    authorization.approvalId, nowIso, receiptEventId, lease.token, lease.generation, nowIso);
 
   const reconciliationAudit = db.prepare(`
     INSERT INTO agent_task_reconciliation_audit
@@ -193,6 +196,7 @@ export async function commitOwnerReconciliationResolution({
       AND effect_row.id = ? AND effect_row.state = ?
       AND effect_row.operation_key = ? AND effect_row.request_fingerprint = ?
       AND approval_audit.approval_id = ? AND approval_audit.consumed_at = ?
+      AND approval_audit.consumption_event_id = ?
   `).bind(receiptEventId, nowIso, taskId, lease.token, lease.generation, nowIso,
     effectId, target, operationKey, fingerprint, authorization.approvalId, nowIso);
 
@@ -219,7 +223,7 @@ export async function commitOwnerReconciliationResolution({
       AND NOT EXISTS (SELECT 1 FROM owner_reconciliation_resolution_commits
         WHERE task_id = approval.task_id OR approval_id = approval.approval_id)
   `).bind(receiptEventId, lease.generation, nowIso, receiptEventId,
-    authorization.approvalId, nowIso, nowIso, target);
+    authorization.approvalId, nowIso, nowIso, receiptEventId, target);
 
   const release = db.prepare(`
     UPDATE agent_task_reconciliation_leases
@@ -239,11 +243,11 @@ export async function commitOwnerReconciliationResolution({
       (event_id, task_id, actor_id, event_type, generation, expires_at, observed_at)
     SELECT NULL, ?, 'owner', 'effect_resolved', ?, ?, ?
     WHERE EXISTS (SELECT 1 FROM owner_reconciliation_approvals
-      WHERE approval_id = ? AND consumed_at = ?)
+      WHERE approval_id = ? AND consumed_at = ? AND consumption_event_id = ?)
       AND NOT EXISTS (SELECT 1 FROM owner_reconciliation_resolution_commits
         WHERE approval_id = ?)
   `).bind(taskId, lease.generation, nowIso, nowIso,
-    authorization.approvalId, nowIso, authorization.approvalId);
+    authorization.approvalId, nowIso, receiptEventId, authorization.approvalId);
 
   // If the commit receipt exists but the exact lease remains held, abort too.
   const releaseGuard = db.prepare(`
