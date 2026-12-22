@@ -178,12 +178,14 @@ test("real local D1 concurrent consumption permits exactly one winner and one im
 test("real local D1 rolls back authorization consumption when the audit insert fails", async () => {
   const { mf, DB } = await createDatabase("manual-resume-local-d1-audit-rollback");
   try {
-    await DB.exec(`
+    await DB.prepare(`
       CREATE TRIGGER fail_manual_resume_consumption_audit
       BEFORE INSERT ON owner_manual_resume_authorization_audit
       WHEN NEW.event_type = 'consumed'
-      BEGIN SELECT RAISE(ABORT, 'forced consumption audit failure'); END;
-    `);
+      BEGIN
+        SELECT RAISE(ABORT, 'forced consumption audit failure');
+      END;
+    `).run();
     const result = await consume(DB);
     assert.equal(result.consumed, false);
     assert.equal(result.reason, "authorization_consumption_failed");
