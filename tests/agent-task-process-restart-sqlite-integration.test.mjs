@@ -12,9 +12,11 @@ import {
   recoverExpiredAgentTaskLease
 } from "../src/agents/agent-task-lease-store.js";
 import {
+  getAgentTaskEffect,
   prepareAgentTaskEffect,
   transitionAgentTaskEffect
 } from "../src/agents/agent-task-effect-journal-store.js";
+import { getAgentTaskSideEffectOutcome } from "../src/agents/agent-task-side-effect-outcome.js";
 
 const migration = fs.readFileSync(
   new URL("../migrations/0008_durable_agent_task_effect_journal.sql", import.meta.url),
@@ -290,6 +292,89 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
       payload: { draft: "synthetic accepted content" },
       committed: true
     });
+
+    // A dedicated reconciliation lease is granted by this SQLite test fixture.
+    // This does not exercise or activate a production claim path.
+    connection.sqlite.prepare(`
+      UPDATE agent_tasks
+      SET status = 'processing', lease_token = ?, lease_generation = 2,
+          lease_expires_at = ?, heartbeat_at = ?
+      WHERE id = ? AND status = 'failed' AND recovery_state = 'awaiting_reconciliation'
+    `).run(
+      tokenB,
+      new Date(baseTime + 10000).toISOString(),
+      new Date(baseTime + 3001).toISOString(),
+      1
+    );
+
+    let providerLookupCount = 0;
+    const reconciliationProvider = {
+      async lookupByOperationKey(operationKey) {
+        providerLookupCount += 1;
+        const existing = providerSideEffects.get(operationKey);
+        return existing?.committed
+          ? { status: "applied", operationId: "synthetic-provider-operation-1" }
+          : { status: "not_found" };
+      }
+    };
+    const providerStatus = await reconciliationProvider.lookupByOperationKey(
+      "stage-draft:provider-call"
+    );
+    assert.deepEqual(providerStatus, {
+      status: "applied",
+      operationId: "synthetic-provider-operation-1"
+    });
+
+    const reconciled = await transitionAgentTaskEffect({
+      db: connection.db,
+      taskId: 1,
+      effectId: effect.effect.id,
+      leaseToken: tokenB,
+      leaseGeneration: 2,
+      expectedState: "unknown",
+      nextState: "reconciled_applied",
+      providerOperationId: providerStatus.operationId,
+      now: baseTime + 4000
+    });
+    assert.equal(reconciled.transitioned, true);
+    assert.equal(reconciled.effect.state, "reconciled_applied");
+    assert.equal(reconciled.effect.attemptGeneration, 1);
+    assert.equal(reconciled.effect.lastLeaseGeneration, 2);
+
+    const persistedEffect = await getAgentTaskEffect({
+      db: connection.db,
+      taskId: 1,
+      operationKey: "stage-draft:provider-call"
+    });
+    assert.equal(persistedEffect.state, "reconciled_applied");
+    assert.equal(persistedEffect.providerOperationId, "synthetic-provider-operation-1");
+
+    const outcome = await getAgentTaskSideEffectOutcome({
+      db: connection.db,
+      taskId: 1
+    });
+    assert.equal(outcome.outcome, "applied");
+    assert.equal(outcome.unresolvedEffectCount, 0);
+
+    const events = await connection.db.prepare(`
+      SELECT from_state, to_state, attempt_generation
+      FROM agent_task_effect_events
+      WHERE task_id = ?
+      ORDER BY rowid ASC
+    `).bind(1).all();
+    assert.deepEqual(events.results.map(({ from_state, to_state, attempt_generation }) => ({
+      from_state, to_state, attempt_generation
+    })), [
+      { from_state: null, to_state: "prepared", attempt_generation: 1 },
+      { from_state: "prepared", to_state: "dispatching", attempt_generation: 1 },
+      { from_state: "dispatching", to_state: "unknown", attempt_generation: 1 },
+      { from_state: "unknown", to_state: "reconciled_applied", attempt_generation: 2 }
+    ]);
+
+    // A status lookup resolves the ambiguity without a second provider submission.
+    assert.equal(providerLookupCount, 1);
+    assert.equal(providerRequestCount, 1);
+    assert.equal(providerSideEffects.size, 1);
   } finally {
     try { connection.sqlite.close(); } catch {}
     fixture.cleanup();
