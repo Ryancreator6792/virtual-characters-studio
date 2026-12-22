@@ -193,7 +193,12 @@ test("lost response after commit is recovered from the linked receipt after proc
 test("concurrent duplicate commits produce one durable commit receipt", async () => {
   const fixture = createFixture(), { sqlite, db } = fixture.open();
   try {
-    const results = await Promise.all([commit({ db, ...args() }), commit({ db, ...args() })]);
+    let sequence = 0;
+    const distinctEventId = () => (++sequence === 1 ? "b" : "c").repeat(32);
+    const results = await Promise.all([
+      commit({ db, ...args({ eventIdFactory: distinctEventId }) }),
+      commit({ db, ...args({ eventIdFactory: distinctEventId }) })
+    ]);
     assert.equal(results.filter(result => result.committed).length, 2);
     assert.equal(results.filter(result => result.replayed).length, 1);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_resolution_commits").get().n, 1);
