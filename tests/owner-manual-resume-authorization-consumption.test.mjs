@@ -22,7 +22,8 @@ function makeDb({ taskOverrides = {}, expiresAt = "2026-12-22T16:10:00.000Z", re
   const statements = [];
   const db = {
     calls, statements,
-    setDigest(value) { digest = value; },\n    getDigest() { return digest; },
+    setDigest(value) { digest = value; },
+    getDigest() { return digest; },
     prepare(sql) {
       calls.push({ type: "prepare", sql });
       return {
