@@ -44,6 +44,23 @@ function createD1Adapter(sqlite) {
   };
 }
 
+test("migration creates dedicated lease and append-only audit storage", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    sqlite.exec("PRAGMA foreign_keys = ON");
+    sqlite.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY)");
+    sqlite.exec(await readMigration("0011_durable_reconciliation_lease.sql"));
+    const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = ?").all("table").map(row => row.name);
+    assert.ok(tables.includes("agent_task_reconciliation_leases"));
+    assert.ok(tables.includes("agent_task_reconciliation_audit"));
+    sqlite.prepare("INSERT INTO agent_tasks (id) VALUES (1)").run();
+    sqlite.prepare("INSERT INTO agent_task_reconciliation_audit (event_id, task_id, actor_id, event_type, generation, expires_at, observed_at) VALUES (?, 1, ?, ?, 1, ?, ?)").run("f".repeat(32), "owner", "lease_claimed", now, now);
+    assert.throws(() => sqlite.prepare("UPDATE agent_task_reconciliation_audit SET actor_id = ?").run("tampered"), /append-only/);
+    assert.throws(() => sqlite.prepare("DELETE FROM agent_task_reconciliation_audit").run(), /append-only/);
+  } finally {
+    sqlite.close();
+  }
+});
 async function fixture() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
