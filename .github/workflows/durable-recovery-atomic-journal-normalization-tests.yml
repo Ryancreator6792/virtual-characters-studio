@@ -1,0 +1,45 @@
+name: Durable Recovery Atomic Journal Normalization SQLite Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-recovery-atomic-commit.js"
+      - "src/agents/agent-task-recovery-atomic-integration.js"
+      - "tests/agent-task-recovery-atomic-integration-sqlite.test.mjs"
+      - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
+      - "docs/journal-derived-atomic-recovery-integration.md"
+      - ".github/workflows/durable-recovery-atomic-journal-normalization-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-recovery-atomic-commit.js"
+      - "src/agents/agent-task-recovery-atomic-integration.js"
+      - "tests/agent-task-recovery-atomic-integration-sqlite.test.mjs"
+      - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
+      - "docs/journal-derived-atomic-recovery-integration.md"
+      - ".github/workflows/durable-recovery-atomic-journal-normalization-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-durable-recovery-atomic-journal-normalization
+  cancel-in-progress: false
+
+jobs:
+  atomic-journal-normalization:
+    name: Verify atomic journal normalization and restart recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run atomic recovery integration SQLite tests
+        run: node --experimental-default-type=module --test tests/agent-task-recovery-atomic-integration-sqlite.test.mjs
+      - name: Run process-restart reconciliation SQLite tests
+        run: node --experimental-default-type=module --test tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs
