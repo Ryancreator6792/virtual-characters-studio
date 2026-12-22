@@ -344,13 +344,11 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
       SELECT state, attempt_generation, last_lease_generation
       FROM agent_task_effects WHERE id = ?
     `).get(effect.effect.id);
-    assert.deepEqual(leaseProof, {
-      status: "processing",
-      lease_token: tokenB,
-      lease_generation: reconciliationGeneration,
-      lease_expires_at: new Date(baseTime + 10000).toISOString(),
-      lease_is_live: 1
-    });
+    assert.equal(leaseProof.status, "processing");
+    assert.equal(leaseProof.lease_token, tokenB);
+    assert.equal(leaseProof.lease_generation, reconciliationGeneration);
+    assert.equal(leaseProof.lease_expires_at, new Date(baseTime + 10000).toISOString());
+    assert.equal(leaseProof.lease_is_live, 1);
     assert.equal(effectProof.state, "unknown");
     assert.equal(effectProof.attempt_generation, claimed.lease.generation);
     assert.ok(effectProof.last_lease_generation <= reconciliationGeneration);
