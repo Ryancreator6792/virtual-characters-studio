@@ -136,7 +136,7 @@ export async function resolveAgentTaskEffectWithReconciliationLease({
   const changed = Number(results?.[0]?.meta?.changes ?? 0);
   if (changed === 0) return { resolved: false, reason: "lease_or_effect_not_current", taskId: id, effectId: effect };
   if (changed !== 1 || Number(results?.[1]?.meta?.changes ?? 0) !== 1 ||
-      Number(results?.[2]?.meta?.changes ?? 0) !== 1) {
+      Number(results?.[3]?.meta?.changes ?? 0) !== 1) {
     throw new Error("Atomic reconciliation resolution receipt is inconsistent.");
   }
   return { resolved: true, taskId: id, effectId: effect, state: target,
