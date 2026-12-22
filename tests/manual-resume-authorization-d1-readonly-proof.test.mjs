@@ -35,7 +35,7 @@ test("reports Migration 0016 absent without attempting any write", async () => {
       presentObjects: 0,
       expectedObjects: MIGRATION_OBJECTS.length
     });
-    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())));
+    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\b/i.test(sql.trim())));
   } finally {
     sqlite.close();
   }
@@ -50,7 +50,7 @@ test("recognizes the complete reviewed Migration 0016 schema", async () => {
       presentObjects: MIGRATION_OBJECTS.length,
       expectedObjects: MIGRATION_OBJECTS.length
     });
-    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())));
+    assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\b/i.test(sql.trim())));
   } finally {
     sqlite.close();
   }
