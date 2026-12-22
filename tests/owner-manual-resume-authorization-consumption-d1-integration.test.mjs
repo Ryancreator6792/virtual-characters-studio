@@ -22,7 +22,7 @@ function splitSqlStatements(sql) {
     if (!trimmed || trimmed.startsWith("--")) continue;
     if (trimmed.startsWith("CREATE TRIGGER")) inTrigger = true;
     lines.push(line);
-    if (inTrigger ? trimmed === "END;" : trimmed.endsWith(";")) {
+    if (inTrigger ? /\bEND;\s*$/i.test(trimmed) : trimmed.endsWith(";")) {
       statements.push(lines.join("\n").trim().replace(/;$/, ""));
       lines = [];
       inTrigger = false;
