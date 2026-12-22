@@ -16,7 +16,7 @@ const effect = {
   operation_type: "provider.request", request_fingerprint: "f".repeat(64),
   attempt_generation: 2, last_lease_generation: 2, state: "unknown",
   created_at: "2026-12-22T13:00:00.000Z", updated_at: "2026-12-22T13:02:00.000Z",
-  resolved_at: null
+  resolved_at: "2026-12-22T13:02:00.000Z"
 };
 const events = [
   { event_id: "1".repeat(32), effect_id: 3, task_id: taskId, event_type: "effect.prepared",
