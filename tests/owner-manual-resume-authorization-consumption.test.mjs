@@ -22,7 +22,7 @@ function makeDb({ taskOverrides = {}, expiresAt = "2026-12-22T16:10:00.000Z", re
   const statements = [];
   const db = {
     calls, statements,
-    setDigest(value) { digest = value; },
+    setDigest(value) { digest = value; },\n    getDigest() { return digest; },
     prepare(sql) {
       calls.push({ type: "prepare", sql });
       return {
@@ -97,7 +97,7 @@ test("rejects changed recovery evidence without consuming the authorization", as
   const db = makeDb();
   await bindAuthorizationDigest(db);
   const changedDb = makeDb({ taskOverrides: { updated_at: "2026-12-22T16:00:01.000Z" } });
-  changedDb.setDigest(db.calls.length ? "a".repeat(64) : "a".repeat(64));
+  changedDb.setDigest(db.getDigest());
   const result = await consumeFreshOwnerManualResumeAuthorization({
     db: changedDb, principal, authorizationId: "manual-resume-auth-0001",
     taskId: 73, now, cryptoProvider: webcrypto
