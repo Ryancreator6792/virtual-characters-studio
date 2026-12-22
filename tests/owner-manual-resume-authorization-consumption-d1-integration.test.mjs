@@ -13,6 +13,25 @@ const ISSUED = "2026-12-22T16:00:00.000Z";
 const EXPIRES = "2026-12-22T16:10:00.000Z";
 const AUTH_ID = "manual-resume-auth-integration-0001";
 
+function splitSqlStatements(sql) {
+  const statements = [];
+  let lines = [];
+  let inTrigger = false;
+  for (const line of sql.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("--")) continue;
+    if (trimmed.startsWith("CREATE TRIGGER")) inTrigger = true;
+    lines.push(line);
+    if (inTrigger ? trimmed === "END;" : trimmed.endsWith(";")) {
+      statements.push(lines.join("\n").trim().replace(/;$/, ""));
+      lines = [];
+      inTrigger = false;
+    }
+  }
+  assert.equal(lines.length, 0, "SQL parser found an incomplete statement.");
+  return statements;
+}
+
 async function createDatabase(name) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: true,
@@ -20,9 +39,10 @@ async function createDatabase(name) {
     compatibilityDate: "2026-12-15",
     d1Databases: { DB: name }
   }));
+  try {
   const DB = await mf.getD1Database("DB");
   await DB.exec("PRAGMA foreign_keys = ON;");
-  await DB.exec(`
+  const schema = `
     CREATE TABLE agent_tasks (
       id INTEGER PRIMARY KEY,
       agent_role TEXT NOT NULL,
@@ -71,12 +91,13 @@ async function createDatabase(name) {
       approval_id TEXT PRIMARY KEY, task_id INTEGER NOT NULL, resolution TEXT NOT NULL,
       lease_generation INTEGER NOT NULL, committed_at TEXT NOT NULL
     );
-  `);
+  `;
+  await DB.batch(splitSqlStatements(schema).map(statement => DB.prepare(statement)));
   const migration = await readFile(
     new URL("../migrations/0016_manual_resume_authorization.sql", import.meta.url),
     "utf8"
   );
-  await DB.exec(migration);
+  await DB.batch(splitSqlStatements(migration).map(statement => DB.prepare(statement)));
   await DB.prepare(`
     INSERT INTO agent_tasks (
       id, agent_role, status, recovery_state, attempts, lease_generation,
@@ -97,6 +118,10 @@ async function createDatabase(name) {
     ) VALUES (?, ?, 'owner', 73, ?, 'issued', ?)
   `).bind("manual-resume-issued-event-0001", AUTH_ID, digest, ISSUED).run();
   return { mf, DB, digest };
+  } catch (error) {
+    await mf.dispose();
+    throw error;
+  }
 }
 
 const consume = DB => consumeFreshOwnerManualResumeAuthorization({
