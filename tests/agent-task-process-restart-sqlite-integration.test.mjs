@@ -349,9 +349,23 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
     assert.equal(leaseProof.lease_generation, reconciliationGeneration);
     assert.equal(leaseProof.lease_expires_at, new Date(baseTime + 10000).toISOString());
     assert.equal(leaseProof.lease_is_live, 1);
-    assert.equal(effectProof.state, "unknown");
+    assert.equal(effectProof.state, "dispatching");
     assert.equal(effectProof.attempt_generation, claimed.lease.generation);
     assert.ok(effectProof.last_lease_generation <= reconciliationGeneration);
+
+    // Recovery adopts the ambiguous dispatch as unknown under the new fenced lease.
+    const markedUnknown = await transitionAgentTaskEffect({
+      db: connection.db,
+      taskId: 1,
+      effectId: effect.effect.id,
+      leaseToken: tokenB,
+      leaseGeneration: reconciliationGeneration,
+      expectedState: "dispatching",
+      nextState: "unknown",
+      now: baseTime + 3900
+    });
+    assert.equal(markedUnknown.transitioned, true);
+    assert.equal(markedUnknown.effect.state, "unknown");
 
     const reconciled = await transitionAgentTaskEffect({
       db: connection.db,
@@ -395,7 +409,7 @@ test("an interrupted dispatch remains quarantined for reconciliation after datab
     })), [
       { from_state: null, to_state: "prepared", attempt_generation: 1 },
       { from_state: "prepared", to_state: "dispatching", attempt_generation: 1 },
-      { from_state: "dispatching", to_state: "unknown", attempt_generation: 1 },
+      { from_state: "dispatching", to_state: "unknown", attempt_generation: reconciliationGeneration },
       { from_state: "unknown", to_state: "reconciled_applied", attempt_generation: reconciliationGeneration }
     ]);
 
