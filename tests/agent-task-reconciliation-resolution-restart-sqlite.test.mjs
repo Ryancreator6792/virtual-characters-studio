@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { claimAgentTaskReconciliationLease } from "../src/agents/agent-task-reconciliation-lease-store.js";
 import { resolveAgentTaskEffectWithReconciliationLease } from "../src/agents/agent-task-reconciliation-resolution.js";
@@ -18,7 +19,6 @@ function createFixture() {
   const databasePath = path.join(directory, "reconciliation.sqlite");
 
   function open() {
-    const DatabaseSync = process.getBuiltinModule("node:sqlite").DatabaseSync;
     const sqlite = new DatabaseSync(databasePath);
     sqlite.exec("PRAGMA foreign_keys = ON");
     const db = {
