@@ -39,12 +39,13 @@ function makeDb({ taskOverrides = {}, expiresAt = "2026-12-22T16:10:00.000Z", re
                   revoked_at: revokedAt, consumed_at: consumedAt
                 };
               }
-              if (sql.includes("FROM agent_tasks WHERE id = ?")) {
+              if (sql.includes("SELECT id, status, recovery_state, lease_generation, updated_at")) {
                 return { id: currentTask.id, status: currentTask.status,
                   recovery_state: currentTask.recovery_state,
                   lease_generation: currentTask.lease_generation,
                   updated_at: currentTask.updated_at };
               }
+              if (sql.includes("SELECT id, agent_role, status")) return currentTask;
               if (sql.includes("FROM agent_task_reconciliation_leases")) return null;
               return null;
             },
