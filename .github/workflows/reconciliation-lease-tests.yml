@@ -55,6 +55,13 @@ on:
       - "src/agents/owner-reconciliation-approval-store.js"
       - "src/agents/owner-reconciliation-authorization-consumption.js"
       - "src/agents/owner-reconciliation-atomic-commit.js"
+      - "src/agents/agent-task-recovery-inspection.js"
+      - "src/agents/owner-manual-resume-authorization-store.js"
+      - "src/agents/owner-manual-resume-authorization-policy.js"
+      - "docs/manual-resume-inspection-binding.md"
+      - "tests/agent-task-recovery-inspection.test.mjs"
+      - "tests/owner-manual-resume-authorization-sqlite.test.mjs"
+      - "tests/owner-manual-resume-authorization-policy.test.mjs"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-resolution-sqlite.test.mjs"
       - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
@@ -97,3 +104,5 @@ jobs:
         run: node --experimental-default-type=module tests/agent-task-recovery-inspection.test.mjs
       - name: Run manual resume authorization persistence tests
         run: node --experimental-default-type=module tests/owner-manual-resume-authorization-sqlite.test.mjs
+      - name: Run fresh manual resume inspection binding tests
+        run: node --experimental-default-type=module tests/owner-manual-resume-authorization-policy.test.mjs
