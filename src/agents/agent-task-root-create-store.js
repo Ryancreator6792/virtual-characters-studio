@@ -229,7 +229,7 @@ export async function createAtomicIdempotentRootAgentTask({
     ON CONFLICT(event_id) DO NOTHING
   `).bind(dedupeKey, eventId, scope, key, fingerprint, eventDetails);
 
-  await db.batch([insertTask, insertEvent, insertOutbox]);
+  const batchResults = await db.batch([insertTask, insertEvent, insertOutbox]);
 
   const row = await db.prepare(`
     SELECT ${TASK_COLUMNS}
@@ -288,9 +288,7 @@ export async function createAtomicIdempotentRootAgentTask({
     throw new Error("Atomic task creation post-commit verification failed.");
   }
 
-  const created = Number((await db.prepare(
-    "SELECT changes() AS changes"
-  ).first())?.changes ?? 0) === 1;
+  const created = Number(batchResults?.[0]?.meta?.changes ?? 0) === 1;
 
   return {
     created,
