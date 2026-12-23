@@ -396,7 +396,7 @@ test("claim rolls back when its audit receipt is silently suppressed", async () 
     `);
     await assert.rejects(() => claimAgentTaskReconciliationLease({
       db, taskId: 42, actorId: "owner", now,
-      tokenFactory: () => tokenA, eventIdFactory: () => "${"7".repeat(32)}"
+      tokenFactory: () => tokenA, eventIdFactory: () => "7".repeat(32)
     }), /NOT NULL constraint failed/);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_leases").get().count, 0);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 0);
@@ -423,7 +423,7 @@ test("renewal rolls back when its audit receipt is silently suppressed", async (
       db, taskId: 42, actorId: "owner", token: tokenA, generation: 1,
       now: "2026-12-22T12:00:10.000Z",
       leaseDurationMs: 120000,
-      eventIdFactory: () => "${"8".repeat(32)}"
+      eventIdFactory: () => "8".repeat(32)
     }), /NOT NULL constraint failed/);
     const lease = sqlite.prepare("SELECT actor_id, lease_token, generation, expires_at FROM agent_task_reconciliation_leases WHERE task_id = 42").get();
     assert.deepEqual({ ...lease }, {
