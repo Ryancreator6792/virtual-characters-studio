@@ -606,6 +606,33 @@ test("rejects GET on action route", async () => {
   assert.equal(response.status, 405);
 });
 
+test("durable executor mode blocks legacy claim, complete and fail routes without database writes", async () => {
+  const { env, rows, metrics } = createEnv();
+  env.DURABLE_AGENT_EXECUTOR_ENABLED = "true";
+  const created = await createTask(env);
+  const id = created.task.id;
+  const queriesBefore = metrics.queryCount;
+
+  for (const action of ["claim", "complete", "fail"]) {
+    const response = await handleAgentTaskRoute(
+      request(`/api/agent-tasks/${id}/${action}`, "POST", {
+        agentId: "scriptwriter",
+        outputData: { result: "must not be written" },
+        errorMessage: "must not be written"
+      }),
+      env
+    );
+    const result = await body(response);
+
+    assert.equal(response.status, 409);
+    assert.equal(result.reason, "durable_mode_legacy_mutation_disabled");
+  }
+
+  assert.equal(metrics.queryCount, queriesBefore);
+  assert.equal(rows.get(id).status, "queued");
+  assert.equal(rows.get(id).attempts, 0);
+});
+
 test("hides database error details", async () => {
   const { env } = createEnv({ failReads: true });
 
