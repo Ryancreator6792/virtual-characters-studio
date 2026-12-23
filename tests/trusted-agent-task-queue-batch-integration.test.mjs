@@ -456,3 +456,87 @@ test("creates a real root task, publishes its outbox row and deduplicates Queue 
   assert.equal(outbox.attempt_count, 1);
   native.close();
 });
+
+
+test("recovers ambiguous accepted Queue publish and deduplicates the repeated delivery", async () => {
+  const { native, db } = setup();
+  const created = await createAtomicIdempotentRootAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "system_observer",
+    taskType: "agent_registry_snapshot",
+    inputData: {},
+    idempotencyScope: "integration-owner-api-v1",
+    idempotencyKey: "root-outbox-ambiguous-accept-0001"
+  });
+  native.prepare("UPDATE agent_task_outbox SET available_at = ? WHERE event_id = ?")
+    .run(fixedNow, created.eventId);
+
+  let currentNow = fixedNow;
+  let sendAttempts = 0;
+  const accepted = [];
+  const dispatcher = createNonprodAgentQueueOutboxDispatcher({
+    env: {
+      DB: db,
+      AGENT_TASK_QUEUE: {
+        async send(message) {
+          sendAttempts += 1;
+          accepted.push(message);
+          if (sendAttempts === 1) {
+            // Simulate Queue acceptance followed by a lost transport response.
+            throw new Error("transport response lost after acceptance");
+          }
+        }
+      }
+    },
+    clock: () => currentNow
+  });
+
+  const ambiguous = await dispatcher();
+  assert.equal(ambiguous.outcomes[0].reason, "retry_scheduled");
+  assert.equal(accepted.length, 1);
+  const retryAt = native.prepare(
+    "SELECT available_at, delivery_state, attempt_count FROM agent_task_outbox WHERE event_id = ?"
+  ).get(created.eventId);
+  assert.equal(retryAt.delivery_state, "pending");
+  assert.equal(retryAt.attempt_count, 1);
+
+  currentNow = retryAt.available_at;
+  const recovered = await dispatcher();
+  assert.equal(recovered.outcomes[0].reason, "delivered");
+  assert.equal(accepted.length, 2);
+  assert.deepEqual(accepted[1], accepted[0]);
+  assert.equal(accepted[1].eventId, created.eventId);
+  assert.equal(accepted[1].idempotencyKey, "task:" + created.task.id + ":dispatch:v1");
+
+  const handleQueueBatch = createTrustedDurableQueueWorkerEventHandler({
+    env: { DB: db },
+    clock: () => currentNow,
+    now: () => currentNow,
+    retryDelaySeconds: 43
+  });
+  const first = queueMessage(accepted[0]);
+  const redelivery = queueMessage(accepted[1]);
+  const firstResult = await handleQueueBatch({ messages: [first] });
+  const duplicateResult = await handleQueueBatch({ messages: [redelivery] });
+  assert.deepEqual(firstResult, { received: 1, acknowledged: 1, retried: 0 });
+  assert.deepEqual(duplicateResult, { received: 1, acknowledged: 1, retried: 0 });
+  assert.deepEqual(first.calls, ["ack"]);
+  assert.deepEqual(redelivery.calls, ["ack"]);
+
+  const task = native.prepare("SELECT status, output_data FROM agent_tasks WHERE id = ?")
+    .get(created.task.id);
+  assert.equal(task.status, "completed");
+  assert.ok(JSON.parse(task.output_data).totalAgents > 0);
+  const inbox = native.prepare(
+    "SELECT state, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(created.eventId);
+  assert.equal(inbox.state, "processed");
+  assert.equal(inbox.attempt_count, 1);
+  const outbox = native.prepare(
+    "SELECT delivery_state, attempt_count FROM agent_task_outbox WHERE event_id = ?"
+  ).get(created.eventId);
+  assert.equal(outbox.delivery_state, "delivered");
+  assert.equal(outbox.attempt_count, 2);
+  native.close();
+});
