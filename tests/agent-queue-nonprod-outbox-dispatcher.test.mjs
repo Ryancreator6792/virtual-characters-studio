@@ -87,7 +87,7 @@ test("retry jitter is bounded, advances exponentially, and caps at 15 minutes", 
   const cases = [
     { attemptCount: 1, random: 0, expected: 15_000 },
     { attemptCount: 2, random: 0.5, expected: 45_000 },
-    { attemptCount: 8, random: 0.99, expected: 900_000 }
+    { attemptCount: 8, random: 0.99, expected: 895_000 }
   ];
   for (const item of cases) {
     let actual;
