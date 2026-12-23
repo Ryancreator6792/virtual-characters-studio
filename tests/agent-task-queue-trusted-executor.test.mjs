@@ -152,6 +152,7 @@ function createLocalDurableQueueDb() {
     );
   `);
   native.exec(durableMigration);
+  native.exec(effectJournalMigration);
   native.prepare(`
     INSERT INTO agent_tasks (
       agent_role, task_type, input_data, status, priority, attempts, recovery_state
