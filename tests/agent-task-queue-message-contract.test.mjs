@@ -63,7 +63,7 @@ test("rejects malformed, oversized, non-object, and extended payloads", () => {
   assert.equal(validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: "x".repeat(4001) })).reason, "payload_size_invalid");
   assert.equal(validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: "[]" })).reason, "payload_must_be_object");
   assert.equal(
-    validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: JSON.stringify({ version: 1, taskId: 42, eventId: "evt_contract_test_0001" }) })).reason,
+    validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: JSON.stringify({ version: 1, taskId: 42 }) })).reason,
     "payload_shape_invalid"
   );
 });
@@ -71,7 +71,7 @@ test("rejects malformed, oversized, non-object, and extended payloads", () => {
 test("rejects unsupported payload versions", () => {
   for (const version of [0, 2, "1", null]) {
     assert.equal(
-      validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: JSON.stringify({ version }) })).reason,
+      validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: JSON.stringify({ version, taskId: 42, eventId: "evt_contract_test_0001" }) })).reason,
       "payload_version_unsupported"
     );
   }
