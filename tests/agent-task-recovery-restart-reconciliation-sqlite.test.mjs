@@ -530,10 +530,8 @@ test("audit outage survives a second process restart before concurrent recovery 
     const journalBeforeRestart = recoveryA.sqlite.prepare(
       "SELECT state, last_lease_generation FROM agent_task_effects WHERE task_id = 102"
     ).get();
-    assert.deepEqual(journalBeforeRestart, {
-      state: "dispatching",
-      last_lease_generation: 4
-    });
+    assert.equal(journalBeforeRestart.state, "dispatching");
+    assert.equal(journalBeforeRestart.last_lease_generation, 4);
 
     recoveryA.sqlite.close();
     recoveryB.sqlite.close();
@@ -552,10 +550,8 @@ test("audit outage survives a second process restart before concurrent recovery 
     const journalAfterRestart = recoveryA.sqlite.prepare(
       "SELECT state, last_lease_generation FROM agent_task_effects WHERE task_id = 102"
     ).get();
-    assert.deepEqual(journalAfterRestart, {
-      state: "dispatching",
-      last_lease_generation: 4
-    });
+    assert.equal(journalAfterRestart.state, "dispatching");
+    assert.equal(journalAfterRestart.last_lease_generation, 4);
 
     recoveryA.sqlite.exec("DROP TRIGGER reject_recovery_audit");
     const recovered = await Promise.all([
@@ -585,10 +581,8 @@ test("audit outage survives a second process restart before concurrent recovery 
     const effect = recoveryA.sqlite.prepare(
       "SELECT state, last_lease_generation FROM agent_task_effects WHERE task_id = 102"
     ).get();
-    assert.deepEqual(effect, {
-      state: "unknown",
-      last_lease_generation: 5
-    });
+    assert.equal(effect.state, "unknown");
+    assert.equal(effect.last_lease_generation, 5);
 
     const evidence = await verifyAgentTaskRecoveryEvidence({
       db: recoveryB.db, taskId: 102
