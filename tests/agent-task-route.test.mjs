@@ -629,9 +629,10 @@ test("rejects GET on action route", async () => {
 
 test("durable executor mode blocks legacy claim, complete and fail routes without database writes", async () => {
   const { env, rows, metrics } = createEnv();
-  env.DURABLE_AGENT_EXECUTOR_ENABLED = "true";
+  // Seed a legacy-created task before switching the route into durable mode.
   const created = await createTask(env);
   const id = created.task.id;
+  env.DURABLE_AGENT_EXECUTOR_ENABLED = "true";
   const queriesBefore = metrics.queryCount;
 
   for (const action of ["claim", "complete", "fail"]) {
