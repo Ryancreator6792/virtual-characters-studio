@@ -405,7 +405,7 @@ test("does not invoke a handler when the trusted cancellation signal is already 
     },
     signal: controller.signal,
     now: fixedNow,
-    clock: () => "2026-12-19T12:00:01.000Z",
+    clock: () => "2026-12-19T12:00:00.500Z",
     leaseDurationMs: 1000,
     heartbeatIntervalMs: 100
   });
