@@ -677,7 +677,7 @@ test("recovery audit receipt identity and append-only fields survive process res
       SELECT event_id, task_id, agent_id, stage, decision, reason_code, observed_at
       FROM agent_task_recovery_audit WHERE task_id = 102
     `).get();
-    assert.deepEqual(receiptBeforeRestart, expectedReceipt);
+    assert.deepEqual({ ...receiptBeforeRestart }, expectedReceipt);
 
     connection.sqlite.close();
     connection = fixture.open();
@@ -686,7 +686,7 @@ test("recovery audit receipt identity and append-only fields survive process res
       SELECT event_id, task_id, agent_id, stage, decision, reason_code, observed_at
       FROM agent_task_recovery_audit WHERE task_id = 102
     `).get();
-    assert.deepEqual(receiptAfterRestart, expectedReceipt);
+    assert.deepEqual({ ...receiptAfterRestart }, expectedReceipt);
 
     assert.throws(() => connection.sqlite.prepare(`
       UPDATE agent_task_recovery_audit
@@ -701,7 +701,7 @@ test("recovery audit receipt identity and append-only fields survive process res
       SELECT event_id, task_id, agent_id, stage, decision, reason_code, observed_at
       FROM agent_task_recovery_audit WHERE task_id = 102
     `).get();
-    assert.deepEqual(receiptAfterRejectedMutation, expectedReceipt);
+    assert.deepEqual({ ...receiptAfterRejectedMutation }, expectedReceipt);
 
     const evidence = await verifyAgentTaskRecoveryEvidence({
       db: connection.db, taskId: 102
