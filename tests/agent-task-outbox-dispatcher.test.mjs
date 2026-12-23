@@ -242,3 +242,40 @@ test("keeps the lease fenced when the post-publish acknowledgement clock is inva
   assert.equal(row.attempt_count, 1);
   native.close();
 });
+
+test("keeps the lease fenced when the post-failure retry clock is invalid", async () => {
+  const { native, db } = setup();
+  let clockCalls = 0;
+  let publishCalls = 0;
+  const result = await dispatchNextAgentTaskOutbox({
+    db,
+    now,
+    clock: () => {
+      clockCalls += 1;
+      return "invalid-clock-value";
+    },
+    retryAt,
+    cryptoProvider: fixedCrypto,
+    publish: async () => {
+      publishCalls += 1;
+      throw new Error("ambiguous transport outcome");
+    }
+  });
+
+  assert.deepEqual(result, {
+    dispatched: false,
+    reason: "retry_policy_unavailable",
+    eventId: "evt_orchestrator_0001",
+    attemptCount: 1
+  });
+  assert.equal(publishCalls, 1);
+  assert.equal(clockCalls, 1);
+  const row = native.prepare(
+    "SELECT delivery_state, lease_token, lease_expires_at, attempt_count FROM agent_task_outbox"
+  ).get();
+  assert.equal(row.delivery_state, "delivering");
+  assert.equal(row.lease_token, "09".repeat(24));
+  assert.equal(row.lease_expires_at, "2026-12-19T10:00:30.000Z");
+  assert.equal(row.attempt_count, 1);
+  native.close();
+});
