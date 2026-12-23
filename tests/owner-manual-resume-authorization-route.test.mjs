@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleOwnerManualResumeAuthorizationRoute } from "../src/companion/owner-companion-manual-resume-authorization-route.js";
+import { handleOwnerManualResumeAuthorizationRoute, handleOwnerManualResumeAuthorizationConsumptionRoute } from "../src/companion/owner-companion-manual-resume-authorization-route.js";
 import worker from "../src/entry.js";
 
 const OWNER_EMAIL = "owner@example.com";
@@ -196,4 +196,24 @@ test("main Worker routes consumption requests through Cloudflare Access identity
   );
   assert.equal(response.status, 400);
   assert.equal(DB.calls.length, 0);
+});
+
+
+test("consumption route fails closed for an unknown or stale authorization without execution side effects", async () => {
+  const DB = dbMock();
+  const response = await handleOwnerManualResumeAuthorizationConsumptionRoute(
+    consumptionRequest(), env(DB), access()
+  );
+  const body = await response.json();
+  assert.equal(response.status, 409);
+  assert.equal(body.reason, "authorization_not_current");
+  assert.deepEqual(body.safety, {
+    authorizationConsumed: false,
+    taskResumed: false,
+    taskExecution: false,
+    queueDispatch: false,
+    providerInvocation: false
+  });
+  assert.equal(DB.calls.some(call => call.batch), false);
+  assert.equal(DB.calls.length > 0, true);
 });
