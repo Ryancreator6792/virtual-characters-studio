@@ -88,6 +88,10 @@ const durableMigration = fs.readFileSync(
   new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url),
   "utf8"
 );
+const effectJournalMigration = fs.readFileSync(
+  new URL("../migrations/0008_durable_agent_task_effect_journal.sql", import.meta.url),
+  "utf8"
+);
 
 class LocalD1Statement {
   constructor(native, sql) {
