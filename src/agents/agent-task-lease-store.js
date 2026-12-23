@@ -333,13 +333,19 @@ export async function completeAgentTaskWithLease({
       AND lease_token = ?
       AND lease_generation = ?
       AND lease_expires_at > ?
+      AND NOT EXISTS (
+        SELECT 1
+        FROM agent_task_effects effect
+        WHERE effect.task_id = agent_tasks.id
+          AND effect.state IN ('prepared', 'dispatching', 'unknown')
+      )
   `).bind(
     serializedOutput, nowIso, id, safeAgentId,
     lease.token, lease.generation, nowIso
   ).run();
 
   if (!assertChanged(result)) {
-    throw new Error("Task cannot be completed: lease is stale, expired, or not owned.");
+    throw new Error("Task cannot be completed: lease is stale, expired, not owned, or side-effect journal has unresolved effects.");
   }
 
   return {
