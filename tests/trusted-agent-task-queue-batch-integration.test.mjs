@@ -382,7 +382,7 @@ test("recovers a failed Queue send through bounded outbox retry before successfu
   assert.equal(pending.attempt_count, 1);
   assert.equal(pending.available_at, "2026-12-19T16:00:29.000Z");
 
-  currentNow = "2026-12-19T16:00:30.000Z";
+  currentNow = "2026-12-19T16:00:29.000Z";
   const recovered = await dispatcher();
   assert.equal(recovered.outcomes[0].reason, "delivered");
   assert.equal(sent.length, 1);
