@@ -179,6 +179,16 @@ export async function handleAgentTaskRoute(request, env) {
     }
 
     if (request.method === "POST") {
+      // Root task creation is not yet backed by one atomic idempotency + event + outbox
+      // transaction. Fail closed in durable mode rather than creating an undispatchable
+      // task through the legacy insert path.
+      if (env?.DURABLE_AGENT_EXECUTOR_ENABLED === "true") {
+        return jsonResponse({
+          error: "Root task creation is not available until the durable idempotent outbox path is enabled.",
+          reason: "durable_mode_root_task_creation_not_ready"
+        }, 409);
+      }
+
       const parsed = await readActionBody(request);
 
       if (parsed.error) return parsed.error;
