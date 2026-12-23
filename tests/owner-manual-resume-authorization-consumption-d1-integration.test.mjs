@@ -294,7 +294,9 @@ test("real local D1 serializes a revoke-versus-consume race to exactly one termi
 
 
 test("real local D1 owner route consumes once, rejects replay, and never resumes the task", async () => {
-  const { mf, DB } = await createDatabase("manual-resume-local-d1-owner-route");
+  const { mf, DB } = await createDatabase("manual-resume-local-d1-owner-route", {
+    expiresAt: new Date(Date.now() + 5 * 60_000).toISOString()
+  });
   try {
     const { default: worker } = await import("../src/entry.js");
     const makeRequest = () => new Request(
