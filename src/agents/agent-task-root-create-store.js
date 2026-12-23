@@ -34,22 +34,6 @@ function optionalId(value, field) {
   return value;
 }
 
-function serializeInput(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("inputData must be a JSON object.");
-  }
-  let serialized;
-  try {
-    serialized = JSON.stringify(value);
-  } catch {
-    throw new Error("inputData must be JSON serializable.");
-  }
-  if (typeof serialized !== "string" || serialized.length > 50000) {
-    throw new Error("inputData exceeds the maximum size.");
-  }
-  return serialized;
-}
-
 function normalizeTask(row) {
   if (!row) return null;
   let inputData = null;
