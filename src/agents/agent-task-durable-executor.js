@@ -271,6 +271,9 @@ export async function runAllowlistedDurableAgentTask({
   };
 
   try {
+    if (heartbeatController.signal.aborted) {
+      throw new Error("Durable task execution was aborted before handler invocation.");
+    }
     const outputData = await handler(context);
     clearInterval(heartbeatTimer);
     if (heartbeatPending) await heartbeatPending;
