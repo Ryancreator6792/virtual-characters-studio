@@ -147,3 +147,76 @@ test("Queue redelivery cannot enter a task while both durable leases are renewed
   assert.equal(inbox.lease_token, null);
   native.close();
 });
+
+test("inbox lease loss aborts the trusted durable handler and quarantines its outcome", async () => {
+  const { native, db } = setup();
+  let handlerAborted = false;
+  let completedInbox = false;
+  const now = () => new Date().toISOString();
+  const loadTask = async ({ taskId }) => {
+    const row = await db.prepare(`
+      SELECT id, project_id, character_id, content_id, agent_role, task_type,
+        input_data, output_data, status, priority, attempts
+      FROM agent_tasks WHERE id = ? LIMIT 1
+    `).bind(taskId).first();
+    if (!row) return null;
+    return {
+      id: row.id, projectId: row.project_id, characterId: row.character_id,
+      contentId: row.content_id, agentId: row.agent_role, taskType: row.task_type,
+      inputData: JSON.parse(row.input_data), outputData: null,
+      status: row.status, priority: row.priority, attempts: row.attempts
+    };
+  };
+
+  const result = await consumeAgentTaskQueueMessage({
+    message,
+    loadTrustedDispatch: async () => ({ taskId: 1, agentId: "system_observer" }),
+    reserveInbox: identity => reserveAgentTaskQueueInbox({
+      db, ...identity, tokenFactory: () => "i".repeat(48)
+    }),
+    renewInbox: async () => false,
+    completeInbox: async identity => {
+      completedInbox = true;
+      return completeAgentTaskQueueInbox({ db, ...identity });
+    },
+    executeTask: ({ taskId, agentId, signal }) => runAllowlistedDurableAgentTask({
+      db, taskId, agentId, loadTask, signal,
+      handlers: {
+        task_queue_summary: async ({ signal: handlerSignal }) => {
+          await new Promise(resolve => {
+            if (handlerSignal.aborted) return resolve();
+            handlerSignal.addEventListener("abort", resolve, { once: true });
+          });
+          handlerAborted = handlerSignal.aborted;
+          return { mustNotBePersisted: true };
+        }
+      },
+      now: Date.now(),
+      clock: () => Date.now(),
+      leaseDurationMs: 1000,
+      heartbeatIntervalMs: 100
+    }),
+    now,
+    inboxLeaseMs: 1000,
+    inboxHeartbeatIntervalMs: 50
+  });
+
+  assert.equal(handlerAborted, true);
+  assert.equal(result.acknowledged, false);
+  assert.equal(result.reason, "inbox_lease_lost");
+  assert.equal(completedInbox, false);
+
+  const task = native.prepare(
+    "SELECT status, recovery_state, output_data FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(task.status, "failed");
+  assert.equal(task.recovery_state, "awaiting_reconciliation");
+  assert.equal(task.output_data, null);
+
+  const inbox = native.prepare(
+    "SELECT state, lease_token FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(message.eventId);
+  assert.equal(inbox.state, "processing");
+  assert.equal(inbox.lease_token, "i".repeat(48));
+  native.close();
+});

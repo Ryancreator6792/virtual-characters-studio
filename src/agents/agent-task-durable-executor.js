@@ -103,7 +103,8 @@ export async function runAllowlistedDurableAgentTask({
   now = Date.now(),
   clock = () => Date.now(),
   leaseDurationMs = 60000,
-  heartbeatIntervalMs = Math.max(250, Math.floor(leaseDurationMs / 3))
+  heartbeatIntervalMs = Math.max(250, Math.floor(leaseDurationMs / 3)),
+  signal: externalSignal
 } = {}) {
   if (!db || typeof db.prepare !== "function") {
     throw new Error("A valid D1 database is required.");
@@ -217,6 +218,12 @@ export async function runAllowlistedDurableAgentTask({
   let leaseLost = false;
   let heartbeatPending = null;
   const heartbeatController = new AbortController();
+  const abortFromCaller = () => heartbeatController.abort();
+  if (externalSignal?.aborted) {
+    heartbeatController.abort();
+  } else if (externalSignal && typeof externalSignal.addEventListener === "function") {
+    externalSignal.addEventListener("abort", abortFromCaller, { once: true });
+  }
   const heartbeatTimer = setInterval(() => {
     if (leaseLost || heartbeatPending) return;
     heartbeatPending = (async () => {
@@ -267,7 +274,9 @@ export async function runAllowlistedDurableAgentTask({
     const outputData = await handler(context);
     clearInterval(heartbeatTimer);
     if (heartbeatPending) await heartbeatPending;
-    if (leaseLost) throw new Error("Durable task lease was lost during execution.");
+    if (leaseLost || heartbeatController.signal.aborted) {
+      throw new Error("Durable task execution was aborted or its lease was lost.");
+    }
     const completed = await completeAgentTaskWithLease({
       db,
       ...leaseIdentity,
@@ -298,6 +307,9 @@ export async function runAllowlistedDurableAgentTask({
     }
   } finally {
     clearInterval(heartbeatTimer);
+    if (externalSignal && typeof externalSignal.removeEventListener === "function") {
+      externalSignal.removeEventListener("abort", abortFromCaller);
+    }
   }
 }
 

@@ -60,6 +60,7 @@ export async function consumeAgentTaskQueueMessage({
 
   let inboxLeaseLost = false;
   let heartbeatPending = null;
+  const executionController = new AbortController();
   const heartbeatTimer = setInterval(() => {
     if (inboxLeaseLost || heartbeatPending) return;
     heartbeatPending = (async () => {
@@ -69,9 +70,13 @@ export async function consumeAgentTaskQueueMessage({
         idempotencyKey: envelope.idempotencyKey,
         leaseToken: reservation.leaseToken, now: now(), leaseMs: inboxLeaseMs
       });
-      if (renewed !== true) inboxLeaseLost = true;
+      if (renewed !== true) {
+        inboxLeaseLost = true;
+        executionController.abort();
+      }
     } catch {
       inboxLeaseLost = true;
+      executionController.abort();
     } finally {
       heartbeatPending = null;
     }
@@ -79,16 +84,24 @@ export async function consumeAgentTaskQueueMessage({
   }, inboxHeartbeatIntervalMs);
 
   let execution;
+  let executionFailed = false;
   try {
-    execution = await executeTask({ taskId: envelope.taskId, agentId: trusted.agentId });
+    execution = await executeTask({
+      taskId: envelope.taskId,
+      agentId: trusted.agentId,
+      signal: executionController.signal
+    });
   } catch {
-    return { acknowledged: false, processed: false, reason: "execution_outcome_unknown" };
+    executionFailed = true;
   } finally {
     clearInterval(heartbeatTimer);
     if (heartbeatPending) await heartbeatPending;
   }
   if (inboxLeaseLost) {
     return { acknowledged: false, processed: false, reason: "inbox_lease_lost" };
+  }
+  if (executionFailed) {
+    return { acknowledged: false, processed: false, reason: "execution_outcome_unknown" };
   }
 
   const terminal = execution?.executed === true ||
