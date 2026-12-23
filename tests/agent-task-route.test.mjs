@@ -332,6 +332,27 @@ test("creates a queued task", async () => {
   assert.equal(metrics.taskCount, 1);
 });
 
+test("durable mode rejects root task creation until atomic idempotent outbox creation is available", async () => {
+  const { env, metrics } = createEnv();
+  env.DURABLE_AGENT_EXECUTOR_ENABLED = "true";
+
+  const response = await handleAgentTaskRoute(
+    request("/api/agent-tasks", "POST", {
+      agentId: "scriptwriter",
+      taskType: "write_script",
+      inputData: { topic: "Must not create through legacy path" }
+    }),
+    env
+  );
+  const result = await body(response);
+
+  assert.equal(response.status, 409);
+  assert.equal(result.reason, "durable_mode_root_task_creation_not_ready");
+  assert.equal(metrics.queryCount, 0);
+  assert.equal(metrics.taskCount, 0);
+  assert.equal(metrics.aiCalls, 0);
+});
+
 test("uses production manager as fixed creator", async () => {
   const { env } = createEnv();
 
