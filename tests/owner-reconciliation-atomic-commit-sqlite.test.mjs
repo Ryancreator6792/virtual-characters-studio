@@ -343,6 +343,22 @@ test("committed receipt replay requires the exact original evidence tuple", asyn
     assert.equal(mismatch.replayed, false);
     assert.equal(mismatch.reason, "approval_tuple_mismatch");
     assert.equal(batchCalls, 0);
+
+    for (const invalidAction of [
+      { ...action, taskId: task.id + 1 },
+      { ...action, effectId: effect.id + 1 },
+      { ...action, operationKey: "different-operation" },
+      { ...action, requestFingerprint: "a".repeat(64) }
+    ]) {
+      const rejected = await commit({
+        db: guardedDb,
+        ...args({ action: invalidAction })
+      });
+      assert.equal(rejected.committed, false);
+      assert.equal(rejected.replayed, false);
+      assert.equal(rejected.reason, "action_tuple_mismatch");
+    }
+    assert.equal(batchCalls, 0);
     assertCommittedState(connection.sqlite);
 
     const exactReplay = await commit({ db: connection.db, ...args() });

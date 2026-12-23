@@ -53,7 +53,14 @@ function replayResult(prior, resolution) {
 async function findCommittedReceipt({ db, principal, task, effect, approval, action }) {
   if (!verifiedOwner(principal) || !task || !effect || !approval || !action ||
       !Number.isSafeInteger(task.id) || !Number.isSafeInteger(effect.id) ||
-      typeof approval.approvalId !== "string") return null;
+      typeof approval.approvalId !== "string" ||
+      effect.taskId !== task.id ||
+      action.taskId !== task.id || action.effectId !== effect.id ||
+      action.operationKey !== effect.operationKey ||
+      action.requestFingerprint !== effect.requestFingerprint ||
+      !["applied", "not_applied"].includes(action.resolution) ||
+      typeof action.evidenceDigest !== "string" ||
+      !/^[0-9a-f]{64}$/.test(action.evidenceDigest)) return null;
   const target = action.resolution === "applied" ? "reconciled_applied" : "reconciled_not_applied";
   return db.prepare(`
     SELECT resolution_commit.approval_id, resolution_commit.task_id, resolution_commit.effect_id, resolution_commit.resolution,
@@ -70,6 +77,12 @@ async function findCommittedReceipt({ db, principal, task, effect, approval, act
     JOIN agent_task_effects effect_row
       ON effect_row.id = resolution_commit.effect_id AND effect_row.task_id = resolution_commit.task_id
     WHERE resolution_commit.approval_id = ?
+      AND approval.task_id = resolution_commit.task_id
+      AND approval.effect_id = resolution_commit.effect_id
+      AND approval.resolution = resolution_commit.resolution
+      AND approval.operation_key = resolution_commit.operation_key
+      AND approval.request_fingerprint = resolution_commit.request_fingerprint
+      AND approval.evidence_digest = resolution_commit.evidence_digest
       AND resolution_commit.task_id = ? AND resolution_commit.effect_id = ?
       AND resolution_commit.resolution = ?
       AND resolution_commit.operation_key = ?
@@ -90,6 +103,8 @@ async function findCommittedReceipt({ db, principal, task, effect, approval, act
       AND reconciliation_audit.actor_id = 'owner'
       AND reconciliation_audit.generation = resolution_commit.lease_generation
       AND effect_row.state = ?
+      AND effect_row.operation_key = resolution_commit.operation_key
+      AND effect_row.request_fingerprint = resolution_commit.request_fingerprint
   `).bind(approval.approvalId, task.id, effect.id, action.resolution,
     effect.operationKey, effect.requestFingerprint, action.evidenceDigest, target).first();
 }
