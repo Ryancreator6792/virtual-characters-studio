@@ -222,3 +222,24 @@ test("not-applied outcome remains quarantined and never resumes task or retries"
       { status: "failed", recovery_state: "awaiting_reconciliation" });
   } finally { sqlite.close(); fixture.cleanup(); }
 });
+
+
+test("atomic owner commit rolls back when the reconciliation audit event ID collides", async () => {
+  const fixture = createFixture(), { sqlite, db } = fixture.open();
+  try {
+    sqlite.prepare(`
+      INSERT INTO agent_task_reconciliation_audit
+        (event_id, task_id, actor_id, event_type, generation, expires_at, observed_at)
+      VALUES (?, 42, 'owner', 'lease_claimed', 4, '2026-12-22T14:05:00.000Z', ?)
+    `).run(eventIdFactory(), now);
+
+    await assert.rejects(() => commit({ db, ...args() }), /UNIQUE constraint failed/);
+
+    assert.equal(sqlite.prepare("SELECT consumed_at FROM owner_reconciliation_approvals WHERE approval_id=?").get(approval.approvalId).consumed_at, null);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_approval_audit").get().n, 0);
+    assert.equal(sqlite.prepare("SELECT state FROM agent_task_effects WHERE id=1").get().state, "unknown");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agent_task_reconciliation_audit WHERE event_type='effect_resolved'").get().n, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_resolution_commits").get().n, 0);
+    assert.equal(sqlite.prepare("SELECT lease_token FROM agent_task_reconciliation_leases WHERE task_id=42").get().lease_token, token);
+  } finally { sqlite.close(); fixture.cleanup(); }
+});
