@@ -173,3 +173,27 @@ test("aborts in-flight execution and refuses inbox completion after lease renewa
   assert.equal(result.reason, "inbox_lease_lost");
   assert.equal(completed, false);
 });
+
+test("aborts execution and leaves the Queue message retryable when inbox heartbeat renewal throws", async () => {
+  let completed = false;
+  let observedAbort = false;
+  const d = deps({
+    renewInbox: async () => { throw new Error("transient inbox renewal failure"); },
+    executeTask: async ({ signal }) => {
+      await new Promise(resolve => {
+        if (signal.aborted) return resolve();
+        signal.addEventListener("abort", resolve, { once: true });
+      });
+      observedAbort = signal.aborted;
+      return { executed: true, task: { status: "completed" } };
+    },
+    completeInbox: async () => { completed = true; return true; }
+  });
+  const result = await consumeAgentTaskQueueMessage({
+    message, ...d, inboxLeaseMs: 1000, inboxHeartbeatIntervalMs: 50
+  });
+  assert.equal(observedAbort, true);
+  assert.equal(result.acknowledged, false);
+  assert.equal(result.reason, "inbox_lease_lost");
+  assert.equal(completed, false);
+});
