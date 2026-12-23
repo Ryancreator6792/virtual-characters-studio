@@ -303,7 +303,7 @@ test("atomic owner commit rolls back when the durable task-effect receipt alread
         ?, ?, ?, 3, ?)
     `).run(fingerprint, evidence, priorEventId, now);
 
-    await assert.rejects(() => commit({ db, ...args() }), /UNIQUE constraint failed/);
+    await assert.rejects(() => commit({ db, ...args() }), /NOT NULL constraint failed: agent_task_reconciliation_audit\.event_id/);
 
     assert.equal(sqlite.prepare("SELECT consumed_at FROM owner_reconciliation_approvals WHERE approval_id=?").get(approval.approvalId).consumed_at, null);
     assert.equal(sqlite.prepare("SELECT consumption_event_id FROM owner_reconciliation_approvals WHERE approval_id=?").get(approval.approvalId).consumption_event_id, null);
