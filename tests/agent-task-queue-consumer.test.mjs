@@ -5,7 +5,7 @@ import { consumeAgentTaskQueueMessage } from "../src/agents/agent-task-queue-con
 const message = {
   eventId: "evt_consumer_test_0001", taskId: 12,
   idempotencyKey: "task:12:dispatch:v1", eventType: "agent_task_dispatch",
-  payloadJson: JSON.stringify({ version: 1 })
+  payloadJson: JSON.stringify({ version: 1, taskId: 12, eventId: "evt_consumer_test_0001" })
 };
 function deps(overrides = {}) {
   const calls = [];
