@@ -29,7 +29,7 @@ function setup() {
   native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES (?, ?, ?)")
     .run("evt_orchestrator_0001", 1, "task_ready");
   native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run("evt_orchestrator_0001", 1, "task:1:dispatch:v1", "agent_task_dispatch", JSON.stringify({ version: 1 }), "2026-12-19T10:00:00.000Z");
+    .run("evt_orchestrator_0001", 1, "task:1:dispatch:v1", "agent_task_dispatch", JSON.stringify({ version: 1, taskId: 1, eventId: "evt_orchestrator_0001" }), "2026-12-19T10:00:00.000Z");
   return { native, db: new D1Adapter(native) };
 }
 const fixedCrypto = { getRandomValues(bytes) { bytes.fill(9); return bytes; } };
@@ -62,7 +62,7 @@ test("publishes stable dedupe identity then fenced-acknowledges without exposing
     taskId: 1,
     idempotencyKey: "task:1:dispatch:v1",
     eventType: "agent_task_dispatch",
-    payloadJson: '{"version":1}'
+    payloadJson: '{"version":1,"taskId":1,"eventId":"evt_orchestrator_0001"}'
   });
   assert.equal(Object.hasOwn(envelope, "lease_token"), false);
   assert.equal(result.dispatched, true);
