@@ -121,7 +121,8 @@ test("delivery moves to dead letter at the configured attempt limit", async () =
   const claim = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", cryptoProvider: fixedCrypto });
   const released = await releaseAgentTaskOutboxForRetry({
     db, eventId: claim.event_id, leaseToken: claim.lease_token,
-    now: "2026-12-19T10:00:01.000Z", retryAt: "2026-12-19T10:01:00.000Z", maxAttempts: 8
+    now: "2026-12-19T10:00:01.000Z", retryAt: "2026-12-19T10:01:00.000Z", maxAttempts: 8,
+    cryptoProvider: fixedCrypto
   });
   assert.equal(released, true);
   assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
