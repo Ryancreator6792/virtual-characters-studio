@@ -903,10 +903,7 @@ export async function runAgentTask({
 
   // Server-side opt-in only. The durable executor is dispatched before the
   // legacy claim so a task can never be claimed by both execution paths.
-  if (
-    env?.DURABLE_AGENT_EXECUTOR_ENABLED === "true" &&
-    DURABLE_OBSERVER_TASK_TYPES.includes(existingTask.taskType)
-  ) {
+  if (env?.DURABLE_AGENT_EXECUTOR_ENABLED === "true") {
     return runAllowlistedDurableAgentTask({
       db,
       env,
