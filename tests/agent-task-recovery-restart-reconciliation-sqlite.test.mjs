@@ -650,3 +650,68 @@ test("committed recovery audit receipt and quarantine survive a subsequent proce
     fixture.cleanup();
   }
 });
+
+
+test("recovery audit receipt identity and append-only fields survive process restart", async () => {
+  const fixture = createFixture();
+  let connection = fixture.open();
+  try {
+    await seedEffect(connection.db, "dispatching");
+    const recovered = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: connection.db, taskId: 102, agentId: "system_observer",
+      now, eventIdFactory
+    });
+    assert.equal(recovered.recovered, true);
+    assert.equal(recovered.auditEventId, "c".repeat(32));
+
+    const expectedReceipt = {
+      event_id: "c".repeat(32),
+      task_id: 102,
+      agent_id: "system_observer",
+      stage: "recover",
+      decision: "awaiting_reconciliation",
+      reason_code: "reconciliation_required",
+      observed_at: now
+    };
+    const receiptBeforeRestart = connection.sqlite.prepare(`
+      SELECT event_id, task_id, agent_id, stage, decision, reason_code, observed_at
+      FROM agent_task_recovery_audit WHERE task_id = 102
+    `).get();
+    assert.deepEqual({ ...receiptBeforeRestart }, expectedReceipt);
+
+    connection.sqlite.close();
+    connection = fixture.open();
+
+    const receiptAfterRestart = connection.sqlite.prepare(`
+      SELECT event_id, task_id, agent_id, stage, decision, reason_code, observed_at
+      FROM agent_task_recovery_audit WHERE task_id = 102
+    `).get();
+    assert.deepEqual({ ...receiptAfterRestart }, expectedReceipt);
+
+    assert.throws(() => connection.sqlite.prepare(`
+      UPDATE agent_task_recovery_audit
+      SET decision = 'reclaim_ready'
+      WHERE event_id = ?
+    `).run(expectedReceipt.event_id), /append-only/);
+    assert.throws(() => connection.sqlite.prepare(`
+      DELETE FROM agent_task_recovery_audit WHERE event_id = ?
+    `).run(expectedReceipt.event_id), /append-only/);
+
+    const receiptAfterRejectedMutation = connection.sqlite.prepare(`
+      SELECT event_id, task_id, agent_id, stage, decision, reason_code, observed_at
+      FROM agent_task_recovery_audit WHERE task_id = 102
+    `).get();
+    assert.deepEqual({ ...receiptAfterRejectedMutation }, expectedReceipt);
+
+    const evidence = await verifyAgentTaskRecoveryEvidence({
+      db: connection.db, taskId: 102
+    });
+    assert.equal(evidence.verified, true);
+    assert.equal(evidence.effectCount, 1);
+    assert.equal(evidence.auditCount, 1);
+    assert.deepEqual(evidence.issues, []);
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
