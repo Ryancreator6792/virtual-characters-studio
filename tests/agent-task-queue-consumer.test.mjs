@@ -19,6 +19,7 @@ function deps(overrides = {}) {
       calls.push(["reserve", identity]);
       return { reserved: true, leaseToken: "a".repeat(48) };
     },
+    renewInbox: async identity => { calls.push(["renew", identity]); return true; },
     completeInbox: async identity => { calls.push(["complete", identity]); return true; },
     executeTask: async identity => {
       calls.push(["execute", identity]);
@@ -82,4 +83,41 @@ test("rejects transport envelopes that try to add an agent identity", async () =
   });
   assert.equal(result.reason, "envelope_shape_invalid");
   assert.equal(d.calls.length, 0);
+});
+
+
+test("renews the inbox lease while a long-running execution is in flight", async () => {
+  const d = deps({
+    executeTask: async () => {
+      await new Promise(resolve => setTimeout(resolve, 850));
+      return { executed: true, task: { status: "completed" } };
+    }
+  });
+  const result = await consumeAgentTaskQueueMessage({
+    message, ...d,
+    now: () => new Date().toISOString(),
+    inboxLeaseMs: 1000,
+    inboxHeartbeatIntervalMs: 100
+  });
+  assert.equal(result.acknowledged, true);
+  assert.equal(result.executed, true);
+  assert.ok(d.calls.filter(call => call[0] === "renew").length >= 2);
+});
+
+test("does not acknowledge execution after inbox lease renewal is lost", async () => {
+  let completed = false;
+  const d = deps({
+    renewInbox: async () => false,
+    executeTask: async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return { executed: true, task: { status: "completed" } };
+    },
+    completeInbox: async () => { completed = true; return true; }
+  });
+  const result = await consumeAgentTaskQueueMessage({
+    message, ...d, inboxLeaseMs: 1000, inboxHeartbeatIntervalMs: 50
+  });
+  assert.equal(result.acknowledged, false);
+  assert.equal(result.reason, "inbox_lease_lost");
+  assert.equal(completed, false);
 });
