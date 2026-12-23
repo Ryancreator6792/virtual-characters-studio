@@ -355,3 +355,101 @@ test("prevents a stale publisher from acknowledging after an expired lease is re
   assert.equal(cryptoCalls, 2);
   native.close();
 });
+
+
+test("prevents a stale failed publisher from releasing a reclaimed lease for retry", async () => {
+  const { native, db } = setup();
+  let firstNow = now;
+  const secondNow = "2026-12-19T10:00:30.001Z";
+  let cryptoCalls = 0;
+  const rotatingCrypto = {
+    getRandomValues(bytes) {
+      cryptoCalls += 1;
+      bytes.fill(cryptoCalls === 1 ? 9 : 8);
+      return bytes;
+    },
+    subtle: webcrypto.subtle
+  };
+
+  let rejectFirstPublish;
+  let signalFirstPublishStarted;
+  const firstPublishStarted = new Promise(resolve => {
+    signalFirstPublishStarted = resolve;
+  });
+  const firstPublish = new Promise((resolve, reject) => {
+    rejectFirstPublish = reject;
+  });
+
+  let releaseSecondPublish;
+  let signalSecondPublishStarted;
+  const secondPublishStarted = new Promise(resolve => {
+    signalSecondPublishStarted = resolve;
+  });
+  const secondPublish = new Promise(resolve => {
+    releaseSecondPublish = resolve;
+  });
+
+  const firstDispatch = dispatchNextAgentTaskOutbox({
+    db,
+    now,
+    clock: () => firstNow,
+    retryAt,
+    cryptoProvider: rotatingCrypto,
+    publish: async () => {
+      signalFirstPublishStarted();
+      await firstPublish;
+    }
+  });
+
+  await firstPublishStarted;
+  const secondDispatch = dispatchNextAgentTaskOutbox({
+    db,
+    now: secondNow,
+    clock: () => secondNow,
+    retryAt,
+    cryptoProvider: rotatingCrypto,
+    publish: async () => {
+      signalSecondPublishStarted();
+      await secondPublish;
+    }
+  });
+
+  await secondPublishStarted;
+  firstNow = "2026-12-19T10:00:31.001Z";
+  rejectFirstPublish(new Error("late transport failure"));
+  const firstResult = await firstDispatch;
+
+  assert.deepEqual(firstResult, {
+    dispatched: false,
+    reason: "lease_lost",
+    eventId: "evt_orchestrator_0001",
+    attemptCount: 1
+  });
+  const claimedRow = native.prepare(
+    "SELECT delivery_state, lease_token, lease_expires_at, attempt_count, available_at FROM agent_task_outbox"
+  ).get();
+  assert.equal(claimedRow.delivery_state, "delivering");
+  assert.equal(claimedRow.lease_token, "08".repeat(24));
+  assert.equal(claimedRow.lease_expires_at, "2026-12-19T10:01:00.001Z");
+  assert.equal(claimedRow.attempt_count, 2);
+  assert.equal(claimedRow.available_at, "2026-12-19T10:00:00.000Z");
+
+  releaseSecondPublish();
+  const secondResult = await secondDispatch;
+  assert.deepEqual(secondResult, {
+    dispatched: true,
+    acknowledged: true,
+    reason: "delivered",
+    eventId: "evt_orchestrator_0001",
+    attemptCount: 2
+  });
+  assert.equal(cryptoCalls, 2);
+  const finalRow = native.prepare(
+    "SELECT delivery_state, lease_token, lease_expires_at, attempt_count FROM agent_task_outbox"
+  ).get();
+  assert.equal(finalRow.delivery_state, "delivered");
+  assert.equal(finalRow.lease_token, null);
+  assert.equal(finalRow.lease_expires_at, null);
+  assert.equal(finalRow.attempt_count, 2);
+  native.close();
+});
