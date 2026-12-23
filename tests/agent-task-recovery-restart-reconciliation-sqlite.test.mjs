@@ -402,3 +402,91 @@ test("concurrent exhausted retry recovery after restart dead-letters once with o
     fixture.cleanup();
   }
 });
+
+
+test("concurrent recovery after restart preserves lease and journal through audit outage then recovers once", async () => {
+  const fixture = createFixture();
+  let setup = fixture.open();
+  let recoveryA;
+  let recoveryB;
+  try {
+    await seedEffect(setup.db, "dispatching");
+    setup.sqlite.exec(`
+      CREATE TRIGGER reject_recovery_audit
+      BEFORE INSERT ON agent_task_recovery_audit
+      BEGIN SELECT RAISE(ABORT, 'synthetic audit outage'); END;
+    `);
+    setup.sqlite.close();
+    setup = null;
+    recoveryA = fixture.open();
+    recoveryB = fixture.open();
+
+    const failed = await Promise.allSettled([
+      recoverExpiredAgentTaskLeaseWithAtomicAudit({
+        db: recoveryA.db, taskId: 102, agentId: "system_observer",
+        now, eventIdFactory
+      }),
+      recoverExpiredAgentTaskLeaseWithAtomicAudit({
+        db: recoveryB.db, taskId: 102, agentId: "system_observer",
+        now, eventIdFactory
+      })
+    ]);
+    assert.equal(failed.filter(result => result.status === "rejected").length, 2);
+
+    const unchanged = readTask(recoveryA.sqlite);
+    assert.equal(unchanged.status, "processing");
+    assert.equal(unchanged.recovery_state, "ready");
+    assert.equal(unchanged.lease_generation, 4);
+    assert.equal(unchanged.lease_token, leaseToken);
+    assert.equal(readAudit(recoveryA.sqlite).length, 0);
+    const unchangedEffect = recoveryA.sqlite.prepare(
+      "SELECT * FROM agent_task_effects WHERE task_id = 102"
+    ).get();
+    assert.equal(unchangedEffect.state, "dispatching");
+    assert.equal(unchangedEffect.last_lease_generation, 4);
+
+    recoveryA.sqlite.exec("DROP TRIGGER reject_recovery_audit");
+    const recovered = await Promise.all([
+      recoverExpiredAgentTaskLeaseWithAtomicAudit({
+        db: recoveryA.db, taskId: 102, agentId: "system_observer",
+        now, eventIdFactory
+      }),
+      recoverExpiredAgentTaskLeaseWithAtomicAudit({
+        db: recoveryB.db, taskId: 102, agentId: "system_observer",
+        now, eventIdFactory
+      })
+    ]);
+    assert.equal(recovered.filter(result => result.recovered).length, 1);
+    assert.equal(recovered.filter(result => !result.recovered).length, 1);
+    const winner = recovered.find(result => result.recovered);
+    const loser = recovered.find(result => !result.recovered);
+    assert.equal(winner.decision, "awaiting_reconciliation");
+    assert.equal(winner.retryScheduled, false);
+    assert.equal(loser.reason, "lease_changed_or_already_recovered");
+
+    const task = readTask(recoveryA.sqlite);
+    assert.equal(task.status, "failed");
+    assert.equal(task.recovery_state, "awaiting_reconciliation");
+    assert.equal(task.lease_generation, 5);
+    assert.equal(task.lease_token, null);
+    assert.equal(readAudit(recoveryA.sqlite).length, 1);
+    const effect = recoveryA.sqlite.prepare(
+      "SELECT * FROM agent_task_effects WHERE task_id = 102"
+    ).get();
+    assert.equal(effect.state, "unknown");
+    assert.equal(effect.last_lease_generation, 5);
+
+    const evidence = await verifyAgentTaskRecoveryEvidence({
+      db: recoveryB.db, taskId: 102
+    });
+    assert.equal(evidence.verified, true);
+    assert.equal(evidence.effectCount, 1);
+    assert.equal(evidence.auditCount, 1);
+    assert.deepEqual(evidence.issues, []);
+  } finally {
+    try { setup?.sqlite.close(); } catch {}
+    try { recoveryA?.sqlite.close(); } catch {}
+    try { recoveryB?.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
