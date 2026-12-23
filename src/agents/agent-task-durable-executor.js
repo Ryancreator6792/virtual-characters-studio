@@ -117,6 +117,10 @@ export async function runAllowlistedDurableAgentTask({
     throw new Error("A server-side handler registry is required.");
   }
 
+  if (!Number.isSafeInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 10 || heartbeatIntervalMs >= leaseDurationMs) {
+    throw new Error("heartbeatIntervalMs must be at least 10 and shorter than leaseDurationMs.");
+  }
+
   const existingTask = await loadTask({ db, taskId: id });
   if (!existingTask) {
     return { executed: false, reason: "task_not_found", task: null };
@@ -208,10 +212,6 @@ export async function runAllowlistedDurableAgentTask({
     } catch {
       return { executed: false, reason: "durable_lease_lost", taskId: id };
     }
-  }
-
-  if (!Number.isSafeInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 10 || heartbeatIntervalMs >= leaseDurationMs) {
-    throw new Error("heartbeatIntervalMs must be at least 10 and shorter than leaseDurationMs.");
   }
 
   let leaseLost = false;
