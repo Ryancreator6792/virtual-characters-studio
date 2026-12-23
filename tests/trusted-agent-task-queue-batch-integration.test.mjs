@@ -21,6 +21,10 @@ const inboxMigration = fs.readFileSync(
   new URL("../migrations/0007_durable_agent_task_queue_inbox.sql", import.meta.url),
   "utf8"
 );
+const effectJournalMigration = fs.readFileSync(
+  new URL("../migrations/0008_durable_agent_task_effect_journal.sql", import.meta.url),
+  "utf8"
+);
 const fixedNow = "2026-12-19T16:00:00.000Z";
 
 class Statement {
