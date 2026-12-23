@@ -267,3 +267,73 @@ test("concurrent atomic recovery after restart commits one quarantine transition
     fixture.cleanup();
   }
 });
+
+
+test("concurrent safe retry recovery after restart queues one retry and writes one audit receipt", async () => {
+  const fixture = createFixture();
+  let setup = fixture.open();
+  let recoveryA;
+  let recoveryB;
+  try {
+    await seedEffect(setup.db, "prepared");
+    setup.sqlite.close();
+    setup = null;
+    recoveryA = fixture.open();
+    recoveryB = fixture.open();
+
+    const results = await Promise.all([
+      recoverExpiredAgentTaskLeaseWithAtomicAudit({
+        db: recoveryA.db, taskId: 102, agentId: "system_observer",
+        now, random: () => 0.5, eventIdFactory
+      }),
+      recoverExpiredAgentTaskLeaseWithAtomicAudit({
+        db: recoveryB.db, taskId: 102, agentId: "system_observer",
+        now, random: () => 0.5, eventIdFactory
+      })
+    ]);
+
+    assert.equal(results.filter(result => result.recovered).length, 1);
+    assert.equal(results.filter(result => !result.recovered).length, 1);
+    const winner = results.find(result => result.recovered);
+    const loser = results.find(result => !result.recovered);
+    assert.equal(winner.decision, "reclaim_ready");
+    assert.equal(winner.retryScheduled, true);
+    assert.equal(winner.sideEffectOutcome, "not_started");
+    assert.equal(loser.reason, "lease_changed_or_already_recovered");
+
+    const task = readTask(recoveryA.sqlite);
+    assert.equal(task.status, "queued");
+    assert.equal(task.recovery_state, "retry_wait");
+    assert.equal(task.lease_generation, 5);
+    assert.equal(task.lease_token, null);
+    assert.equal(task.next_attempt_at, winner.nextAttemptAt);
+    assert.equal(readAudit(recoveryA.sqlite).length, 1);
+
+    const effect = recoveryA.sqlite.prepare(
+      "SELECT * FROM agent_task_effects WHERE task_id = 102"
+    ).get();
+    assert.equal(effect.state, "prepared");
+    assert.equal(effect.last_lease_generation, 4);
+
+    const evidence = await verifyAgentTaskRecoveryEvidence({
+      db: recoveryB.db, taskId: 102
+    });
+    assert.equal(evidence.verified, true);
+    assert.equal(evidence.effectCount, 1);
+    assert.equal(evidence.auditCount, 1);
+    assert.deepEqual(evidence.issues, []);
+
+    const repeated = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: recoveryB.db, taskId: 102, agentId: "system_observer",
+      now, eventIdFactory
+    });
+    assert.equal(repeated.recovered, false);
+    assert.equal(repeated.reason, "task_not_recovery_eligible");
+    assert.equal(readAudit(recoveryA.sqlite).length, 1);
+  } finally {
+    try { setup?.sqlite.close(); } catch {}
+    try { recoveryA?.sqlite.close(); } catch {}
+    try { recoveryB?.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
