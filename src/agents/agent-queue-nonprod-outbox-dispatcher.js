@@ -4,11 +4,21 @@ import { createCloudflareAgentQueueOutboxPublisher } from "./cloudflare-agent-qu
 const MAX_BATCH_SIZE = 10;
 const MAX_ATTEMPTS = 8;
 
-function boundedRetryAt({ attemptCount, now }) {
+function boundedRetryAt({ attemptCount, now, random }) {
   if (!Number.isSafeInteger(attemptCount) || attemptCount < 1 || attemptCount > MAX_ATTEMPTS) {
     throw new Error("Outbox attempt count is outside the retry policy.");
   }
-  const delaySeconds = Math.min(900, 30 * (2 ** (attemptCount - 1)));
+  if (typeof random !== "function") {
+    throw new Error("A retry jitter source is required.");
+  }
+  const sample = random();
+  if (!Number.isFinite(sample) || sample < 0 || sample >= 1) {
+    throw new Error("Retry jitter source must return a number in [0, 1).");
+  }
+  const exponentialSeconds = Math.min(900, 30 * (2 ** (attemptCount - 1)));
+  // Equal-jitter backoff avoids synchronized retry bursts while retaining
+  // a predictable lower bound and the existing 15-minute maximum delay.
+  const delaySeconds = Math.floor(exponentialSeconds * (0.5 + sample * 0.5));
   return new Date(Date.parse(now) + delaySeconds * 1000).toISOString();
 }
 
@@ -20,6 +30,7 @@ export function createNonprodAgentQueueOutboxDispatcher({
   env,
   dispatch = dispatchNextAgentTaskOutbox,
   clock = () => new Date().toISOString(),
+  retryRandom = Math.random,
   maxBatchSize = MAX_BATCH_SIZE
 } = {}) {
   if (!env?.DB || typeof env.DB.prepare !== "function") {
@@ -28,8 +39,8 @@ export function createNonprodAgentQueueOutboxDispatcher({
   if (!env?.AGENT_TASK_QUEUE || typeof env.AGENT_TASK_QUEUE.send !== "function") {
     throw new Error("A valid Nonprod Queue producer binding is required.");
   }
-  if (typeof dispatch !== "function" || typeof clock !== "function") {
-    throw new Error("Trusted dispatch and clock functions are required.");
+  if (typeof dispatch !== "function" || typeof clock !== "function" || typeof retryRandom !== "function") {
+    throw new Error("Trusted dispatch, clock, and retry jitter functions are required.");
   }
   if (!Number.isSafeInteger(maxBatchSize) || maxBatchSize < 1 || maxBatchSize > MAX_BATCH_SIZE) {
     throw new Error("maxBatchSize must be between 1 and 10.");
@@ -46,7 +57,8 @@ export function createNonprodAgentQueueOutboxDispatcher({
       const outcome = await dispatch({
         db: env.DB,
         publish,
-        retryAt: boundedRetryAt,
+        retryAt: ({ attemptCount, eventId, now: retryNow }) =>
+          boundedRetryAt({ attemptCount, eventId, now: retryNow, random: retryRandom }),
         now,
         clock,
         maxAttempts: MAX_ATTEMPTS
