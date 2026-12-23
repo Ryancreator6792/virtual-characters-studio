@@ -360,3 +360,97 @@ test("persistent inbox deduplication prevents execution on a delayed redelivery"
   assert.equal(inbox.outcome, "executed");
   native.close();
 });
+
+test("reclaims an inbox reservation after consumer interruption before durable task execution", async () => {
+  const { native, db } = setup();
+  let inboxTokenNumber = 0;
+  let executionCalls = 0;
+  let currentTime = "2026-12-19T12:00:00.000Z";
+  const now = () => currentTime;
+  const loadTask = async ({ taskId }) => {
+    const row = await db.prepare(`
+      SELECT id, project_id, character_id, content_id, agent_role, task_type,
+        input_data, output_data, status, priority, attempts
+      FROM agent_tasks WHERE id = ? LIMIT 1
+    `).bind(taskId).first();
+    if (!row) return null;
+    return {
+      id: row.id, projectId: row.project_id, characterId: row.character_id,
+      contentId: row.content_id, agentId: row.agent_role, taskType: row.task_type,
+      inputData: JSON.parse(row.input_data), outputData: null,
+      status: row.status, priority: row.priority, attempts: row.attempts
+    };
+  };
+  const dependencies = {
+    loadTrustedDispatch: async () => ({ taskId: 1, agentId: "system_observer" }),
+    reserveInbox: identity => reserveAgentTaskQueueInbox({
+      db, ...identity, now: now(), leaseMs: 1000,
+      tokenFactory: () => (++inboxTokenNumber).toString().padStart(48, "0")
+    }),
+    renewInbox: identity => renewAgentTaskQueueInbox({
+      db, ...identity, now: now(), leaseMs: 1000
+    }),
+    completeInbox: identity => completeAgentTaskQueueInbox({
+      db, ...identity, now: now()
+    }),
+    now,
+    inboxLeaseMs: 1000,
+    inboxHeartbeatIntervalMs: 100,
+    executeTask: async identity => {
+      executionCalls += 1;
+      if (executionCalls === 1) {
+        throw new Error("simulated consumer interruption before durable claim");
+      }
+      return runAllowlistedDurableAgentTask({
+        db, ...identity, loadTask,
+        handlers: {
+          task_queue_summary: async () => ({ recovered: true })
+        },
+        now: Date.now(),
+        clock: () => Date.now(),
+        leaseDurationMs: 1000,
+        heartbeatIntervalMs: 100
+      });
+    }
+  };
+
+  const interrupted = await consumeAgentTaskQueueMessage({ message, ...dependencies });
+  assert.equal(interrupted.acknowledged, false);
+  assert.equal(interrupted.reason, "execution_outcome_unknown");
+  assert.equal(executionCalls, 1);
+
+  const interruptedTask = native.prepare(
+    "SELECT status, attempts FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(interruptedTask.status, "queued");
+  assert.equal(interruptedTask.attempts, 0);
+
+  const reservedInbox = native.prepare(
+    "SELECT state, lease_token, lease_expires_at, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(message.eventId);
+  assert.equal(reservedInbox.state, "processing");
+  assert.equal(reservedInbox.lease_token, "1".padStart(48, "0"));
+  assert.equal(reservedInbox.attempt_count, 1);
+
+  currentTime = "2026-12-19T12:00:01.001Z";
+  const recovered = await consumeAgentTaskQueueMessage({ message, ...dependencies });
+  assert.equal(recovered.acknowledged, true);
+  assert.equal(recovered.executed, true);
+  assert.equal(executionCalls, 2);
+
+  const finalTask = native.prepare(
+    "SELECT status, attempts, lease_token FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(finalTask.status, "completed");
+  assert.equal(finalTask.attempts, 1);
+  assert.equal(finalTask.lease_token, null);
+
+  const finalInbox = native.prepare(
+    "SELECT state, lease_token, attempt_count, outcome FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(message.eventId);
+  assert.equal(finalInbox.state, "processed");
+  assert.equal(finalInbox.lease_token, null);
+  assert.equal(finalInbox.attempt_count, 2);
+  assert.equal(finalInbox.outcome, "executed");
+  native.close();
+});
