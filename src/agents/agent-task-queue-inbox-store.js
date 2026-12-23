@@ -62,6 +62,29 @@ export async function reserveAgentTaskQueueInbox({
   return { reserved: false, reason: "inbox_busy" };
 }
 
+/** Renews only the current, still-live inbox reservation. Expired or reclaimed tokens cannot revive ownership. */
+export async function renewAgentTaskQueueInbox({
+  db, eventId, taskId, idempotencyKey, leaseToken,
+  now = new Date().toISOString(), leaseMs = 60000
+} = {}) {
+  validateDatabase(db);
+  const safeEventId = requiredText(eventId, "eventId", 128);
+  const safeKey = requiredText(idempotencyKey, "idempotencyKey", 256);
+  const safeToken = requiredText(leaseToken, "leaseToken", 128);
+  if (safeToken.length < 32) throw new Error("leaseToken is too short.");
+  if (!Number.isSafeInteger(taskId) || taskId < 1) throw new Error("taskId must be a positive integer.");
+  if (!Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 900000) throw new Error("leaseMs is invalid.");
+  const nowIso = validTime(now);
+  const expiresAt = new Date(Date.parse(nowIso) + leaseMs).toISOString();
+  const result = await db.prepare(`
+    UPDATE agent_task_queue_inbox
+    SET lease_expires_at = ?
+    WHERE event_id = ? AND task_id = ? AND idempotency_key = ?
+      AND state = 'processing' AND lease_token = ? AND lease_expires_at > ?
+  `).bind(expiresAt, safeEventId, taskId, safeKey, safeToken, nowIso).run();
+  return Number(result?.meta?.changes ?? 0) === 1;
+}
+
 export async function completeAgentTaskQueueInbox({
   db, eventId, taskId, idempotencyKey, leaseToken, outcome,
   now = new Date().toISOString()
