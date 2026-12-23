@@ -279,3 +279,79 @@ test("keeps the lease fenced when the post-failure retry clock is invalid", asyn
   assert.equal(row.attempt_count, 1);
   native.close();
 });
+
+
+test("prevents a stale publisher from acknowledging after an expired lease is reclaimed", async () => {
+  const { native, db } = setup();
+  let firstNow = now;
+  let secondNow = "2026-12-19T10:00:30.001Z";
+  let cryptoCalls = 0;
+  const rotatingCrypto = {
+    getRandomValues(bytes) {
+      cryptoCalls += 1;
+      bytes.fill(cryptoCalls === 1 ? 9 : 8);
+      return bytes;
+    },
+    subtle: webcrypto.subtle
+  };
+
+  let releaseFirstPublish;
+  let signalFirstPublishStarted;
+  const firstPublishStarted = new Promise(resolve => {
+    signalFirstPublishStarted = resolve;
+  });
+  const firstPublish = new Promise(resolve => {
+    releaseFirstPublish = resolve;
+  });
+
+  const firstDispatch = dispatchNextAgentTaskOutbox({
+    db,
+    now: firstNow,
+    clock: () => firstNow,
+    retryAt,
+    cryptoProvider: rotatingCrypto,
+    publish: async () => {
+      signalFirstPublishStarted();
+      await firstPublish;
+    }
+  });
+
+  await firstPublishStarted;
+  const secondDispatch = await dispatchNextAgentTaskOutbox({
+    db,
+    now: secondNow,
+    clock: () => secondNow,
+    retryAt,
+    cryptoProvider: rotatingCrypto,
+    publish: async () => {}
+  });
+
+  assert.deepEqual(secondDispatch, {
+    dispatched: true,
+    acknowledged: true,
+    reason: "delivered",
+    eventId: "evt_orchestrator_0001",
+    attemptCount: 2
+  });
+
+  firstNow = "2026-12-19T10:00:31.001Z";
+  releaseFirstPublish();
+  const firstResult = await firstDispatch;
+
+  assert.deepEqual(firstResult, {
+    dispatched: true,
+    acknowledged: false,
+    reason: "published_ack_lost",
+    eventId: "evt_orchestrator_0001",
+    attemptCount: 1
+  });
+  const row = native.prepare(
+    "SELECT delivery_state, lease_token, lease_expires_at, attempt_count FROM agent_task_outbox"
+  ).get();
+  assert.equal(row.delivery_state, "delivered");
+  assert.equal(row.lease_token, null);
+  assert.equal(row.lease_expires_at, null);
+  assert.equal(row.attempt_count, 2);
+  assert.equal(cryptoCalls, 2);
+  native.close();
+});
