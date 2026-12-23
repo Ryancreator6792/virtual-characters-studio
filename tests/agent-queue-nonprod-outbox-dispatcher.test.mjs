@@ -113,7 +113,7 @@ test("invalid retry jitter fails closed instead of scheduling an unsafe retry", 
   const run = createNonprodAgentQueueOutboxDispatcher({
     env: { DB: { prepare() {} }, AGENT_TASK_QUEUE: { async send() {} } },
     dispatch: async options => {
-      await assert.rejects(() => options.retryAt({
+      assert.throws(() => options.retryAt({
         attemptCount: 1,
         eventId: "event-jitter",
         now: "2026-12-20T12:00:00.000Z"
