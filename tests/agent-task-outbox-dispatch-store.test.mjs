@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { webcrypto } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
   claimNextAgentTaskOutbox,
@@ -18,10 +19,27 @@ class Statement {
     const result = this.db.prepare(this.sql).run(...this.values);
     return { meta: { changes: Number(result.changes) } };
   }
+  async all() {
+    return { results: this.db.prepare(this.sql).all(...this.values) };
+  }
 }
 class D1Adapter {
   constructor(native) { this.native = native; }
   prepare(sql) { return new Statement(this.native, sql); }
+  async batch(statements) {
+    this.native.exec("BEGIN");
+    try {
+      const results = statements.map(statement => {
+        const result = this.native.prepare(statement.sql).run(...statement.values);
+        return { meta: { changes: Number(result.changes) } };
+      });
+      this.native.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.native.exec("ROLLBACK");
+      throw error;
+    }
+  }
 }
 function setup() {
   const native = new DatabaseSync(":memory:");
@@ -34,7 +52,7 @@ function setup() {
   native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES ('evt_dispatch_test_0001', 1, 'dedupe-test-0001', 'agent_task_dispatch', '{\"v\":1}', '2026-12-19T10:00:00.000Z')").run();
   return { native, db: new D1Adapter(native) };
 }
-const fixedCrypto = { getRandomValues(bytes) { bytes.fill(7); return bytes; } };
+const fixedCrypto = { getRandomValues(bytes) { bytes.fill(7); return bytes; }, subtle: webcrypto.subtle };
 
 test("claims one due pending event with a bounded lease and increments attempts", async () => {
   const { native, db } = setup();
@@ -136,6 +154,10 @@ test("an expired final-attempt lease is dead-lettered instead of being claimed a
   assert.equal(row.lease_token, null);
   assert.equal(row.lease_expires_at, null);
   assert.equal(row.attempt_count, 8);
+  const audit = native.prepare("SELECT event_type, correlation_id, details_json FROM agent_task_events WHERE event_type = ?").get("outbox_dead_lettered");
+  assert.equal(audit.event_type, "outbox_dead_lettered");
+  assert.equal(audit.correlation_id, "evt_dispatch_test_0001");
+  assert.deepEqual(JSON.parse(audit.details_json), { outboxEventId: "evt_dispatch_test_0001", attemptCount: 8, reason: "max_attempts_exhausted" });
   native.close();
 });
 
@@ -147,6 +169,7 @@ test("a pending event already at its attempt cap is dead-lettered before claim",
   });
   assert.equal(claimed, null);
   assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
+  assert.equal(native.prepare("SELECT COUNT(*) AS count FROM agent_task_events WHERE event_type = ?").get("outbox_dead_lettered").count, 1);
   native.close();
 });
 
@@ -154,5 +177,67 @@ test("rejects an oversized lease duration and missing secure randomness", async 
   const { native, db } = setup();
   await assert.rejects(() => claimNextAgentTaskOutbox({ db, leaseMs: 300001, cryptoProvider: fixedCrypto }), /leaseMs is invalid/);
   await assert.rejects(() => claimNextAgentTaskOutbox({ db, cryptoProvider: null }), /secure random source/);
+  native.close();
+});
+
+
+test("terminal retry failure atomically records its dead-letter audit event", async () => {
+  const { native, db } = setup();
+  const claim = await claimNextAgentTaskOutbox({
+    db, now: "2026-12-19T10:00:00.000Z", maxAttempts: 1, cryptoProvider: fixedCrypto
+  });
+  const released = await releaseAgentTaskOutboxForRetry({
+    db,
+    eventId: claim.event_id,
+    leaseToken: claim.lease_token,
+    now: "2026-12-19T10:00:01.000Z",
+    retryAt: "2026-12-19T10:01:00.000Z",
+    maxAttempts: 1,
+    cryptoProvider: fixedCrypto
+  });
+  assert.equal(released, true);
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
+  const audit = native.prepare("SELECT event_type, correlation_id, details_json FROM agent_task_events WHERE event_type = ?").get("outbox_dead_lettered");
+  assert.equal(audit.correlation_id, claim.event_id);
+  assert.deepEqual(JSON.parse(audit.details_json), {
+    outboxEventId: claim.event_id,
+    attemptCount: 1,
+    reason: "max_attempts_exhausted"
+  });
+  native.close();
+});
+
+test("dead-letter audit identity collision rolls back the outbox state transition", async () => {
+  const { native, db } = setup();
+  const { createHash } = await import("node:crypto");
+  const auditId = "outbox_dlq_v1_" + createHash("sha256")
+    .update("vcs-agent-task-outbox-dead-letter-v1:evt_dispatch_test_0001")
+    .digest("hex");
+  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES (?, 1, 'unrelated_event')")
+    .run(auditId);
+  native.prepare("UPDATE agent_task_outbox SET attempt_count = 8").run();
+
+  await assert.rejects(() => claimNextAgentTaskOutbox({
+    db,
+    now: "2026-12-19T10:00:00.000Z",
+    maxAttempts: 8,
+    cryptoProvider: fixedCrypto
+  }));
+  const row = native.prepare("SELECT delivery_state, attempt_count FROM agent_task_outbox").get();
+  assert.equal(row.delivery_state, "pending");
+  assert.equal(row.attempt_count, 8);
+  assert.equal(native.prepare("SELECT event_type FROM agent_task_events WHERE event_id = ?").get(auditId).event_type, "unrelated_event");
+  native.close();
+});
+
+test("concurrent exhausted-outbox cleanup creates one audit event and one terminal transition", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET attempt_count = 8").run();
+  await Promise.all([
+    claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", maxAttempts: 8, cryptoProvider: fixedCrypto }),
+    claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", maxAttempts: 8, cryptoProvider: fixedCrypto })
+  ]);
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
+  assert.equal(native.prepare("SELECT COUNT(*) AS count FROM agent_task_events WHERE event_type = ?").get("outbox_dead_lettered").count, 1);
   native.close();
 });
