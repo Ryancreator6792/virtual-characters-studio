@@ -384,3 +384,43 @@ test("rejects invalid heartbeat timing before claiming the durable task", async 
   assert.equal(row.lease_token, null);
   native.close();
 });
+
+test("aborts a running handler and refuses completion when automatic heartbeat loses the lease", async () => {
+  const { native, db, loadTask } = setup();
+  let observedAbort = false;
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {
+      task_queue_summary: async ({ signal, db: handlerDb }) => {
+        await handlerDb.prepare(
+          "UPDATE agent_tasks SET lease_expires_at = ? WHERE id = ?"
+        ).bind("2026-12-19T11:59:59.000Z", 1).run();
+        await new Promise(resolve => {
+          if (signal.aborted) return resolve();
+          signal.addEventListener("abort", resolve, { once: true });
+        });
+        observedAbort = signal.aborted;
+        return { mustNotComplete: true };
+      }
+    },
+    now: fixedNow,
+    clock: () => fixedNow,
+    leaseDurationMs: 1000,
+    heartbeatIntervalMs: 10
+  });
+
+  assert.equal(observedAbort, true);
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "durable_lease_lost");
+  const row = native.prepare(
+    "SELECT status, output_data, lease_token, lease_expires_at FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(row.status, "processing");
+  assert.equal(row.output_data, null);
+  assert.notEqual(row.lease_token, null);
+  assert.equal(row.lease_expires_at, "2026-12-19T11:59:59.000Z");
+  native.close();
+});
