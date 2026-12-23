@@ -118,6 +118,10 @@ export async function runAllowlistedDurableAgentTask({
     throw new Error("A server-side handler registry is required.");
   }
 
+  if (!Number.isSafeInteger(leaseDurationMs) || leaseDurationMs < 1000 || leaseDurationMs > 900000) {
+    throw new Error("leaseDurationMs must be between 1000 and 900000.");
+  }
+
   if (!Number.isSafeInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 10 || heartbeatIntervalMs >= leaseDurationMs) {
     throw new Error("heartbeatIntervalMs must be at least 10 and shorter than leaseDurationMs.");
   }

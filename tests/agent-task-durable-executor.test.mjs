@@ -386,6 +386,37 @@ test("rejects invalid heartbeat timing before claiming the durable task", async 
 });
 
 
+test("rejects invalid lease duration before loading or claiming a task", async () => {
+  for (const leaseDurationMs of [999, 900001, 1.5, Number.NaN]) {
+    const { native, db, loadTask } = setup();
+    let loadCalled = false;
+    await assert.rejects(
+      runAllowlistedDurableAgentTask({
+        db,
+        taskId: 1,
+        agentId: "system_observer",
+        loadTask: async args => {
+          loadCalled = true;
+          return loadTask(args);
+        },
+        handlers: { task_queue_summary: async () => ({ queued: 0 }) },
+        now: fixedNow,
+        leaseDurationMs,
+        heartbeatIntervalMs: 100
+      }),
+      /leaseDurationMs must be between 1000 and 900000/
+    );
+    assert.equal(loadCalled, false);
+    const row = native.prepare(
+      "SELECT status, attempts, lease_token FROM agent_tasks WHERE id = 1"
+    ).get();
+    assert.equal(row.status, "queued");
+    assert.equal(row.attempts, 0);
+    assert.equal(row.lease_token, null);
+    native.close();
+  }
+});
+
 test("does not invoke a handler when the trusted cancellation signal is already aborted", async () => {
   const { native, db, loadTask } = setup();
   const controller = new AbortController();
