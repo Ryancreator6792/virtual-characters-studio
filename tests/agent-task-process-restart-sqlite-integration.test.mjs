@@ -738,3 +738,94 @@ test("concurrent recovery after restart schedules one retry for reconciled-not-a
     fixture.cleanup();
   }
 });
+
+
+test("concurrent recovery after restart quarantines reconciled-applied effect exactly once", async () => {
+  const fixture = createDurableDatabase();
+  let setup = fixture.open();
+  let recoveryA;
+  let recoveryB;
+  try {
+    const claimed = await claimAgentTaskWithLease({
+      db: setup.db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime, leaseDurationMs: 1000, tokenFactory: () => tokenA
+    });
+    assert.equal(claimed.claimed, true);
+    const effect = await prepareAgentTaskEffect({
+      db: setup.db, taskId: 1,
+      operationKey: "restart:concurrent-reconciled-applied",
+      operationType: "provider.request",
+      requestFingerprint: "a".repeat(64),
+      attemptGeneration: claimed.lease.generation,
+      leaseToken: tokenA, provider: "synthetic-provider",
+      now: baseTime + 100
+    });
+    for (const [expectedState, nextState, offset, extra] of [
+      ["prepared", "dispatching", 200, {}],
+      ["dispatching", "unknown", 300, {}],
+      ["unknown", "reconciled_applied", 400, {
+        providerOperationId: "synthetic-concurrent-applied-operation"
+      }]
+    ]) {
+      const transition = await transitionAgentTaskEffect({
+        db: setup.db, taskId: 1, effectId: effect.effect.id,
+        leaseToken: tokenA, leaseGeneration: claimed.lease.generation,
+        expectedState, nextState, now: baseTime + offset, ...extra
+      });
+      assert.equal(transition.transitioned, true);
+    }
+
+    setup.sqlite.close();
+    setup = null;
+    recoveryA = fixture.open();
+    recoveryB = fixture.open();
+
+    const results = await Promise.all([
+      recoverExpiredAgentTaskLease({
+        db: recoveryA.db, taskId: 1, agentId: "scriptwriter",
+        now: baseTime + 2000, random: () => 0
+      }),
+      recoverExpiredAgentTaskLease({
+        db: recoveryB.db, taskId: 1, agentId: "scriptwriter",
+        now: baseTime + 2000, random: () => 0
+      })
+    ]);
+
+    assert.equal(results.filter((result) => result.recovered).length, 1);
+    assert.equal(results.filter((result) => !result.recovered).length, 1);
+    const winner = results.find((result) => result.recovered);
+    const loser = results.find((result) => !result.recovered);
+    assert.equal(winner.decision, "awaiting_reconciliation");
+    assert.equal(winner.retryScheduled, false);
+    assert.equal(winner.sideEffectOutcome, "applied");
+    assert.equal(loser.reason, "lease_changed_or_already_recovered");
+    assert.equal(winner.task.status, "failed");
+    assert.equal(winner.task.recoveryState, "awaiting_reconciliation");
+    assert.equal(winner.task.leaseGeneration, claimed.lease.generation + 1);
+
+    const persisted = await getAgentTaskEffect({
+      db: recoveryA.db, taskId: 1,
+      operationKey: "restart:concurrent-reconciled-applied"
+    });
+    assert.equal(persisted.state, "reconciled_applied");
+    assert.equal(persisted.providerOperationId, "synthetic-concurrent-applied-operation");
+
+    const blocked = await claimAgentTaskWithLease({
+      db: recoveryB.db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime + 2001, leaseDurationMs: 1000,
+      tokenFactory: () => tokenB
+    });
+    assert.equal(blocked.claimed, false);
+    assert.equal(blocked.task.status, "failed");
+    assert.equal(blocked.task.recoveryState, "awaiting_reconciliation");
+    assert.equal((await getAgentTaskEffect({
+      db: recoveryA.db, taskId: 1,
+      operationKey: "restart:concurrent-reconciled-applied"
+    })).state, "reconciled_applied");
+  } finally {
+    try { setup?.sqlite.close(); } catch {}
+    try { recoveryA?.sqlite.close(); } catch {}
+    try { recoveryB?.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
