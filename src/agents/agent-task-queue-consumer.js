@@ -59,10 +59,10 @@ export async function consumeAgentTaskQueueMessage({
   }
 
   let inboxLeaseLost = false;
-  let heartbeatInFlight = false;
-  const heartbeatTimer = setInterval(async () => {
-    if (inboxLeaseLost || heartbeatInFlight) return;
-    heartbeatInFlight = true;
+  let heartbeatPending = null;
+  const heartbeatTimer = setInterval(() => {
+    if (inboxLeaseLost || heartbeatPending) return;
+    heartbeatPending = (async () => {
     try {
       const renewed = await renewInbox({
         eventId: envelope.eventId, taskId: envelope.taskId,
@@ -73,8 +73,9 @@ export async function consumeAgentTaskQueueMessage({
     } catch {
       inboxLeaseLost = true;
     } finally {
-      heartbeatInFlight = false;
+      heartbeatPending = null;
     }
+    })();
   }, inboxHeartbeatIntervalMs);
 
   let execution;
@@ -84,6 +85,7 @@ export async function consumeAgentTaskQueueMessage({
     return { acknowledged: false, processed: false, reason: "execution_outcome_unknown" };
   } finally {
     clearInterval(heartbeatTimer);
+    if (heartbeatPending) await heartbeatPending;
   }
   if (inboxLeaseLost) {
     return { acknowledged: false, processed: false, reason: "inbox_lease_lost" };
