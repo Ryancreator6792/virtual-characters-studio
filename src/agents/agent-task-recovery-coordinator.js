@@ -1,4 +1,4 @@
-import { recoverExpiredAgentTaskLease } from "./agent-task-lease-store.js";
+import { recoverExpiredAgentTaskLeaseWithAtomicAudit } from "./agent-task-recovery-atomic-integration.js";
 import { runAllowlistedDurableAgentTask } from "./agent-task-durable-executor.js";
 
 const DEFAULT_MAX_BATCH_SIZE = 10;
@@ -37,9 +37,10 @@ function dueAtOrBefore(value, nowIso) {
  *
  * This coordinator is intentionally not wired to a Queue, HTTP route, cron,
  * or Worker entrypoint. It never scans the database and never schedules itself.
- * Expired processing leases are classified and fenced first. A retry_wait task
- * is passed to the existing allowlisted executor only after its persisted
- * next_attempt_at is due; the executor performs the atomic claim itself.
+ * Expired processing leases are classified and atomically fenced with a
+ * privacy-minimized recovery audit record. A retry_wait task is passed to the
+ * existing allowlisted executor only after next_attempt_at is due; the executor
+ * performs the atomic claim itself.
  */
 export async function coordinateDurableTaskRecoveryBatch({
   db,
@@ -50,7 +51,7 @@ export async function coordinateDurableTaskRecoveryBatch({
   now = Date.now(),
   clock = () => Date.now(),
   maxBatchSize = DEFAULT_MAX_BATCH_SIZE,
-  recoverExpired = recoverExpiredAgentTaskLease,
+  recoverExpired = recoverExpiredAgentTaskLeaseWithAtomicAudit,
   executeTask = runAllowlistedDurableAgentTask
 } = {}) {
   if (!db || typeof db.prepare !== "function") {
