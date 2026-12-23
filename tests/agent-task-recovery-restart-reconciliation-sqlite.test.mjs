@@ -23,6 +23,7 @@ const eventIdFactory = () => "c".repeat(32);
 function createFixture() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-recovery-restart-proof-"));
   const databasePath = path.join(directory, "recovery.sqlite");
+  let batchQueue = Promise.resolve();
 
   function open() {
     const sqlite = new DatabaseSync(databasePath);
@@ -42,17 +43,22 @@ function createFixture() {
           }
         };
       },
-      async batch(statements) {
-        sqlite.exec("BEGIN IMMEDIATE");
-        try {
-          const results = [];
-          for (const statement of statements) results.push(await statement.run());
-          sqlite.exec("COMMIT");
-          return results;
-        } catch (error) {
-          sqlite.exec("ROLLBACK");
-          throw error;
-        }
+      batch(statements) {
+        const execute = async () => {
+          sqlite.exec("BEGIN IMMEDIATE");
+          try {
+            const results = [];
+            for (const statement of statements) results.push(await statement.run());
+            sqlite.exec("COMMIT");
+            return results;
+          } catch (error) {
+            sqlite.exec("ROLLBACK");
+            throw error;
+          }
+        };
+        const pending = batchQueue.then(execute, execute);
+        batchQueue = pending.then(() => undefined, () => undefined);
+        return pending;
       }
     };
     return { db, sqlite };
@@ -187,6 +193,77 @@ test("ambiguous dispatch survives process restart and remains quarantined withou
     assert.equal(readAudit(connection.sqlite).length, 1);
   } finally {
     try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
+
+
+test("concurrent atomic recovery after restart commits one quarantine transition and one audit receipt", async () => {
+  const fixture = createFixture();
+  let setup = fixture.open();
+  let recoveryA;
+  let recoveryB;
+  try {
+    await seedEffect(setup.db, "dispatching");
+    setup.sqlite.close();
+    setup = null;
+    recoveryA = fixture.open();
+    recoveryB = fixture.open();
+
+    const results = await Promise.all([
+      recoverExpiredAgentTaskLeaseWithAtomicAudit({
+        db: recoveryA.db, taskId: 102, agentId: "system_observer",
+        now, eventIdFactory
+      }),
+      recoverExpiredAgentTaskLeaseWithAtomicAudit({
+        db: recoveryB.db, taskId: 102, agentId: "system_observer",
+        now, eventIdFactory
+      })
+    ]);
+
+    assert.equal(results.filter(result => result.recovered).length, 1);
+    assert.equal(results.filter(result => !result.recovered).length, 1);
+    const winner = results.find(result => result.recovered);
+    const loser = results.find(result => !result.recovered);
+    assert.equal(winner.decision, "awaiting_reconciliation");
+    assert.equal(winner.retryScheduled, false);
+    assert.equal(winner.sideEffectOutcome, "unknown");
+    assert.equal(loser.reason, "lease_changed_or_already_recovered");
+
+    const task = readTask(recoveryA.sqlite);
+    assert.equal(task.status, "failed");
+    assert.equal(task.recovery_state, "awaiting_reconciliation");
+    assert.equal(task.lease_generation, 5);
+    assert.equal(task.lease_token, null);
+    assert.equal(task.recovery_transition_id, null);
+    assert.equal(readAudit(recoveryA.sqlite).length, 1);
+
+    const effect = recoveryA.sqlite.prepare(
+      "SELECT * FROM agent_task_effects WHERE task_id = 102"
+    ).get();
+    assert.equal(effect.state, "unknown");
+    assert.equal(effect.last_lease_generation, 5);
+    assert.equal(effect.provider_operation_id, null);
+
+    const evidence = await verifyAgentTaskRecoveryEvidence({
+      db: recoveryB.db, taskId: 102
+    });
+    assert.equal(evidence.verified, true);
+    assert.equal(evidence.effectCount, 1);
+    assert.equal(evidence.auditCount, 1);
+    assert.deepEqual(evidence.issues, []);
+
+    const repeated = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: recoveryB.db, taskId: 102, agentId: "system_observer",
+      now, eventIdFactory
+    });
+    assert.equal(repeated.recovered, false);
+    assert.equal(repeated.reason, "task_not_recovery_eligible");
+    assert.equal(readAudit(recoveryA.sqlite).length, 1);
+  } finally {
+    try { setup?.sqlite.close(); } catch {}
+    try { recoveryA?.sqlite.close(); } catch {}
+    try { recoveryB?.sqlite.close(); } catch {}
     fixture.cleanup();
   }
 });
