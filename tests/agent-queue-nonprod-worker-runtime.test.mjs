@@ -78,7 +78,7 @@ test("actual Nonprod Worker entrypoint routes a valid envelope into trusted D1 l
     taskId: 501,
     idempotencyKey: "nonprod-runtime-test:501",
     eventType: "agent_task_dispatch",
-    payloadJson: '{"version":1}'
+    payloadJson: '{"version":1,"taskId":501,"eventId":"evt_nonprod_runtime_integration_001"}'
   });
 
   const result = await worker.queue({ messages: [message] }, env);
