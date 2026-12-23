@@ -224,7 +224,7 @@ test("keeps the lease fenced when the post-publish acknowledgement clock is inva
     now,
     clock: () => {
       clockCalls += 1;
-      return clockCalls === 1 ? now : "invalid-clock-value";
+      return "invalid-clock-value";
     },
     retryAt,
     cryptoProvider: fixedCrypto,
