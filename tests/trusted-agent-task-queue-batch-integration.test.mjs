@@ -366,7 +366,8 @@ test("recovers a failed Queue send through bounded outbox retry before successfu
         }
       }
     },
-    clock: () => currentNow
+    clock: () => currentNow,
+    retryRandom: () => 0.999999
   });
 
   const failed = await dispatcher();
@@ -379,9 +380,9 @@ test("recovers a failed Queue send through bounded outbox retry before successfu
   ).get(envelope.eventId);
   assert.equal(pending.delivery_state, "pending");
   assert.equal(pending.attempt_count, 1);
-  assert.equal(pending.available_at, "2026-12-19T16:00:30.000Z");
+  assert.equal(pending.available_at, "2026-12-19T16:00:29.000Z");
 
-  currentNow = "2026-12-19T16:00:30.000Z";
+  currentNow = "2026-12-19T16:00:29.000Z";
   const recovered = await dispatcher();
   assert.equal(recovered.outcomes[0].reason, "delivered");
   assert.equal(sent.length, 1);
