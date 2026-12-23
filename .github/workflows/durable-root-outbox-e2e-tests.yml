@@ -1,0 +1,67 @@
+name: VCS Durable Root Outbox End-to-End Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-root-create-store.js"
+      - "src/agents/agent-task-queue-message-contract.js"
+      - "src/agents/agent-task-outbox-dispatch-store.js"
+      - "src/agents/agent-task-outbox-dispatcher.js"
+      - "src/agents/agent-queue-nonprod-outbox-dispatcher.js"
+      - "src/agents/cloudflare-agent-queue-outbox-publisher.js"
+      - "src/agents/agent-task-queue-consumer.js"
+      - "src/agents/agent-task-queue-inbox-store.js"
+      - "src/agents/trusted-durable-queue-worker-event-handler.js"
+      - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
+      - "tests/agent-task-queue-message-contract.test.mjs"
+      - "tests/agent-task-queue-consumer.test.mjs"
+      - "tests/agent-task-outbox-dispatcher.test.mjs"
+      - "tests/agent-queue-nonprod-outbox-dispatcher.test.mjs"
+      - "migrations/0006_durable_agent_task_recovery.sql"
+      - "migrations/0007_durable_agent_task_queue_inbox.sql"
+      - "migrations/0008_durable_agent_task_effect_journal.sql"
+      - ".github/workflows/durable-root-outbox-e2e-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-root-create-store.js"
+      - "src/agents/agent-task-queue-message-contract.js"
+      - "src/agents/agent-task-outbox-dispatch-store.js"
+      - "src/agents/agent-task-outbox-dispatcher.js"
+      - "src/agents/agent-queue-nonprod-outbox-dispatcher.js"
+      - "src/agents/cloudflare-agent-queue-outbox-publisher.js"
+      - "src/agents/agent-task-queue-consumer.js"
+      - "src/agents/agent-task-queue-inbox-store.js"
+      - "src/agents/trusted-durable-queue-worker-event-handler.js"
+      - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
+      - "tests/agent-task-queue-message-contract.test.mjs"
+      - "tests/agent-task-queue-consumer.test.mjs"
+      - "tests/agent-task-outbox-dispatcher.test.mjs"
+      - "tests/agent-queue-nonprod-outbox-dispatcher.test.mjs"
+      - "migrations/0006_durable_agent_task_recovery.sql"
+      - "migrations/0007_durable_agent_task_queue_inbox.sql"
+      - "migrations/0008_durable_agent_task_effect_journal.sql"
+      - ".github/workflows/durable-root-outbox-e2e-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-durable-root-outbox-e2e
+  cancel-in-progress: false
+
+jobs:
+  root-outbox-e2e:
+    name: Verify root task to Queue consumer end-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run root task to Queue consumer integration
+        run: node --test tests/trusted-agent-task-queue-batch-integration.test.mjs
