@@ -82,3 +82,56 @@ test("rejects conflicting event or idempotency identities", async () => {
   assert.equal(conflict.reason, "inbox_identity_conflict");
   native.close();
 });
+
+
+test("prevents a stale inbox owner from completing after its lease is reclaimed", async () => {
+  const { native, db } = setup();
+  const first = await reserveAgentTaskQueueInbox({
+    db, ...identity,
+    now: "2026-12-19T12:00:00.000Z",
+    leaseMs: 1000,
+    tokenFactory: fixed("a".repeat(48))
+  });
+  const second = await reserveAgentTaskQueueInbox({
+    db, ...identity,
+    now: "2026-12-19T12:00:01.001Z",
+    leaseMs: 1000,
+    tokenFactory: fixed("b".repeat(48))
+  });
+
+  assert.equal(first.reserved, true);
+  assert.equal(second.reserved, true);
+  assert.equal(second.leaseToken, "b".repeat(48));
+
+  const staleCompletion = await completeAgentTaskQueueInbox({
+    db, ...identity,
+    leaseToken: first.leaseToken,
+    outcome: "stale_execution",
+    now: "2026-12-19T12:00:01.002Z"
+  });
+  assert.equal(staleCompletion, false);
+
+  const rowAfterStaleCompletion = native.prepare(
+    "SELECT state, lease_token, outcome, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(identity.eventId);
+  assert.equal(rowAfterStaleCompletion.state, "processing");
+  assert.equal(rowAfterStaleCompletion.lease_token, "b".repeat(48));
+  assert.equal(rowAfterStaleCompletion.outcome, null);
+  assert.equal(rowAfterStaleCompletion.attempt_count, 2);
+
+  const currentCompletion = await completeAgentTaskQueueInbox({
+    db, ...identity,
+    leaseToken: second.leaseToken,
+    outcome: "executed",
+    now: "2026-12-19T12:00:01.003Z"
+  });
+  assert.equal(currentCompletion, true);
+  const finalRow = native.prepare(
+    "SELECT state, lease_token, outcome, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(identity.eventId);
+  assert.equal(finalRow.state, "processed");
+  assert.equal(finalRow.lease_token, null);
+  assert.equal(finalRow.outcome, "executed");
+  assert.equal(finalRow.attempt_count, 2);
+  native.close();
+});
