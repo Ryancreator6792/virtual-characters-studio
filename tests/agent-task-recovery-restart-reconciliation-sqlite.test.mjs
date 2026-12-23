@@ -598,3 +598,55 @@ test("audit outage survives a second process restart before concurrent recovery 
     fixture.cleanup();
   }
 });
+
+
+test("committed recovery audit receipt and quarantine survive a subsequent process restart", async () => {
+  const fixture = createFixture();
+  let connection = fixture.open();
+  try {
+    await seedEffect(connection.db, "dispatching");
+    const recovered = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: connection.db, taskId: 102, agentId: "system_observer",
+      now, eventIdFactory
+    });
+    assert.equal(recovered.recovered, true);
+    assert.equal(recovered.decision, "awaiting_reconciliation");
+    assert.equal(recovered.retryScheduled, false);
+    assert.equal(readAudit(connection.sqlite).length, 1);
+
+    connection.sqlite.close();
+    connection = fixture.open();
+
+    const task = readTask(connection.sqlite);
+    assert.equal(task.status, "failed");
+    assert.equal(task.recovery_state, "awaiting_reconciliation");
+    assert.equal(task.lease_generation, 5);
+    assert.equal(task.lease_token, null);
+    assert.equal(readAudit(connection.sqlite).length, 1);
+
+    const effect = connection.sqlite.prepare(
+      "SELECT state, last_lease_generation FROM agent_task_effects WHERE task_id = 102"
+    ).get();
+    assert.equal(effect.state, "unknown");
+    assert.equal(effect.last_lease_generation, 5);
+
+    const evidence = await verifyAgentTaskRecoveryEvidence({
+      db: connection.db, taskId: 102
+    });
+    assert.equal(evidence.verified, true);
+    assert.equal(evidence.effectCount, 1);
+    assert.equal(evidence.auditCount, 1);
+    assert.deepEqual(evidence.issues, []);
+
+    const repeated = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: connection.db, taskId: 102, agentId: "system_observer",
+      now, eventIdFactory
+    });
+    assert.equal(repeated.recovered, false);
+    assert.equal(repeated.reason, "task_not_recovery_eligible");
+    assert.equal(readAudit(connection.sqlite).length, 1);
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
