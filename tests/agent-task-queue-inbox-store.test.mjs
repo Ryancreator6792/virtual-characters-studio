@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
-  reserveAgentTaskQueueInbox, completeAgentTaskQueueInbox, loadTrustedAgentTaskDispatch
+  reserveAgentTaskQueueInbox, renewAgentTaskQueueInbox, completeAgentTaskQueueInbox, loadTrustedAgentTaskDispatch
 } from "../src/agents/agent-task-queue-inbox-store.js";
 const migration = fs.readFileSync(new URL("../migrations/0007_durable_agent_task_queue_inbox.sql", import.meta.url), "utf8");
 const recoveryMigration = fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8");
@@ -133,5 +133,38 @@ test("prevents a stale inbox owner from completing after its lease is reclaimed"
   assert.equal(finalRow.lease_token, null);
   assert.equal(finalRow.outcome, "executed");
   assert.equal(finalRow.attempt_count, 2);
+  native.close();
+});
+
+
+test("only the current unexpired inbox owner can renew its lease", async () => {
+  const { native, db } = setup();
+  const first = await reserveAgentTaskQueueInbox({
+    db, ...identity, now: "2026-12-19T12:00:00.000Z",
+    leaseMs: 1000, tokenFactory: fixed("a".repeat(48))
+  });
+  const staleRenewal = await renewAgentTaskQueueInbox({
+    db, ...identity, leaseToken: "b".repeat(48),
+    now: "2026-12-19T12:00:00.500Z", leaseMs: 1000
+  });
+  assert.equal(staleRenewal, false);
+
+  const renewed = await renewAgentTaskQueueInbox({
+    db, ...identity, leaseToken: first.leaseToken,
+    now: "2026-12-19T12:00:00.500Z", leaseMs: 1000
+  });
+  assert.equal(renewed, true);
+  const row = native.prepare(
+    "SELECT lease_token, lease_expires_at, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(identity.eventId);
+  assert.equal(row.lease_token, first.leaseToken);
+  assert.equal(row.lease_expires_at, "2026-12-19T12:00:01.500Z");
+  assert.equal(row.attempt_count, 1);
+
+  const expiredRenewal = await renewAgentTaskQueueInbox({
+    db, ...identity, leaseToken: first.leaseToken,
+    now: "2026-12-19T12:00:01.501Z", leaseMs: 1000
+  });
+  assert.equal(expiredRenewal, false);
   native.close();
 });

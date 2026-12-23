@@ -18,18 +18,23 @@ function requireFunction(value, name) {
 }
 
 export async function consumeAgentTaskQueueMessage({
-  message, loadTrustedDispatch, reserveInbox, completeInbox, executeTask,
-  now = () => new Date().toISOString(), inboxLeaseMs = 60000
+  message, loadTrustedDispatch, reserveInbox, renewInbox, completeInbox, executeTask,
+  now = () => new Date().toISOString(), inboxLeaseMs = 60000,
+  inboxHeartbeatIntervalMs = Math.max(250, Math.floor(inboxLeaseMs / 3))
 } = {}) {
   const validated = validateAgentTaskDispatchEnvelope(message);
   if (!validated.valid) return { acknowledged: true, processed: false, reason: validated.reason };
 
   requireFunction(loadTrustedDispatch, "loadTrustedDispatch");
   requireFunction(reserveInbox, "reserveInbox");
+  requireFunction(renewInbox, "renewInbox");
   requireFunction(completeInbox, "completeInbox");
   requireFunction(executeTask, "executeTask");
   if (!Number.isSafeInteger(inboxLeaseMs) || inboxLeaseMs < 1000 || inboxLeaseMs > 900000) {
     throw new Error("inboxLeaseMs must be between 1000 and 900000.");
+  }
+  if (!Number.isSafeInteger(inboxHeartbeatIntervalMs) || inboxHeartbeatIntervalMs < 50 || inboxHeartbeatIntervalMs >= inboxLeaseMs) {
+    throw new Error("inboxHeartbeatIntervalMs must be at least 50 and shorter than inboxLeaseMs.");
   }
 
   const envelope = validated.message;
@@ -53,11 +58,37 @@ export async function consumeAgentTaskQueueMessage({
     return { acknowledged: false, processed: false, reason: reservation?.reason || "inbox_busy" };
   }
 
+  let inboxLeaseLost = false;
+  let heartbeatPending = null;
+  const heartbeatTimer = setInterval(() => {
+    if (inboxLeaseLost || heartbeatPending) return;
+    heartbeatPending = (async () => {
+    try {
+      const renewed = await renewInbox({
+        eventId: envelope.eventId, taskId: envelope.taskId,
+        idempotencyKey: envelope.idempotencyKey,
+        leaseToken: reservation.leaseToken, now: now(), leaseMs: inboxLeaseMs
+      });
+      if (renewed !== true) inboxLeaseLost = true;
+    } catch {
+      inboxLeaseLost = true;
+    } finally {
+      heartbeatPending = null;
+    }
+    })();
+  }, inboxHeartbeatIntervalMs);
+
   let execution;
   try {
     execution = await executeTask({ taskId: envelope.taskId, agentId: trusted.agentId });
   } catch {
     return { acknowledged: false, processed: false, reason: "execution_outcome_unknown" };
+  } finally {
+    clearInterval(heartbeatTimer);
+    if (heartbeatPending) await heartbeatPending;
+  }
+  if (inboxLeaseLost) {
+    return { acknowledged: false, processed: false, reason: "inbox_lease_lost" };
   }
 
   const terminal = execution?.executed === true ||

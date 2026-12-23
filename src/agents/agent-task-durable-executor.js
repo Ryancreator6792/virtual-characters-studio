@@ -102,7 +102,8 @@ export async function runAllowlistedDurableAgentTask({
   env,
   now = Date.now(),
   clock = () => Date.now(),
-  leaseDurationMs = 60000
+  leaseDurationMs = 60000,
+  heartbeatIntervalMs = Math.max(250, Math.floor(leaseDurationMs / 3))
 } = {}) {
   if (!db || typeof db.prepare !== "function") {
     throw new Error("A valid D1 database is required.");
@@ -209,11 +210,42 @@ export async function runAllowlistedDurableAgentTask({
     }
   }
 
+  if (!Number.isSafeInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 10 || heartbeatIntervalMs >= leaseDurationMs) {
+    throw new Error("heartbeatIntervalMs must be at least 10 and shorter than leaseDurationMs.");
+  }
+
+  let leaseLost = false;
+  let heartbeatPending = null;
+  const heartbeatController = new AbortController();
+  const heartbeatTimer = setInterval(() => {
+    if (leaseLost || heartbeatPending) return;
+    heartbeatPending = (async () => {
+    try {
+      const result = await heartbeatAgentTaskLease({
+        db,
+        ...leaseIdentity,
+        now: clock(),
+        leaseDurationMs
+      });
+      if (result?.renewed !== true) {
+        leaseLost = true;
+        heartbeatController.abort();
+      }
+    } catch {
+      leaseLost = true;
+      heartbeatController.abort();
+    } finally {
+      heartbeatPending = null;
+    }
+    })();
+  }, heartbeatIntervalMs);
+
   const context = {
     db,
     env,
     task: withoutLeaseMetadata(claim.task),
     resume,
+    signal: heartbeatController.signal,
     heartbeat: async () => heartbeatAgentTaskLease({
       db,
       ...leaseIdentity,
@@ -233,6 +265,9 @@ export async function runAllowlistedDurableAgentTask({
 
   try {
     const outputData = await handler(context);
+    clearInterval(heartbeatTimer);
+    if (heartbeatPending) await heartbeatPending;
+    if (leaseLost) throw new Error("Durable task lease was lost during execution.");
     const completed = await completeAgentTaskWithLease({
       db,
       ...leaseIdentity,
@@ -261,6 +296,8 @@ export async function runAllowlistedDurableAgentTask({
       // A stale/expired executor must never write through the legacy store.
       return { executed: false, failed: true, reason: "durable_lease_lost", taskId: id };
     }
+  } finally {
+    clearInterval(heartbeatTimer);
   }
 }
 

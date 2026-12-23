@@ -2,6 +2,7 @@ import { consumeAgentTaskQueueMessage } from "./agent-task-queue-consumer.js";
 import {
   loadTrustedAgentTaskDispatch,
   reserveAgentTaskQueueInbox,
+  renewAgentTaskQueueInbox,
   completeAgentTaskQueueInbox
 } from "./agent-task-queue-inbox-store.js";
 import { processAgentTaskQueueBatch } from "./agent-task-queue-runtime.js";
@@ -35,11 +36,13 @@ export function createAgentTaskQueueBatchHandler({
     (identity => loadTrustedAgentTaskDispatch({ db, ...identity }));
   const reserveInbox = stores.reserveInbox ||
     (identity => reserveAgentTaskQueueInbox({ db, ...identity }));
+  const renewInbox = stores.renewInbox ||
+    (identity => renewAgentTaskQueueInbox({ db, ...identity }));
   const completeInbox = stores.completeInbox ||
     (identity => completeAgentTaskQueueInbox({ db, ...identity }));
 
   for (const [name, dependency] of Object.entries({
-    loadTrustedDispatch, reserveInbox, completeInbox
+    loadTrustedDispatch, reserveInbox, renewInbox, completeInbox
   })) {
     if (typeof dependency !== "function") {
       throw new Error(name + " must be a trusted function.");
@@ -50,6 +53,7 @@ export function createAgentTaskQueueBatchHandler({
     message,
     loadTrustedDispatch,
     reserveInbox,
+    renewInbox,
     completeInbox,
     executeTask,
     now,
