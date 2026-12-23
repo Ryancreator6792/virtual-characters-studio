@@ -141,6 +141,67 @@ async function deadLetterClaimedOutbox({
 }
 
 /**
+ * Bounded, read-only inventory of terminal outbox deliveries.
+ * Payloads, dedupe keys, lease credentials, and provider data are never selected.
+ */
+export async function getDeadLetterAgentTaskOutboxReport({
+  db, limit = 20, now = Date.now()
+} = {}) {
+  if (!db || typeof db.prepare !== "function") {
+    throw new Error("A D1 database is required.");
+  }
+  const safeLimit = positiveInteger(limit, "limit", 50);
+  const observedAt = timestamp(now, "now");
+  let result;
+  try {
+    result = await db.prepare(
+      "SELECT outbox.event_id, outbox.task_id, outbox.event_type, " +
+      "outbox.attempt_count, outbox.available_at, outbox.created_at, " +
+      "task.agent_role, task.task_type, task.status, task.recovery_state " +
+      "FROM agent_task_outbox AS outbox " +
+      "INNER JOIN agent_tasks AS task ON task.id = outbox.task_id " +
+      "WHERE outbox.delivery_state = 'dead_letter' " +
+      "ORDER BY outbox.created_at DESC, outbox.event_id ASC LIMIT ?"
+    ).bind(safeLimit).all();
+  } catch {
+    throw new Error("Dead-letter outbox inventory query failed.");
+  }
+  if (!result || !Array.isArray(result.results)) {
+    throw new Error("Invalid dead-letter outbox inventory result.");
+  }
+  const items = result.results.map(row => ({
+    eventId: typeof row.event_id === "string" ? row.event_id : null,
+    taskId: Number.isSafeInteger(Number(row.task_id)) ? Number(row.task_id) : null,
+    eventType: typeof row.event_type === "string" ? row.event_type : null,
+    attemptCount: Number.isSafeInteger(Number(row.attempt_count)) && Number(row.attempt_count) >= 0
+      ? Number(row.attempt_count) : 0,
+    availableAt: typeof row.available_at === "string" ? row.available_at : null,
+    createdAt: typeof row.created_at === "string" ? row.created_at : null,
+    task: {
+      agentRole: typeof row.agent_role === "string" ? row.agent_role : null,
+      taskType: typeof row.task_type === "string" ? row.task_type : null,
+      status: typeof row.status === "string" ? row.status : null,
+      recoveryState: typeof row.recovery_state === "string" ? row.recovery_state : null
+    }
+  })).filter(item => item.eventId && item.taskId !== null && item.eventType);
+  return {
+    observedAt,
+    source: "agent_task_outbox + agent_tasks",
+    limit: safeLimit,
+    returnedItems: items.length,
+    items,
+    safety: {
+      readOnly: true,
+      databaseWrites: false,
+      queuePublication: false,
+      taskExecution: false,
+      providerCalls: false,
+      sensitivePayloadsOmitted: true
+    }
+  };
+}
+
+/**
  * Claims one due outbox row. Network delivery is deliberately outside this store.
  * The returned dedupeKey must be forwarded to the receiving system as its
  * idempotency key because delivery is at-least-once, not exactly-once.

@@ -54,6 +54,38 @@ function setup() {
 }
 const fixedCrypto = { getRandomValues(bytes) { bytes.fill(7); return bytes; }, subtle: webcrypto.subtle };
 
+
+test("returns a bounded read-only dead-letter inventory without sensitive outbox data", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET delivery_state='dead_letter', attempt_count=8, payload_json=?, dedupe_key=?")
+    .run('{"secret":"PRIVATE PAYLOAD"}', "PRIVATE DEDUPE KEY");
+  native.prepare("UPDATE agent_tasks SET status='failed', recovery_state='dead_letter', lease_token=?, error_message=?")
+    .run("PRIVATE LEASE TOKEN", "PRIVATE ERROR");
+  const { getDeadLetterAgentTaskOutboxReport } = await import("../src/agents/agent-task-outbox-dispatch-store.js");
+  const report = await getDeadLetterAgentTaskOutboxReport({ db, now: "2026-12-24T10:00:00.000Z" });
+  assert.equal(report.observedAt, "2026-12-24T10:00:00.000Z");
+  assert.equal(report.source, "agent_task_outbox + agent_tasks");
+  assert.equal(report.returnedItems, 1);
+  assert.equal(report.items[0].eventId, "evt_dispatch_test_0001");
+  assert.equal(report.items[0].attemptCount, 8);
+  assert.equal(report.items[0].task.recoveryState, "dead_letter");
+  assert.equal(report.safety.readOnly, true);
+  assert.equal(report.safety.databaseWrites, false);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE PAYLOAD|PRIVATE DEDUPE KEY|PRIVATE LEASE TOKEN|PRIVATE ERROR/);
+  native.close();
+});
+
+test("validates dead-letter inventory limits and does not write", async () => {
+  const { native, db } = setup();
+  const { getDeadLetterAgentTaskOutboxReport } = await import("../src/agents/agent-task-outbox-dispatch-store.js");
+  await assert.rejects(() => getDeadLetterAgentTaskOutboxReport({ db, limit: 51 }), /limit is invalid/);
+  native.prepare("UPDATE agent_task_outbox SET delivery_state='dead_letter'").run();
+  const report = await getDeadLetterAgentTaskOutboxReport({ db, limit: 1 });
+  assert.equal(report.limit, 1);
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
+  native.close();
+});
+
 test("claims one due pending event with a bounded lease and increments attempts", async () => {
   const { native, db } = setup();
   const claimed = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", leaseMs: 5000, cryptoProvider: fixedCrypto });
