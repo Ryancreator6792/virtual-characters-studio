@@ -13,6 +13,7 @@ import {
 } from "./agent-task-store.js";
 
 import { handleSubtitleExportRoute } from "./subtitle-export-route.js";
+import { createAtomicIdempotentRootAgentTask } from "./agent-task-root-create-store.js";
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -179,10 +180,10 @@ export async function handleAgentTaskRoute(request, env) {
     }
 
     if (request.method === "POST") {
-      // Root task creation is not yet backed by one atomic idempotency + event + outbox
-      // transaction. Fail closed in durable mode rather than creating an undispatchable
-      // task through the legacy insert path.
-      if (env?.DURABLE_AGENT_EXECUTOR_ENABLED === "true") {
+      const durableMode = env?.DURABLE_AGENT_EXECUTOR_ENABLED === "true";
+      const atomicRootCreateEnabled = env?.DURABLE_AGENT_ROOT_CREATE_ENABLED === "true";
+
+      if (durableMode && !atomicRootCreateEnabled) {
         return jsonResponse({
           error: "Root task creation is not available until the durable idempotent outbox path is enabled.",
           reason: "durable_mode_root_task_creation_not_ready"
@@ -190,10 +191,52 @@ export async function handleAgentTaskRoute(request, env) {
       }
 
       const parsed = await readActionBody(request);
-
       if (parsed.error) return parsed.error;
-
       const body = parsed.body;
+
+      if (durableMode) {
+        const idempotencyKey = request.headers.get("Idempotency-Key");
+        if (!idempotencyKey || !idempotencyKey.trim() || idempotencyKey.length > 256) {
+          return jsonResponse({
+            error: "A valid Idempotency-Key header is required in durable mode.",
+            reason: "idempotency_key_required"
+          }, 400);
+        }
+
+        try {
+          const result = await createAtomicIdempotentRootAgentTask({
+            db: env.DB,
+            creatorAgentId: "production_manager",
+            agentId: body.agentId,
+            taskType: body.taskType,
+            inputData: body.inputData,
+            projectId: body.projectId ?? null,
+            characterId: body.characterId ?? null,
+            contentId: body.contentId ?? null,
+            priority: body.priority ?? 5,
+            idempotencyScope: "owner-admin-api-v1",
+            idempotencyKey
+          });
+          return jsonResponse({ success: true, ...result }, result.created ? 201 : 200);
+        } catch (error) {
+          if (/Idempotency key conflict|identity conflicts/.test(error.message)) {
+            return jsonResponse({ error: error.message, reason: "idempotency_conflict" }, 409);
+          }
+          const validationErrors = [
+            "creatorAgentId is required.", "agentId is required.", "idempotencyScope is required.",
+            "idempotencyKey is required.", "taskType is required.", "inputData must be a JSON object.",
+            "inputData must be JSON serializable.", "inputData exceeds the maximum size.",
+            "priority must be an integer from 1 to 10.", "projectId must be a positive integer or null.",
+            "characterId must be a positive integer or null.", "contentId must be a positive integer or null.",
+            "Task creator agent is unavailable.", "Task creator does not have permission.",
+            "Assigned agent is unavailable."
+          ];
+          if (validationErrors.includes(error.message) || /exceeds the maximum length/.test(error.message)) {
+            return jsonResponse({ error: error.message }, 400);
+          }
+          return jsonResponse({ error: "Atomic agent task creation could not be completed." }, 500);
+        }
+      }
 
       try {
         const result = await createAgentTask({
@@ -208,22 +251,13 @@ export async function handleAgentTaskRoute(request, env) {
           priority: body.priority ?? 5
         });
 
-        return jsonResponse({
-          success: true,
-          ...result
-        }, 201);
+        return jsonResponse({ success: true, ...result }, 201);
       } catch (error) {
         const message = error.message === "Agent task creation failed."
           ? "Agent task could not be created."
           : error.message;
-
-        const status = error.message === "Agent task creation failed."
-          ? 500
-          : 400;
-
-        return jsonResponse({
-          error: message
-        }, status);
+        const status = error.message === "Agent task creation failed." ? 500 : 400;
+        return jsonResponse({ error: message }, status);
       }
     }
 
