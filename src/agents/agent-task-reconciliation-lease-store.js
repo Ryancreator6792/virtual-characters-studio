@@ -275,15 +275,20 @@ export async function releaseAgentTaskReconciliationLease({
     SET actor_id = NULL, lease_token = NULL, expires_at = NULL, updated_at = ?
     WHERE task_id = ? AND actor_id = ? AND lease_token = ? AND generation = ? AND expires_at > ?
   `).bind(nowIso, id, actor, credentials.token, credentials.generation, nowIso);
+  // After release, verify that the audit receipt exists. If an insert is
+  // silently suppressed (for example by a trigger), deliberately violate the
+  // NOT NULL event_id constraint so the batch rolls the lease release back.
   const guard = db.prepare(`
     INSERT INTO agent_task_reconciliation_audit
       (event_id, task_id, actor_id, event_type, generation, expires_at, observed_at)
     SELECT NULL, ?, ?, 'lease_released', ?, ?, ?
-    WHERE EXISTS (SELECT 1 FROM agent_task_reconciliation_audit WHERE event_id = ?)
-      AND EXISTS (SELECT 1 FROM agent_task_reconciliation_leases
-        WHERE task_id = ? AND actor_id = ? AND lease_token = ? AND generation = ? AND expires_at > ?)
-  `).bind(id, actor, credentials.generation, nowIso, nowIso, eventId,
-    id, actor, credentials.token, credentials.generation, nowIso);
+    FROM agent_task_reconciliation_leases
+    WHERE task_id = ? AND generation = ?
+      AND actor_id IS NULL AND lease_token IS NULL AND expires_at IS NULL
+      AND updated_at = ?
+      AND NOT EXISTS (SELECT 1 FROM agent_task_reconciliation_audit WHERE event_id = ?)
+  `).bind(id, actor, credentials.generation, nowIso, nowIso,
+    id, credentials.generation, nowIso, eventId);
   const results = await db.batch([audit, release, guard]);
   if (Number(results?.[0]?.meta?.changes ?? 0) !== 1 || Number(results?.[1]?.meta?.changes ?? 0) !== 1) {
     return { released: false, reason: "lease_not_current_or_already_expired" };
