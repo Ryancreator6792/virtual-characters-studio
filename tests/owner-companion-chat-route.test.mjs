@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   buildEvidenceRecord,
   buildAnswer,
+  loadOwnerCompanionEvidence,
   readEvidenceSection,
   classifyOwnerQuestion,
   handleOwnerCompanionChatRoute
@@ -277,4 +278,53 @@ test("dead-letter Owner Companion answer fails closed when the inventory is unav
   assert.equal(result.evidence[0].status, "unavailable");
   assert.equal(result.evidence[0].observedAt, null);
   assert.equal(result.evidence[0].recordCount, null);
+});
+
+
+test("dead-letter intent reads only the bounded dead-letter inventory source", async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return {
+        bind(limit) {
+          assert.equal(limit, 20);
+          return {
+            async all() { return { results: [] }; }
+          };
+        }
+      };
+    }
+  };
+
+  const sections = await loadOwnerCompanionEvidence("dead_letter", { DB: db });
+
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /FROM agent_task_outbox AS outbox/);
+  assert.match(statements[0], /INNER JOIN agent_tasks AS task/);
+  assert.match(statements[0], /delivery_state = 'dead_letter'/);
+  assert.doesNotMatch(statements[0], /payload_json|dedupe_key|lease_token|error_text/i);
+  assert.equal(sections.deadLetter.status, "available");
+  assert.equal(sections.deadLetter.data.returnedItems, 0);
+  assert.equal(sections.observer.status, "not_requested");
+  assert.equal(sections.queue.status, "not_requested");
+  assert.equal(sections.budget.status, "not_requested");
+});
+
+test("non-operational intent does not read any operational database source", async () => {
+  let prepareCalls = 0;
+  const sections = await loadOwnerCompanionEvidence("guidance", {
+    DB: {
+      prepare() {
+        prepareCalls += 1;
+        throw new Error("database must not be accessed");
+      }
+    }
+  });
+
+  assert.equal(prepareCalls, 0);
+  assert.equal(sections.observer.status, "not_requested");
+  assert.equal(sections.queue.status, "not_requested");
+  assert.equal(sections.budget.status, "not_requested");
+  assert.equal(sections.deadLetter.status, "not_requested");
 });
