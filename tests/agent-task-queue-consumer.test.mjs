@@ -107,6 +107,49 @@ test("renews the inbox lease while a long-running execution is in flight", async
   assert.ok(d.calls.filter(call => call[0] === "renew").length >= 2);
 });
 
+test("waits for an in-flight inbox heartbeat before deciding whether completion is safe", async () => {
+  for (const renewalResult of [true, false]) {
+    let resolveRenewal;
+    let renewalStartedResolve;
+    let executionReturnedResolve;
+    const renewalStarted = new Promise(resolve => { renewalStartedResolve = resolve; });
+    const executionReturned = new Promise(resolve => { executionReturnedResolve = resolve; });
+    const renewal = new Promise(resolve => { resolveRenewal = resolve; });
+    let completed = false;
+    const d = deps({
+      renewInbox: async () => {
+        renewalStartedResolve();
+        return renewal;
+      },
+      executeTask: async () => {
+        await new Promise(resolve => setTimeout(resolve, 80));
+        executionReturnedResolve();
+        return { executed: true, task: { status: "completed" } };
+      },
+      completeInbox: async () => { completed = true; return true; }
+    });
+    const consuming = consumeAgentTaskQueueMessage({
+      message, ...d, inboxLeaseMs: 1000, inboxHeartbeatIntervalMs: 50
+    });
+
+    await renewalStarted;
+    await executionReturned;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(completed, false, "completion must wait for the pending heartbeat");
+
+    resolveRenewal(renewalResult);
+    const result = await consuming;
+    if (renewalResult) {
+      assert.equal(result.acknowledged, true);
+      assert.equal(completed, true);
+    } else {
+      assert.equal(result.acknowledged, false);
+      assert.equal(result.reason, "inbox_lease_lost");
+      assert.equal(completed, false);
+    }
+  }
+});
+
 test("aborts in-flight execution and refuses inbox completion after lease renewal is lost", async () => {
   let completed = false;
   let observedAbort = false;
