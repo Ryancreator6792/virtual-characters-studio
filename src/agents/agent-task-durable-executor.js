@@ -215,11 +215,11 @@ export async function runAllowlistedDurableAgentTask({
   }
 
   let leaseLost = false;
-  let heartbeatInFlight = false;
+  let heartbeatPending = null;
   const heartbeatController = new AbortController();
-  const heartbeatTimer = setInterval(async () => {
-    if (leaseLost || heartbeatInFlight) return;
-    heartbeatInFlight = true;
+  const heartbeatTimer = setInterval(() => {
+    if (leaseLost || heartbeatPending) return;
+    heartbeatPending = (async () => {
     try {
       const result = await heartbeatAgentTaskLease({
         db,
@@ -235,8 +235,9 @@ export async function runAllowlistedDurableAgentTask({
       leaseLost = true;
       heartbeatController.abort();
     } finally {
-      heartbeatInFlight = false;
+      heartbeatPending = null;
     }
+    })();
   }, heartbeatIntervalMs);
 
   const context = {
@@ -264,6 +265,8 @@ export async function runAllowlistedDurableAgentTask({
 
   try {
     const outputData = await handler(context);
+    clearInterval(heartbeatTimer);
+    if (heartbeatPending) await heartbeatPending;
     if (leaseLost) throw new Error("Durable task lease was lost during execution.");
     const completed = await completeAgentTaskWithLease({
       db,
