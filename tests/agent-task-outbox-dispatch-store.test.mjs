@@ -231,6 +231,49 @@ test("dead-letter audit identity collision rolls back the outbox state transitio
   native.close();
 });
 
+test("claimed final-attempt audit identity collision rolls back the terminal transition", async () => {
+  const { native, db } = setup();
+  const claim = await claimNextAgentTaskOutbox({
+    db,
+    now: "2026-12-19T10:00:00.000Z",
+    maxAttempts: 1,
+    cryptoProvider: fixedCrypto
+  });
+  const { createHash } = await import("node:crypto");
+  const auditId = "outbox_dlq_v1_" + createHash("sha256")
+    .update("vcs-agent-task-outbox-dead-letter-v1:evt_dispatch_test_0001")
+    .digest("hex");
+  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES (?, 1, 'unrelated_event')")
+    .run(auditId);
+
+  await assert.rejects(() => releaseAgentTaskOutboxForRetry({
+    db,
+    eventId: claim.event_id,
+    leaseToken: claim.lease_token,
+    now: "2026-12-19T10:00:01.000Z",
+    retryAt: "2026-12-19T10:01:00.000Z",
+    maxAttempts: 1,
+    cryptoProvider: fixedCrypto
+  }));
+
+  const row = native.prepare(
+    "SELECT delivery_state, lease_token, lease_expires_at, attempt_count FROM agent_task_outbox"
+  ).get();
+  assert.equal(row.delivery_state, "delivering");
+  assert.equal(row.lease_token, claim.lease_token);
+  assert.equal(row.lease_expires_at, claim.lease_expires_at);
+  assert.equal(row.attempt_count, 1);
+  assert.equal(
+    native.prepare("SELECT event_type FROM agent_task_events WHERE event_id = ?").get(auditId).event_type,
+    "unrelated_event"
+  );
+  assert.equal(
+    native.prepare("SELECT COUNT(*) AS count FROM agent_task_events WHERE event_type = ?").get("outbox_dead_lettered").count,
+    0
+  );
+  native.close();
+});
+
 test("concurrent exhausted-outbox cleanup creates one audit event and one terminal transition", async () => {
   const { native, db } = setup();
   native.prepare("UPDATE agent_task_outbox SET attempt_count = 8").run();
