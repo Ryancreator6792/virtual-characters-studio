@@ -224,7 +224,8 @@ test("terminal retry failure atomically records its dead-letter audit event", as
     reason: "max_attempts_exhausted"
   });
   const task = native.prepare("SELECT status, recovery_state FROM agent_tasks WHERE id = 1").get();
-  assert.deepEqual(task, { status: "failed", recovery_state: "dead_letter" });
+  assert.equal(task.status, "failed");
+  assert.equal(task.recovery_state, "dead_letter");
   native.close();
 });
 
