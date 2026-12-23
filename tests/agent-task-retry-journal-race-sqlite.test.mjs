@@ -222,3 +222,100 @@ test("task completion is atomically blocked when a concurrent side-effect dispat
     sqlite.close();
   }
 });
+
+
+test("reconciled applied effects remain non-retryable after owner confirmation", async () => {
+  const { sqlite, db } = createDatabase();
+  try {
+    const claimed = await claimAgentTaskWithLease({
+      db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime, leaseDurationMs: 60000, tokenFactory: () => token
+    });
+    assert.equal(claimed.claimed, true);
+    const effect = await prepareAgentTaskEffect({
+      db, taskId: 1, operationKey: "draft:confirmed-applied",
+      operationType: "provider.request", requestFingerprint: "a".repeat(64),
+      attemptGeneration: claimed.lease.generation, leaseToken: token,
+      provider: "synthetic-provider", now: baseTime + 100
+    });
+    for (const [expectedState, nextState, offset, extra] of [
+      ["prepared", "dispatching", 200, {}],
+      ["dispatching", "unknown", 300, {}],
+      ["unknown", "reconciled_applied", 400, { providerOperationId: "synthetic-op-applied" }]
+    ]) {
+      const result = await transitionAgentTaskEffect({
+        db, taskId: 1, effectId: effect.effect.id,
+        leaseToken: token, leaseGeneration: claimed.lease.generation,
+        expectedState, nextState, now: baseTime + offset, ...extra
+      });
+      assert.equal(result.transitioned, true);
+    }
+
+    await assert.rejects(() => scheduleAgentTaskRetryWithLease({
+      db, taskId: 1, agentId: "scriptwriter",
+      leaseToken: token, leaseGeneration: claimed.lease.generation,
+      errorMessage: "must not repeat an already-applied provider operation",
+      now: baseTime + 500, baseDelayMs: 1000, maxDelayMs: 1000,
+      random: () => 0
+    }), /side-effect outcome requires reconciliation/);
+
+    const task = sqlite.prepare(
+      "SELECT status, recovery_state, lease_token FROM agent_tasks WHERE id = 1"
+    ).get();
+    assert.equal(task.status, "processing");
+    assert.equal(task.recovery_state, "ready");
+    assert.equal(task.lease_token, token);
+    assert.equal(sqlite.prepare(
+      "SELECT state FROM agent_task_effects WHERE id = ?"
+    ).get(effect.effect.id).state, "reconciled_applied");
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("reconciled not-applied effects are safe to retry under the current lease", async () => {
+  const { sqlite, db } = createDatabase();
+  try {
+    const claimed = await claimAgentTaskWithLease({
+      db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime, leaseDurationMs: 60000, tokenFactory: () => token
+    });
+    assert.equal(claimed.claimed, true);
+    const effect = await prepareAgentTaskEffect({
+      db, taskId: 1, operationKey: "draft:confirmed-not-applied",
+      operationType: "provider.request", requestFingerprint: "b".repeat(64),
+      attemptGeneration: claimed.lease.generation, leaseToken: token,
+      provider: "synthetic-provider", now: baseTime + 100
+    });
+    for (const [expectedState, nextState, offset] of [
+      ["prepared", "dispatching", 200],
+      ["dispatching", "unknown", 300],
+      ["unknown", "reconciled_not_applied", 400]
+    ]) {
+      const result = await transitionAgentTaskEffect({
+        db, taskId: 1, effectId: effect.effect.id,
+        leaseToken: token, leaseGeneration: claimed.lease.generation,
+        expectedState, nextState, now: baseTime + offset
+      });
+      assert.equal(result.transitioned, true);
+    }
+
+    const scheduled = await scheduleAgentTaskRetryWithLease({
+      db, taskId: 1, agentId: "scriptwriter",
+      leaseToken: token, leaseGeneration: claimed.lease.generation,
+      errorMessage: "confirmed provider operation was not applied",
+      now: baseTime + 500, baseDelayMs: 1000, maxDelayMs: 1000,
+      random: () => 0
+    });
+    assert.equal(scheduled.scheduled, true);
+    assert.equal(scheduled.sideEffectOutcome, "not_applied");
+    assert.equal(scheduled.unresolvedEffectCount, 0);
+    assert.equal(scheduled.task.status, "queued");
+    assert.equal(scheduled.task.recoveryState, "retry_wait");
+    assert.equal(sqlite.prepare(
+      "SELECT state FROM agent_task_effects WHERE id = ?"
+    ).get(effect.effect.id).state, "reconciled_not_applied");
+  } finally {
+    sqlite.close();
+  }
+});
