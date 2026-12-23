@@ -59,7 +59,10 @@ test("composes trusted D1 dispatch, inbox reservation, execution and Queue ack",
   assert.deepEqual(result, { received: 1, acknowledged: 1, retried: 0 });
   assert.deepEqual(message.calls, ["ack"]);
   assert.deepEqual(d.calls.map(call => call[0]), ["load", "reserve", "execute", "complete"]);
-  assert.deepEqual(d.calls[2][1], { taskId: 31, agentId: "system_observer" });
+  assert.equal(d.calls[2][1].taskId, 31);
+  assert.equal(d.calls[2][1].agentId, "system_observer");
+  assert.ok(d.calls[2][1].signal instanceof AbortSignal);
+  assert.equal(d.calls[2][1].signal.aborted, false);
 });
 
 test("acknowledges a previously processed duplicate without executing again", async () => {
