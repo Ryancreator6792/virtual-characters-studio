@@ -10,6 +10,7 @@ Keep the legacy task lifecycle from bypassing the fenced durable executor during
 - When enabled, every `runAgentTask` request is routed through the durable executor first.
 - The durable executor's private allowlist remains authoritative. A task type that is not allowlisted is rejected without claiming the task and without falling back to the legacy runner.
 - The legacy HTTP `claim`, `complete`, and `fail` actions return HTTP 409 while durable execution mode is enabled. They must not mutate task state.
+- Root `POST /api/agent-tasks` creation also returns HTTP 409 while durable execution mode is enabled until a single atomic idempotency + lifecycle-event + outbox creation path is implemented and validated. This prevents queued tasks from being created without durable dispatch intent.
 - Read-only task inspection remains available.
 - When the setting is absent or not exactly `"true"`, the existing legacy behavior remains unchanged. This preserves the staged rollout and does not enable durable execution by itself.
 
