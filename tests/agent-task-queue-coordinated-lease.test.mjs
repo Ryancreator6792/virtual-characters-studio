@@ -285,3 +285,78 @@ test("reclaims the inbox after a heartbeat error and safely completes the retrie
   assert.equal(finalInbox.outcome, "executed");
   native.close();
 });
+
+test("persistent inbox deduplication prevents execution on a delayed redelivery", async () => {
+  const { native, db } = setup();
+  let executionCalls = 0;
+  let currentTime = "2026-12-19T12:00:00.000Z";
+  const now = () => currentTime;
+  const loadTask = async ({ taskId }) => {
+    const row = await db.prepare(`
+      SELECT id, project_id, character_id, content_id, agent_role, task_type,
+        input_data, output_data, status, priority, attempts
+      FROM agent_tasks WHERE id = ? LIMIT 1
+    `).bind(taskId).first();
+    if (!row) return null;
+    return {
+      id: row.id, projectId: row.project_id, characterId: row.character_id,
+      contentId: row.content_id, agentId: row.agent_role, taskType: row.task_type,
+      inputData: JSON.parse(row.input_data), outputData: null,
+      status: row.status, priority: row.priority, attempts: row.attempts
+    };
+  };
+  const dependencies = {
+    loadTrustedDispatch: async () => ({ taskId: 1, agentId: "system_observer" }),
+    reserveInbox: identity => reserveAgentTaskQueueInbox({
+      db, ...identity, now: now(), leaseMs: 1000
+    }),
+    renewInbox: identity => renewAgentTaskQueueInbox({
+      db, ...identity, now: now(), leaseMs: 1000
+    }),
+    completeInbox: identity => completeAgentTaskQueueInbox({
+      db, ...identity, now: now()
+    }),
+    now,
+    inboxLeaseMs: 1000,
+    inboxHeartbeatIntervalMs: 100,
+    executeTask: identity => {
+      executionCalls += 1;
+      return runAllowlistedDurableAgentTask({
+        db, ...identity, loadTask,
+        handlers: {
+          task_queue_summary: async () => ({ queued: 0, completed: true })
+        },
+        now: Date.now(),
+        clock: () => Date.now(),
+        leaseDurationMs: 1000,
+        heartbeatIntervalMs: 100
+      });
+    }
+  };
+
+  const firstDelivery = await consumeAgentTaskQueueMessage({ message, ...dependencies });
+  assert.equal(firstDelivery.acknowledged, true);
+  assert.equal(firstDelivery.executed, true);
+  assert.equal(executionCalls, 1);
+
+  currentTime = "2027-01-28T12:00:00.000Z";
+  const delayedRedelivery = await consumeAgentTaskQueueMessage({ message, ...dependencies });
+  assert.equal(delayedRedelivery.acknowledged, true);
+  assert.equal(delayedRedelivery.duplicate, true);
+  assert.equal(delayedRedelivery.reason, "already_processed");
+  assert.equal(executionCalls, 1);
+
+  const task = native.prepare(
+    "SELECT status, attempts FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(task.status, "completed");
+  assert.equal(task.attempts, 1);
+
+  const inbox = native.prepare(
+    "SELECT state, attempt_count, outcome FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(message.eventId);
+  assert.equal(inbox.state, "processed");
+  assert.equal(inbox.attempt_count, 1);
+  assert.equal(inbox.outcome, "executed");
+  native.close();
+});
