@@ -30,12 +30,6 @@ async function createDeadLetterEventId(eventId, cryptoProvider) {
   return "outbox_dlq_v1_" + hex;
 }
 
-function requireBatchDatabase(db) {
-  if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
-    throw new Error("A D1 database with atomic batch support is required for outbox dead-letter transitions.");
-  }
-}
-
 function deadLetterAuditInsert(db, { eventId, auditEventId, attemptCount, now, eligibilitySql, eligibilityValues }) {
   const detailsJson = JSON.stringify({
     outboxEventId: eventId,
@@ -101,7 +95,7 @@ async function deadLetterExhaustedOutbox({ db, now, maxAttempts, cryptoProvider,
 }
 
 async function deadLetterClaimedOutbox({
-  db, eventId, leaseToken, now, maxAttempts, cryptoProvider
+  db, eventId, leaseToken, now, maxAttempts, attemptCount, cryptoProvider
 }) {
   const auditEventId = await createDeadLetterEventId(eventId, cryptoProvider);
   const eligibilitySql =
@@ -111,7 +105,7 @@ async function deadLetterClaimedOutbox({
     deadLetterAuditInsert(db, {
       eventId,
       auditEventId,
-      attemptCount: maxAttempts,
+      attemptCount,
       now,
       eligibilitySql,
       eligibilityValues
@@ -225,7 +219,7 @@ export async function releaseAgentTaskOutboxForRetry({
 
   if (terminal) {
     return deadLetterClaimedOutbox({
-      db, eventId, leaseToken, now: nowIso, maxAttempts: attemptsLimit, cryptoProvider
+      db, eventId, leaseToken, now: nowIso, maxAttempts: attemptsLimit, attemptCount: terminal.attempt_count, cryptoProvider
     });
   }
 
