@@ -281,6 +281,32 @@ export async function readEvidenceSection(loader) {
   }
 }
 
+const NOT_REQUESTED_EVIDENCE = Object.freeze({
+  status: "not_requested",
+  data: null,
+  observedAt: null
+});
+
+export async function loadOwnerCompanionEvidence(intent, env) {
+  const db = env?.DB;
+  const [observer, queue, budget, deadLetter] = await Promise.all([
+    intent === "health" || intent === "agents"
+      ? readEvidenceSection(() => runObserverChecks({ env }))
+      : Promise.resolve(NOT_REQUESTED_EVIDENCE),
+    intent === "queue"
+      ? readEvidenceSection(() => getPrioritizedAgentTaskQueue({ db, limit: 20 }))
+      : Promise.resolve(NOT_REQUESTED_EVIDENCE),
+    intent === "budget"
+      ? readEvidenceSection(() => getAIBudgetReport({ db }))
+      : Promise.resolve(NOT_REQUESTED_EVIDENCE),
+    intent === "dead_letter"
+      ? readEvidenceSection(() => getDeadLetterAgentTaskOutboxReport({ db, limit: 20 }))
+      : Promise.resolve(NOT_REQUESTED_EVIDENCE)
+  ]);
+
+  return { observer, queue, budget, deadLetter };
+}
+
 export async function handleOwnerCompanionChatRoute(request, env, access) {
   const url = new URL(request.url);
   if (url.pathname !== CHAT_PATH) return null;
@@ -378,18 +404,11 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
     return jsonResponse({ error: "Operations database is unavailable." }, 503);
   }
 
-  const [observer, queue, budget, deadLetter] = await Promise.all([
-    readEvidenceSection(() => runObserverChecks({ env })),
-    readEvidenceSection(() => getPrioritizedAgentTaskQueue({ db: env.DB, limit: 20 })),
-    readEvidenceSection(() => getAIBudgetReport({ db: env.DB })),
-    intent === "dead_letter"
-      ? readEvidenceSection(() => getDeadLetterAgentTaskOutboxReport({ db: env.DB, limit: 20 }))
-      : Promise.resolve({ status: "not_requested", data: null, observedAt: null })
-  ]);
+  const sections = await loadOwnerCompanionEvidence(intent, env);
 
-  const result = buildAnswer(intent, { observer, queue, budget, deadLetter }, session.locale);
-  const incidentReports = intent === "health" && observer?.data
-    ? buildCompanionIncidentReports(observer.data)
+  const result = buildAnswer(intent, sections, session.locale);
+  const incidentReports = intent === "health" && sections.observer?.data
+    ? buildCompanionIncidentReports(sections.observer.data)
     : [];
   const incidentSummary = formatCompanionIncidentReports(incidentReports, session.locale);
 
