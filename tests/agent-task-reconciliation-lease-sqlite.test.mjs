@@ -363,6 +363,7 @@ test("release rolls back when the audit insert is silently suppressed", async ()
       CREATE TRIGGER suppress_release_audit
       BEFORE INSERT ON agent_task_reconciliation_audit
       WHEN NEW.event_type = 'lease_released'
+        AND NEW.event_id = '66666666666666666666666666666666'
       BEGIN SELECT RAISE(IGNORE); END;
     `);
     await assert.rejects(() => releaseAgentTaskReconciliationLease({
