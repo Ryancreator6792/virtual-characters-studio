@@ -104,12 +104,17 @@ test("renews the inbox lease while a long-running execution is in flight", async
   assert.ok(d.calls.filter(call => call[0] === "renew").length >= 2);
 });
 
-test("does not acknowledge execution after inbox lease renewal is lost", async () => {
+test("aborts in-flight execution and refuses inbox completion after lease renewal is lost", async () => {
   let completed = false;
+  let observedAbort = false;
   const d = deps({
     renewInbox: async () => false,
-    executeTask: async () => {
-      await new Promise(resolve => setTimeout(resolve, 100));
+    executeTask: async ({ signal }) => {
+      await new Promise(resolve => {
+        if (signal.aborted) return resolve();
+        signal.addEventListener("abort", resolve, { once: true });
+      });
+      observedAbort = signal.aborted;
       return { executed: true, task: { status: "completed" } };
     },
     completeInbox: async () => { completed = true; return true; }
@@ -117,6 +122,7 @@ test("does not acknowledge execution after inbox lease renewal is lost", async (
   const result = await consumeAgentTaskQueueMessage({
     message, ...d, inboxLeaseMs: 1000, inboxHeartbeatIntervalMs: 50
   });
+  assert.equal(observedAbort, true);
   assert.equal(result.acknowledged, false);
   assert.equal(result.reason, "inbox_lease_lost");
   assert.equal(completed, false);
