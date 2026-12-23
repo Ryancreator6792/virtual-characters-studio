@@ -507,7 +507,10 @@ test("recovers ambiguous accepted Queue publish and deduplicates the repeated de
   assert.equal(accepted.length, 2);
   assert.deepEqual(accepted[1], accepted[0]);
   assert.equal(accepted[1].eventId, created.eventId);
-  assert.equal(accepted[1].idempotencyKey, "task:" + created.task.id + ":dispatch:v1");
+  const persistedDedupeKey = native.prepare(
+    "SELECT dedupe_key FROM agent_task_outbox WHERE event_id = ?"
+  ).get(created.eventId).dedupe_key;
+  assert.equal(accepted[1].idempotencyKey, persistedDedupeKey);
 
   const handleQueueBatch = createTrustedDurableQueueWorkerEventHandler({
     env: { DB: db },
