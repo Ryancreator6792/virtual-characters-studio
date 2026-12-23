@@ -435,3 +435,80 @@ test("renewal rolls back when its audit receipt is silently suppressed", async (
     sqlite.close();
   }
 });
+
+
+test("claim rolls back when its audit event ID collides with an existing receipt", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA
+    });
+    await releaseAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", token: tokenA, generation: 1,
+      now: "2026-12-22T12:00:10.000Z", eventIdFactory: () => eventB
+    });
+
+    await assert.rejects(() => claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now: "2026-12-22T12:00:20.000Z",
+      tokenFactory: () => tokenB, eventIdFactory: () => eventA
+    }), /UNIQUE constraint failed/);
+
+    const lease = sqlite.prepare("SELECT actor_id, lease_token, generation, expires_at FROM agent_task_reconciliation_leases WHERE task_id = 42").get();
+    assert.deepEqual({ ...lease }, {
+      actor_id: null, lease_token: null, generation: 1, expires_at: null
+    });
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 2);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("renewal rolls back when its audit event ID collides with an existing receipt", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA
+    });
+    await assert.rejects(() => renewAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", token: tokenA, generation: 1,
+      now: "2026-12-22T12:00:10.000Z",
+      leaseDurationMs: 120000,
+      eventIdFactory: () => eventA
+    }), /UNIQUE constraint failed/);
+
+    const lease = sqlite.prepare("SELECT actor_id, lease_token, generation, expires_at FROM agent_task_reconciliation_leases WHERE task_id = 42").get();
+    assert.deepEqual({ ...lease }, {
+      actor_id: "owner", lease_token: tokenA, generation: 1,
+      expires_at: "2026-12-22T12:01:00.000Z"
+    });
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("release rolls back when its audit event ID collides with an existing receipt", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA
+    });
+    await assert.rejects(() => releaseAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", token: tokenA, generation: 1,
+      now: "2026-12-22T12:00:10.000Z",
+      eventIdFactory: () => eventA
+    }), /UNIQUE constraint failed/);
+
+    const lease = sqlite.prepare("SELECT actor_id, lease_token, generation, expires_at FROM agent_task_reconciliation_leases WHERE task_id = 42").get();
+    assert.deepEqual({ ...lease }, {
+      actor_id: "owner", lease_token: tokenA, generation: 1,
+      expires_at: "2026-12-22T12:01:00.000Z"
+    });
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 1);
+  } finally {
+    sqlite.close();
+  }
+});
