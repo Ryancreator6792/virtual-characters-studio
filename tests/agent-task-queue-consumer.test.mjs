@@ -34,7 +34,10 @@ test("reloads trusted task identity, reserves inbox, then executes", async () =>
   assert.equal(result.acknowledged, true);
   assert.equal(result.executed, true);
   assert.deepEqual(d.calls.map(call => call[0]), ["load", "reserve", "execute", "complete"]);
-  assert.deepEqual(d.calls[2][1], { taskId: 12, agentId: "system_observer" });
+  assert.equal(d.calls[2][1].taskId, 12);
+  assert.equal(d.calls[2][1].agentId, "system_observer");
+  assert.ok(d.calls[2][1].signal instanceof AbortSignal);
+  assert.equal(d.calls[2][1].signal.aborted, false);
 });
 test("rejects malformed messages before trusted reads or execution", async () => {
   const d = deps();
