@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { webcrypto } from "node:crypto";
 import { createAtomicIdempotentRootAgentTask } from "../src/agents/agent-task-root-create-store.js";
+import { handleAgentTaskRoute } from "../src/agents/agent-task-route.js";
 
 const migration = fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8");
 
@@ -135,4 +136,52 @@ test("requires D1 batch support and a valid idempotency identity", async () => {
   const { db } = setup();
   await assert.rejects(() => createAtomicIdempotentRootAgentTask({ ...request(), db: { prepare: db.prepare.bind(db) } }), /atomic batch support/);
   await assert.rejects(() => createAtomicIdempotentRootAgentTask(request({ idempotencyKey: "" })), /idempotencyKey is required/);
+});
+
+test("durable root route requires an idempotency key and replays safely", async () => {
+  const { native, db } = setup();
+  const env = {
+    ADMIN_API_TOKEN: "route-test-token",
+    DB: db,
+    DURABLE_AGENT_EXECUTOR_ENABLED: "true",
+    DURABLE_AGENT_ROOT_CREATE_ENABLED: "true",
+    AI: { async run() { throw new Error("AI must not be called"); } }
+  };
+  const makeRequest = (key, topic = "Route story") => new Request("https://example.com/api/agent-tasks", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer route-test-token",
+      "Content-Type": "application/json",
+      ...(key === null ? {} : { "Idempotency-Key": key })
+    },
+    body: JSON.stringify({
+      agentId: "scriptwriter",
+      taskType: "write_script",
+      inputData: { topic }
+    })
+  });
+
+  const missing = await handleAgentTaskRoute(makeRequest(null), env);
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).reason, "idempotency_key_required");
+
+  const first = await handleAgentTaskRoute(makeRequest("route-key-1"), env);
+  assert.equal(first.status, 201);
+  const firstBody = await first.json();
+  assert.equal(firstBody.created, true);
+
+  const replay = await handleAgentTaskRoute(makeRequest("route-key-1"), env);
+  assert.equal(replay.status, 200);
+  const replayBody = await replay.json();
+  assert.equal(replayBody.reused, true);
+  assert.equal(replayBody.task.id, firstBody.task.id);
+
+  const conflict = await handleAgentTaskRoute(makeRequest("route-key-1", "Different"), env);
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).reason, "idempotency_conflict");
+
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks").get().n, 1);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 1);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 1);
+  native.close();
 });
