@@ -325,3 +325,37 @@ test("lease credentials stay server-side and are absent from handler context and
   assert.equal(stored.status, "completed");
   native.close();
 });
+
+
+test("automatically renews the durable task lease during long-running handlers", async () => {
+  const { native, db, loadTask } = setup();
+  let tick = 0;
+  const clock = () => new Date(Date.parse(fixedNow) + (++tick * 100)).toISOString();
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {
+      task_queue_summary: async ({ signal }) => {
+        await new Promise(resolve => setTimeout(resolve, 90));
+        assert.equal(signal.aborted, false);
+        return { queued: 0, heartbeatVerified: true };
+      }
+    },
+    now: fixedNow,
+    clock,
+    leaseDurationMs: 1000,
+    heartbeatIntervalMs: 15
+  });
+  assert.equal(result.executed, true);
+  assert.equal(result.task.status, "completed");
+  assert.ok(tick >= 2, "automatic heartbeat should advance the trusted clock");
+  const row = native.prepare(
+    "SELECT status, heartbeat_at, lease_expires_at FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(row.status, "completed");
+  assert.equal(row.heartbeat_at, null);
+  assert.equal(row.lease_expires_at, null);
+  native.close();
+});
