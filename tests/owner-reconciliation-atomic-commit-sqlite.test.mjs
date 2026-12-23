@@ -314,3 +314,44 @@ test("atomic owner commit rolls back when the durable task-effect receipt alread
     assert.equal(sqlite.prepare("SELECT lease_token FROM agent_task_reconciliation_leases WHERE task_id=42").get().lease_token, token);
   } finally { sqlite.close(); fixture.cleanup(); }
 });
+
+
+test("committed receipt replay requires the exact original evidence tuple", async () => {
+  const fixture = createFixture();
+  let connection = fixture.open();
+  try {
+    const first = await commit({ db: connection.db, ...args() });
+    assert.equal(first.committed, true);
+    assert.equal(first.replayed, false);
+    connection.sqlite.close();
+
+    connection = fixture.open();
+    let batchCalls = 0;
+    const guardedDb = {
+      prepare: (...values) => connection.db.prepare(...values),
+      async batch() {
+        batchCalls += 1;
+        throw new Error("a mismatched replay must not attempt a commit batch");
+      }
+    };
+    const mismatch = await commit({
+      db: guardedDb,
+      ...args({ action: { ...action, evidenceDigest: "d".repeat(64) } })
+    });
+
+    assert.equal(mismatch.committed, false);
+    assert.equal(mismatch.replayed, false);
+    assert.equal(mismatch.reason, "approval_tuple_mismatch");
+    assert.equal(batchCalls, 0);
+    assertCommittedState(connection.sqlite);
+
+    const exactReplay = await commit({ db: connection.db, ...args() });
+    assert.equal(exactReplay.committed, true);
+    assert.equal(exactReplay.replayed, true);
+    assert.equal(exactReplay.reconciliationEventId, first.reconciliationEventId);
+    assertCommittedState(connection.sqlite);
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
