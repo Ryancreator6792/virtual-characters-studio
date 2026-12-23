@@ -99,7 +99,7 @@ button:disabled{opacity:.5} .note{font-size:11px;color:#95a5bf;line-height:1.8;m
    const correlationMeta=error.correlationId
     ? "HTTP "+(error.status||"")+" | شناسه پیگیری: "+error.correlationId
     : "شناسه پیگیری سرور دریافت نشد؛ احتمالاً درخواست به سرور نرسیده است.";
-   addMessage("در دریافت پاسخ مشکلی رخ داد: "+error.message+"\\nلطفاً اتصال را بررسی و دوباره تلاش کن.","assistant",correlationMeta);
+   addMessage("در دریافت پاسخ مشکلی رخ داد: "+error.message+"\nلطفاً اتصال را بررسی و دوباره تلاش کن.","assistant",correlationMeta);
   }
   finally{button.disabled=false;button.textContent="ارسال پیام";input.focus();}
  });
@@ -165,7 +165,7 @@ export function buildEvidenceRecord({
   };
 }
 
-function buildAnswer(intent, sections, locale) {
+export function buildAnswer(intent, sections, locale) {
   const fa = locale === "fa";
   const observer = sections.observer;
   const queue = sections.queue;
@@ -230,16 +230,16 @@ function buildAnswer(intent, sections, locale) {
       "- Event " + item.eventId + " · Task #" + item.taskId +
       " · " + item.eventType + " · attempts " + item.attemptCount +
       " · task=" + item.task.status + "/" + item.task.recoveryState
-    ).join("\\n");
+    ).join("\n");
     return { answer: fa
-      ? "گزارش Dead Letter (فقط‌خواندنی)\\nزمان مشاهده: " + report.observedAt +
-        "\\nتعداد موارد برگشتی: " + report.returnedItems +
-        "\\n\\n" + (lines || "موردی در فهرست محدود فعلی برنگشت.") +
-        "\\n\\nاین گزارش فقط شناسه رویداد، تلاش‌ها و وضعیت Task را نشان می‌دهد. Payload، کلیدهای تکرارپذیری و اطلاعات Lease نمایش داده نمی‌شوند. هیچ Task بازیابی یا اجرا نشده و هیچ Queueای منتشر نشده است."
-      : "Dead-letter inventory (read-only)\\nObserved at: " + report.observedAt +
-        "\\nReturned items: " + report.returnedItems +
-        "\\n\\n" + (lines || "No items were returned in the bounded inventory.") +
-        "\\n\\nThis report exposes only event identifiers, attempts, and task state. Payloads, idempotency keys, and lease data are omitted. No task was recovered or executed and no Queue message was published.", evidence };
+      ? "گزارش Dead Letter (فقط‌خواندنی)\nزمان مشاهده: " + report.observedAt +
+        "\nتعداد موارد برگشتی: " + report.returnedItems +
+        "\n\n" + (lines || "موردی در فهرست محدود فعلی برنگشت.") +
+        "\n\nاین گزارش فقط شناسه رویداد، تلاش‌ها و وضعیت Task را نشان می‌دهد. Payload، کلیدهای تکرارپذیری و اطلاعات Lease نمایش داده نمی‌شوند. هیچ Task بازیابی یا اجرا نشده و هیچ Queueای منتشر نشده است."
+      : "Dead-letter inventory (read-only)\nObserved at: " + report.observedAt +
+        "\nReturned items: " + report.returnedItems +
+        "\n\n" + (lines || "No items were returned in the bounded inventory.") +
+        "\n\nThis report exposes only event identifiers, attempts, and task state. Payloads, idempotency keys, and lease data are omitted. No task was recovered or executed and no Queue message was published.", evidence };
   }
 
   if (intent === "budget") {
@@ -378,7 +378,7 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
     return jsonResponse({ error: "Operations database is unavailable." }, 503);
   }
 
-  const [observer, queue, budget] = await Promise.all([
+  const [observer, queue, budget, deadLetter] = await Promise.all([
     readEvidenceSection(() => runObserverChecks({ env })),
     readEvidenceSection(() => getPrioritizedAgentTaskQueue({ db: env.DB, limit: 20 })),
     readEvidenceSection(() => getAIBudgetReport({ db: env.DB })),
