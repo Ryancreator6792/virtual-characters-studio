@@ -173,9 +173,6 @@ jobs:
       - name: Run Active Retry Side-Effect Journal Race SQLite tests
         run: node --test tests/agent-task-retry-journal-race-sqlite.test.mjs
 
-      - name: Run Atomic Task Completion Side-Effect Journal Race SQLite tests
-        run: node --test tests/agent-task-retry-journal-race-sqlite.test.mjs
-
       - name: Run Journal-Derived Side-Effect Outcome tests
         run: node --experimental-default-type=module tests/agent-task-side-effect-outcome.test.mjs
 
