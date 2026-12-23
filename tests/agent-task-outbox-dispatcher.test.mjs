@@ -40,7 +40,7 @@ function setup() {
   native.exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE content (id INTEGER PRIMARY KEY, name TEXT);");
   native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
   native.exec(migration);
-  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('system_observer', 'task_queue_summary', '{}')").run();
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data, recovery_state) VALUES ('system_observer', 'task_queue_summary', '{}', 'ready')").run();
   native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES (?, ?, ?)")
     .run("evt_orchestrator_0001", 1, "task_ready");
   native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -172,6 +172,10 @@ test("reports and audits terminal dead-letter after the final dispatcher deliver
     attemptCount: 8,
     reason: "max_attempts_exhausted"
   });
+  const task = native.prepare("SELECT status, recovery_state, error_message FROM agent_tasks WHERE id = 1").get();
+  assert.equal(task.status, "failed");
+  assert.equal(task.recovery_state, "dead_letter");
+  assert.match(task.error_message, /outbox exhausted/);
   native.close();
 });
 
