@@ -521,3 +521,133 @@ test("concurrent worker checkpoint and completion preserve one atomic task row",
     fixture.cleanup();
   }
 });
+
+
+test("expired lease after reconciled-applied survives restart without automatic retry", async () => {
+  const fixture = createDurableDatabase();
+  let connection = fixture.open();
+  try {
+    const claimed = await claimAgentTaskWithLease({
+      db: connection.db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime, leaseDurationMs: 1000, tokenFactory: () => tokenA
+    });
+    assert.equal(claimed.claimed, true);
+    const effect = await prepareAgentTaskEffect({
+      db: connection.db, taskId: 1,
+      operationKey: "restart:reconciled-applied",
+      operationType: "provider.request",
+      requestFingerprint: "d".repeat(64),
+      attemptGeneration: claimed.lease.generation,
+      leaseToken: tokenA, provider: "synthetic-provider",
+      now: baseTime + 100
+    });
+    for (const [expectedState, nextState, offset, extra] of [
+      ["prepared", "dispatching", 200, {}],
+      ["dispatching", "unknown", 300, {}],
+      ["unknown", "reconciled_applied", 400, {
+        providerOperationId: "synthetic-applied-after-restart"
+      }]
+    ]) {
+      const transition = await transitionAgentTaskEffect({
+        db: connection.db, taskId: 1, effectId: effect.effect.id,
+        leaseToken: tokenA, leaseGeneration: claimed.lease.generation,
+        expectedState, nextState, now: baseTime + offset, ...extra
+      });
+      assert.equal(transition.transitioned, true);
+    }
+
+    connection.sqlite.close();
+    connection = fixture.open();
+    const recovered = await recoverExpiredAgentTaskLease({
+      db: connection.db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime + 2000, random: () => 0
+    });
+    assert.equal(recovered.recovered, true);
+    assert.equal(recovered.decision, "awaiting_reconciliation");
+    assert.equal(recovered.retryScheduled, false);
+    assert.equal(recovered.sideEffectOutcome, "applied");
+    assert.equal(recovered.task.status, "failed");
+    assert.equal(recovered.task.recoveryState, "awaiting_reconciliation");
+    assert.equal((await getAgentTaskEffect({
+      db: connection.db, taskId: 1,
+      operationKey: "restart:reconciled-applied"
+    })).state, "reconciled_applied");
+
+    const blocked = await claimAgentTaskWithLease({
+      db: connection.db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime + 3000, leaseDurationMs: 1000,
+      tokenFactory: () => tokenB
+    });
+    assert.equal(blocked.claimed, false);
+    assert.equal(blocked.task.recoveryState, "awaiting_reconciliation");
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
+
+test("expired lease after reconciled-not-applied survives restart and safely resumes", async () => {
+  const fixture = createDurableDatabase();
+  let connection = fixture.open();
+  try {
+    const claimed = await claimAgentTaskWithLease({
+      db: connection.db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime, leaseDurationMs: 1000, tokenFactory: () => tokenA
+    });
+    assert.equal(claimed.claimed, true);
+    const effect = await prepareAgentTaskEffect({
+      db: connection.db, taskId: 1,
+      operationKey: "restart:reconciled-not-applied",
+      operationType: "provider.request",
+      requestFingerprint: "e".repeat(64),
+      attemptGeneration: claimed.lease.generation,
+      leaseToken: tokenA, provider: "synthetic-provider",
+      now: baseTime + 100
+    });
+    for (const [expectedState, nextState, offset] of [
+      ["prepared", "dispatching", 200],
+      ["dispatching", "unknown", 300],
+      ["unknown", "reconciled_not_applied", 400]
+    ]) {
+      const transition = await transitionAgentTaskEffect({
+        db: connection.db, taskId: 1, effectId: effect.effect.id,
+        leaseToken: tokenA, leaseGeneration: claimed.lease.generation,
+        expectedState, nextState, now: baseTime + offset
+      });
+      assert.equal(transition.transitioned, true);
+    }
+
+    connection.sqlite.close();
+    connection = fixture.open();
+    const recovered = await recoverExpiredAgentTaskLease({
+      db: connection.db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime + 2000, random: () => 0
+    });
+    assert.equal(recovered.recovered, true);
+    assert.equal(recovered.decision, "reclaim_ready");
+    assert.equal(recovered.retryScheduled, true);
+    assert.equal(recovered.sideEffectOutcome, "not_applied");
+    assert.equal(recovered.task.status, "queued");
+    assert.equal(recovered.task.recoveryState, "retry_wait");
+    assert.equal((await getAgentTaskEffect({
+      db: connection.db, taskId: 1,
+      operationKey: "restart:reconciled-not-applied"
+    })).state, "reconciled_not_applied");
+
+    const resumed = await claimAgentTaskWithLease({
+      db: connection.db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime + 2001, leaseDurationMs: 1000,
+      tokenFactory: () => tokenB
+    });
+    assert.equal(resumed.claimed, true);
+    assert.equal(resumed.task.status, "processing");
+    assert.equal(resumed.lease.generation, claimed.lease.generation + 2);
+    assert.equal((await getAgentTaskEffect({
+      db: connection.db, taskId: 1,
+      operationKey: "restart:reconciled-not-applied"
+    })).state, "reconciled_not_applied");
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
