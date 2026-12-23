@@ -231,7 +231,7 @@ export async function handleAgentTaskRoute(request, env) {
             "Task creator agent is unavailable.", "Task creator does not have permission.",
             "Assigned agent is unavailable."
           ];
-          if (validationErrors.includes(error.message) || /exceeds the maximum length/.test(error.message) || /^request\\./.test(error.message)) {
+          if (validationErrors.includes(error.message) || /exceeds the maximum length/.test(error.message) || /^request\./.test(error.message)) {
             return jsonResponse({ error: error.message }, 400);
           }
           return jsonResponse({ error: "Atomic agent task creation could not be completed." }, 500);
