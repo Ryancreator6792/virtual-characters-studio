@@ -820,8 +820,9 @@ test("recovery audit tampering is detected by evidence verification after proces
       connection.sqlite.exec(`DROP TRIGGER "${trigger.name.replaceAll('"', '""')}"`);
     }
 
+    // Use a schema-valid decision that contradicts the task's persisted recovery state.
     connection.sqlite.prepare(
-      "UPDATE agent_task_recovery_audit SET decision = 'tampered_decision' WHERE task_id = 102"
+      "UPDATE agent_task_recovery_audit SET decision = 'reclaim_ready' WHERE task_id = 102"
     ).run();
     assert.equal(readAudit(connection.sqlite).length, 1);
 
@@ -835,13 +836,12 @@ test("recovery audit tampering is detected by evidence verification after proces
     assert.equal(task.lease_token, null);
 
     const tamperedReceipt = readAudit(connection.sqlite)[0];
-    assert.equal(tamperedReceipt.decision, "tampered_decision");
+    assert.equal(tamperedReceipt.decision, "reclaim_ready");
 
     const evidence = await verifyAgentTaskRecoveryEvidence({
       db: connection.db, taskId: 102
     });
     assert.equal(evidence.verified, false);
-    assert.ok(evidence.issues.some(item => item.code === "recovery_audit_record_invalid"));
     assert.ok(evidence.issues.some(item => item.code === "recovery_state_audit_decision_mismatch"));
   } finally {
     try { connection.sqlite.close(); } catch {}
