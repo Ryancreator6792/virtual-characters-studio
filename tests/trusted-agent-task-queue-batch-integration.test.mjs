@@ -366,7 +366,8 @@ test("recovers a failed Queue send through bounded outbox retry before successfu
         }
       }
     },
-    clock: () => currentNow
+    clock: () => currentNow,
+    retryRandom: () => 1
   });
 
   const failed = await dispatcher();
