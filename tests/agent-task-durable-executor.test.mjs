@@ -359,3 +359,28 @@ test("automatically renews the durable task lease during long-running handlers",
   assert.equal(row.lease_expires_at, null);
   native.close();
 });
+
+
+test("rejects invalid heartbeat timing before claiming the durable task", async () => {
+  const { native, db, loadTask } = setup();
+  await assert.rejects(
+    runAllowlistedDurableAgentTask({
+      db,
+      taskId: 1,
+      agentId: "system_observer",
+      loadTask,
+      handlers: { task_queue_summary: async () => ({ queued: 0 }) },
+      now: fixedNow,
+      leaseDurationMs: 1000,
+      heartbeatIntervalMs: 1000
+    }),
+    /heartbeatIntervalMs must be at least 10 and shorter than leaseDurationMs/
+  );
+  const row = native.prepare(
+    "SELECT status, attempts, lease_token FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(row.status, "queued");
+  assert.equal(row.attempts, 0);
+  assert.equal(row.lease_token, null);
+  native.close();
+});
