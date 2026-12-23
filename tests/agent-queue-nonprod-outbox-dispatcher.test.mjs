@@ -10,7 +10,7 @@ const validEnvelope = Object.freeze({
   taskId: 7,
   idempotencyKey: "task-7-dispatch",
   eventType: "agent_task_dispatch",
-  payloadJson: JSON.stringify({ version: 1 })
+  payloadJson: JSON.stringify({ version: 1, taskId: 7, eventId: "event-0000000000001" })
 });
 
 test("Queue publisher validates the exact envelope before send", async () => {
