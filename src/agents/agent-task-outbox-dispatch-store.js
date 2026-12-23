@@ -20,6 +20,112 @@ function createLeaseToken(cryptoProvider) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function createDeadLetterEventId(eventId, cryptoProvider) {
+  if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
+    throw new Error("A cryptographic digest source is required for dead-letter audit identity.");
+  }
+  const input = new TextEncoder().encode("vcs-agent-task-outbox-dead-letter-v1:" + eventId);
+  const digest = await cryptoProvider.subtle.digest("SHA-256", input);
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return "outbox_dlq_v1_" + hex;
+}
+
+function deadLetterAuditInsert(db, { eventId, auditEventId, attemptCount, now, eligibilitySql, eligibilityValues }) {
+  const detailsJson = JSON.stringify({
+    outboxEventId: eventId,
+    attemptCount,
+    reason: "max_attempts_exhausted"
+  });
+  return db.prepare(
+    "INSERT INTO agent_task_events " +
+    "(event_id, task_id, event_type, correlation_id, details_json, created_at) " +
+    "SELECT ?, task_id, 'outbox_dead_lettered', ?, ?, ? FROM agent_task_outbox " +
+    "WHERE event_id = ? AND " + eligibilitySql
+  ).bind(auditEventId, eventId, detailsJson, now, eventId, ...eligibilityValues);
+}
+
+function deadLetterOutboxUpdate(db, { eventId, now, eligibilitySql, eligibilityValues }) {
+  return db.prepare(
+    "UPDATE agent_task_outbox SET delivery_state = 'dead_letter', " +
+    "lease_token = NULL, lease_expires_at = NULL " +
+    "WHERE event_id = ? AND " + eligibilitySql
+  ).bind(eventId, ...eligibilityValues);
+}
+
+async function deadLetterExhaustedOutbox({ db, now, maxAttempts, cryptoProvider, limit = 10 }) {
+  let processed = 0;
+  for (let index = 0; index < limit; index += 1) {
+    const candidate = await db.prepare(
+      "SELECT event_id, attempt_count FROM agent_task_outbox " +
+      "WHERE attempt_count >= ? AND (" +
+      "delivery_state = 'pending' OR " +
+      "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)" +
+      ") ORDER BY available_at, created_at, event_id LIMIT 1"
+    ).bind(maxAttempts, now).first();
+
+    if (!candidate) break;
+
+    if (typeof db.batch !== "function") {
+      throw new Error("A D1 database with atomic batch support is required for outbox dead-letter transitions.");
+    }
+    const auditEventId = await createDeadLetterEventId(candidate.event_id, cryptoProvider);
+    const eligibilitySql =
+      "attempt_count >= ? AND (delivery_state = 'pending' OR " +
+      "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?))";
+    const eligibilityValues = [maxAttempts, now];
+    const results = await db.batch([
+      deadLetterAuditInsert(db, {
+        eventId: candidate.event_id,
+        auditEventId,
+        attemptCount: candidate.attempt_count,
+        now,
+        eligibilitySql,
+        eligibilityValues
+      }),
+      deadLetterOutboxUpdate(db, {
+        eventId: candidate.event_id,
+        now,
+        eligibilitySql,
+        eligibilityValues
+      })
+    ]);
+
+    const changed = Number(results?.[1]?.meta?.changes || 0);
+    if (changed !== 1) break;
+    processed += 1;
+  }
+  return processed;
+}
+
+async function deadLetterClaimedOutbox({
+  db, eventId, leaseToken, now, maxAttempts, attemptCount, cryptoProvider
+}) {
+  if (typeof db.batch !== "function") {
+    throw new Error("A D1 database with atomic batch support is required for outbox dead-letter transitions.");
+  }
+  const auditEventId = await createDeadLetterEventId(eventId, cryptoProvider);
+  const eligibilitySql =
+    "delivery_state = 'delivering' AND lease_token = ? AND lease_expires_at > ? AND attempt_count >= ?";
+  const eligibilityValues = [leaseToken, now, maxAttempts];
+  const results = await db.batch([
+    deadLetterAuditInsert(db, {
+      eventId,
+      auditEventId,
+      attemptCount,
+      now,
+      eligibilitySql,
+      eligibilityValues
+    }),
+    deadLetterOutboxUpdate(db, {
+      eventId,
+      now,
+      eligibilitySql,
+      eligibilityValues
+    })
+  ]);
+  return Number(results?.[1]?.meta?.changes || 0) === 1;
+}
+
 /**
  * Claims one due outbox row. Network delivery is deliberately outside this store.
  * The returned dedupeKey must be forwarded to the receiving system as its
@@ -38,16 +144,14 @@ export async function claimNextAgentTaskOutbox({
   const leaseToken = createLeaseToken(cryptoProvider);
   const leaseExpiresAt = new Date(Date.parse(nowIso) + leaseDuration).toISOString();
 
-  // A worker that repeatedly crashes after claiming must not bypass the retry cap.
-  // Retire exhausted pending/expired rows before selecting another delivery.
-  await db.prepare(
-    "UPDATE agent_task_outbox SET delivery_state = 'dead_letter', " +
-    "lease_token = NULL, lease_expires_at = NULL " +
-    "WHERE attempt_count >= ? AND (" +
-    "delivery_state = 'pending' OR " +
-    "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)" +
-    ")"
-  ).bind(attemptsLimit, nowIso).run();
+  // Exhausted rows are retired in a single atomic audit+state transition.
+  // Bound cleanup work so a large backlog cannot monopolize one dispatch pass.
+  await deadLetterExhaustedOutbox({
+    db,
+    now: nowIso,
+    maxAttempts: attemptsLimit,
+    cryptoProvider
+  });
 
   const row = await db.prepare(
     "UPDATE agent_task_outbox SET delivery_state = 'delivering', " +
@@ -89,11 +193,12 @@ export async function markAgentTaskOutboxDelivered({
 }
 
 /**
- * Releases a failed delivery for retry, or dead-letters it after maxAttempts.
- * retryAt is chosen by the caller's bounded backoff policy.
+ * Releases a failed delivery for retry, or atomically records and dead-letters
+ * it after maxAttempts. retryAt is chosen by the caller's bounded backoff policy.
  */
 export async function releaseAgentTaskOutboxForRetry({
-  db, eventId, leaseToken, now = Date.now(), retryAt, maxAttempts = 8
+  db, eventId, leaseToken, now = Date.now(), retryAt, maxAttempts = 8,
+  cryptoProvider = globalThis.crypto
 } = {}) {
   if (!db || typeof db.prepare !== "function") throw new Error("A D1 database is required.");
   if (typeof eventId !== "string" || !eventId.trim() || eventId.length > 128) {
@@ -105,13 +210,26 @@ export async function releaseAgentTaskOutboxForRetry({
   const nowIso = timestamp(now, "now");
   const availableAt = timestamp(retryAt, "retryAt");
   const attemptsLimit = positiveInteger(maxAttempts, "maxAttempts", 100);
+
+  // The terminal attempt uses the same atomic audit+state transition as recovery
+  // cleanup. The live lease fence prevents a stale worker from recording it.
+  const terminal = await db.prepare(
+    "SELECT attempt_count FROM agent_task_outbox WHERE event_id = ? " +
+    "AND delivery_state = 'delivering' AND lease_token = ? " +
+    "AND lease_expires_at > ? AND attempt_count >= ?"
+  ).bind(eventId, leaseToken, nowIso, attemptsLimit).first();
+
+  if (terminal) {
+    return deadLetterClaimedOutbox({
+      db, eventId, leaseToken, now: nowIso, maxAttempts: attemptsLimit, attemptCount: terminal.attempt_count, cryptoProvider
+    });
+  }
+
   const result = await db.prepare(
-    "UPDATE agent_task_outbox SET " +
-    "delivery_state = CASE WHEN attempt_count >= ? THEN 'dead_letter' ELSE 'pending' END, " +
-    "available_at = CASE WHEN attempt_count >= ? THEN available_at ELSE ? END, " +
+    "UPDATE agent_task_outbox SET delivery_state = 'pending', available_at = ?, " +
     "lease_token = NULL, lease_expires_at = NULL " +
     "WHERE event_id = ? AND delivery_state = 'delivering' AND lease_token = ? " +
-    "AND lease_expires_at > ?"
-  ).bind(attemptsLimit, attemptsLimit, availableAt, eventId, leaseToken, nowIso).run();
+    "AND lease_expires_at > ? AND attempt_count < ?"
+  ).bind(availableAt, eventId, leaseToken, nowIso, attemptsLimit).run();
   return Number(result && result.meta && result.meta.changes || 0) === 1;
 }
