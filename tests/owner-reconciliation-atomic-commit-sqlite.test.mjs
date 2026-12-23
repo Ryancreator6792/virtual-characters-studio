@@ -268,3 +268,49 @@ test("atomic owner commit rolls back when the approval consumption event ID coll
     assert.equal(sqlite.prepare("SELECT lease_token FROM agent_task_reconciliation_leases WHERE task_id=42").get().lease_token, token);
   } finally { sqlite.close(); fixture.cleanup(); }
 });
+
+
+test("atomic owner commit rolls back when the durable task-effect receipt already exists", async () => {
+  const fixture = createFixture(), { sqlite, db } = fixture.open();
+  const priorEventId = "c".repeat(32);
+  try {
+    sqlite.prepare(`
+      INSERT INTO owner_reconciliation_approvals
+        (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
+         request_fingerprint, evidence_digest, expires_at, consumed_at,
+         revoked_at, created_at, consumption_event_id)
+      VALUES ('prior-committed-approval', 'owner', 42, 1, 'applied', 'op-42',
+        ?, ?, '2026-12-22T14:05:00.000Z', ?, NULL, ?, ?)
+    `).run(fingerprint, evidence, now, now, priorEventId);
+    sqlite.prepare(`
+      INSERT INTO owner_reconciliation_approval_audit
+        (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
+         request_fingerprint, evidence_digest, consumed_at, consumption_event_id)
+      VALUES ('prior-committed-approval', 'owner', 42, 1, 'applied', 'op-42',
+        ?, ?, ?, ?)
+    `).run(fingerprint, evidence, now, priorEventId);
+    sqlite.prepare(`
+      INSERT INTO agent_task_reconciliation_audit
+        (event_id, task_id, actor_id, event_type, generation, expires_at, observed_at)
+      VALUES (?, 42, 'owner', 'effect_resolved', 3, '2026-12-22T14:05:00.000Z', ?)
+    `).run(priorEventId, now);
+    sqlite.prepare(`
+      INSERT INTO owner_reconciliation_resolution_commits
+        (approval_id, task_id, effect_id, resolution, operation_key,
+         request_fingerprint, evidence_digest, reconciliation_event_id,
+         lease_generation, committed_at)
+      VALUES ('prior-committed-approval', 42, 1, 'applied', 'op-42',
+        ?, ?, ?, 3, ?)
+    `).run(fingerprint, evidence, priorEventId, now);
+
+    await assert.rejects(() => commit({ db, ...args() }), /NOT NULL constraint failed: agent_task_reconciliation_audit\.event_id/);
+
+    assert.equal(sqlite.prepare("SELECT consumed_at FROM owner_reconciliation_approvals WHERE approval_id=?").get(approval.approvalId).consumed_at, null);
+    assert.equal(sqlite.prepare("SELECT consumption_event_id FROM owner_reconciliation_approvals WHERE approval_id=?").get(approval.approvalId).consumption_event_id, null);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_approval_audit").get().n, 1);
+    assert.equal(sqlite.prepare("SELECT state FROM agent_task_effects WHERE id=1").get().state, "unknown");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agent_task_reconciliation_audit WHERE event_type='effect_resolved'").get().n, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_resolution_commits").get().n, 1);
+    assert.equal(sqlite.prepare("SELECT lease_token FROM agent_task_reconciliation_leases WHERE task_id=42").get().lease_token, token);
+  } finally { sqlite.close(); fixture.cleanup(); }
+});
