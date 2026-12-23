@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import {
   claimAgentTaskWithLease,
+  completeAgentTaskWithLease,
   scheduleAgentTaskRetryWithLease
 } from "../src/agents/agent-task-lease-store.js";
 import {
@@ -142,6 +143,74 @@ test("active retry rechecks journal state atomically after a concurrent dispatch
     ).get();
     assert.equal(task.status, "processing");
     assert.equal(task.recovery_state, "ready");
+    assert.equal(task.lease_token, token);
+    assert.equal(task.lease_generation, claimed.lease.generation);
+
+    const persistedEffect = sqlite.prepare(
+      "SELECT state FROM agent_task_effects WHERE id = ?"
+    ).get(effect.effect.id);
+    assert.equal(persistedEffect.state, "dispatching");
+  } finally {
+    sqlite.close();
+  }
+});
+
+
+test("task completion is atomically blocked when a concurrent side-effect dispatch is unresolved", async () => {
+  const { sqlite, db } = createDatabase();
+  try {
+    const claimed = await claimAgentTaskWithLease({
+      db, taskId: 1, agentId: "scriptwriter",
+      now: baseTime, leaseDurationMs: 60000, tokenFactory: () => token
+    });
+    assert.equal(claimed.claimed, true);
+
+    const effect = await prepareAgentTaskEffect({
+      db, taskId: 1, operationKey: "draft:completion-race",
+      operationType: "provider.request", requestFingerprint: "f".repeat(64),
+      attemptGeneration: claimed.lease.generation, leaseToken: token,
+      provider: "synthetic-provider", now: baseTime + 100
+    });
+    assert.equal(effect.effect.state, "prepared");
+
+    let injected = false;
+    const racingDb = {
+      prepare(sql) {
+        const statement = db.prepare(sql);
+        return {
+          bind(...args) { statement.bind(...args); return this; },
+          async run() {
+            if (!injected &&
+                /UPDATE agent_tasks/i.test(sql) &&
+                /status = 'completed'/i.test(sql)) {
+              injected = true;
+              const dispatched = await transitionAgentTaskEffect({
+                db, taskId: 1, effectId: effect.effect.id,
+                leaseToken: token, leaseGeneration: claimed.lease.generation,
+                expectedState: "prepared", nextState: "dispatching",
+                now: baseTime + 300
+              });
+              assert.equal(dispatched.transitioned, true);
+            }
+            return statement.run();
+          },
+          async first() { return statement.first(); },
+          async all() { return statement.all(); }
+        };
+      }
+    };
+
+    await assert.rejects(() => completeAgentTaskWithLease({
+      db: racingDb, taskId: 1, agentId: "scriptwriter",
+      leaseToken: token, leaseGeneration: claimed.lease.generation,
+      outputData: { result: "synthetic" }, now: baseTime + 400
+    }), /side-effect journal has unresolved effects/);
+
+    assert.equal(injected, true);
+    const task = sqlite.prepare(
+      "SELECT status, lease_token, lease_generation FROM agent_tasks WHERE id = 1"
+    ).get();
+    assert.equal(task.status, "processing");
     assert.equal(task.lease_token, token);
     assert.equal(task.lease_generation, claimed.lease.generation);
 

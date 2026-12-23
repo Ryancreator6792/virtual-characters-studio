@@ -9,6 +9,10 @@ const migration = fs.readFileSync(
   new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url),
   "utf8"
 );
+const effectJournalMigration = fs.readFileSync(
+  new URL("../migrations/0008_durable_agent_task_effect_journal.sql", import.meta.url),
+  "utf8"
+);
 
 class Statement {
   constructor(native, sql, onSql) {
@@ -47,6 +51,7 @@ function setup() {
   native.exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE content (id INTEGER PRIMARY KEY, name TEXT);");
   native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
   native.exec(migration);
+  native.exec(effectJournalMigration);
   native.prepare(
     "INSERT INTO agent_tasks (agent_role, task_type, input_data, status, priority, attempts, recovery_state) VALUES ('system_observer', 'agent_registry_snapshot', '{}', 'queued', 5, 0, 'ready')"
   ).run();

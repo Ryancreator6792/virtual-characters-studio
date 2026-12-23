@@ -173,7 +173,7 @@ test("a safe interrupted task resumes its durable checkpoint after database reop
         outputData: { result: "stale worker must not commit" },
         now: baseTime + 2002
       }),
-      /lease is stale, expired, or not owned/
+      /lease is stale, expired, not owned/
     );
 
     const completed = await completeAgentTaskWithLease({
