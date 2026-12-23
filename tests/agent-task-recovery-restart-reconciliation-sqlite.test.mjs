@@ -715,3 +715,85 @@ test("recovery audit receipt identity and append-only fields survive process res
     fixture.cleanup();
   }
 });
+
+
+test("audit event ID collision rolls back recovery atomically and survives process restart", async () => {
+  const fixture = createFixture();
+  let connection = fixture.open();
+  try {
+    await seedEffect(connection.db, "dispatching");
+    const collisionReceipt = {
+      event_id: "c".repeat(32),
+      task_id: 102,
+      agent_id: "system_observer",
+      stage: "recover",
+      decision: "awaiting_reconciliation",
+      reason_code: "reconciliation_required",
+      observed_at: now
+    };
+    connection.sqlite.prepare(`
+      INSERT INTO agent_task_recovery_audit (
+        event_id, task_id, agent_id, stage, decision, reason_code, observed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      collisionReceipt.event_id, collisionReceipt.task_id,
+      collisionReceipt.agent_id, collisionReceipt.stage,
+      collisionReceipt.decision, collisionReceipt.reason_code,
+      collisionReceipt.observed_at
+    );
+
+    await assert.rejects(
+      recoverExpiredAgentTaskLeaseWithAtomicAudit({
+        db: connection.db, taskId: 102, agentId: "system_observer",
+        now, eventIdFactory
+      }),
+      /UNIQUE constraint failed/
+    );
+
+    const taskBeforeRestart = readTask(connection.sqlite);
+    assert.equal(taskBeforeRestart.status, "processing");
+    assert.equal(taskBeforeRestart.recovery_state, "ready");
+    assert.equal(taskBeforeRestart.lease_generation, 4);
+    assert.equal(taskBeforeRestart.lease_token, leaseToken);
+    assert.equal(taskBeforeRestart.recovery_transition_id, null);
+    const effectBeforeRestart = connection.sqlite.prepare(
+      "SELECT state, last_lease_generation FROM agent_task_effects WHERE task_id = 102"
+    ).get();
+    assert.equal(effectBeforeRestart.state, "dispatching");
+    assert.equal(effectBeforeRestart.last_lease_generation, 4);
+    assert.equal(readAudit(connection.sqlite).length, 1);
+
+    connection.sqlite.close();
+    connection = fixture.open();
+
+    const taskAfterRestart = readTask(connection.sqlite);
+    assert.equal(taskAfterRestart.status, "processing");
+    assert.equal(taskAfterRestart.recovery_state, "ready");
+    assert.equal(taskAfterRestart.lease_generation, 4);
+    assert.equal(taskAfterRestart.lease_token, leaseToken);
+    assert.equal(taskAfterRestart.recovery_transition_id, null);
+    const effectAfterRestart = connection.sqlite.prepare(
+      "SELECT state, last_lease_generation FROM agent_task_effects WHERE task_id = 102"
+    ).get();
+    assert.equal(effectAfterRestart.state, "dispatching");
+    assert.equal(effectAfterRestart.last_lease_generation, 4);
+    assert.equal(readAudit(connection.sqlite).length, 1);
+
+    const persistedReceipt = connection.sqlite.prepare(`
+      SELECT event_id, task_id, agent_id, stage, decision, reason_code, observed_at
+      FROM agent_task_recovery_audit WHERE event_id = ?
+    `).get(collisionReceipt.event_id);
+    assert.deepEqual({ ...persistedReceipt }, collisionReceipt);
+
+    const evidence = await verifyAgentTaskRecoveryEvidence({
+      db: connection.db, taskId: 102
+    });
+    assert.equal(evidence.verified, true);
+    assert.equal(evidence.effectCount, 1);
+    assert.equal(evidence.auditCount, 1);
+    assert.deepEqual(evidence.issues, []);
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
