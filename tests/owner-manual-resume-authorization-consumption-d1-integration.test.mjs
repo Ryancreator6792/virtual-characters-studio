@@ -291,3 +291,53 @@ test("real local D1 serializes a revoke-versus-consume race to exactly one termi
     await mf.dispose();
   }
 });
+
+
+test("real local D1 owner route consumes once, rejects replay, and never resumes the task", async () => {
+  const { mf, DB } = await createDatabase("manual-resume-local-d1-owner-route");
+  try {
+    const { default: worker } = await import("../src/entry.js");
+    const makeRequest = () => new Request(
+      "https://vcs.example.workers.dev/api/companion/owner/manual-resume-authorizations/consume",
+      {
+        method: "POST",
+        headers: {
+          Origin: "https://vcs.example.workers.dev",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        body: JSON.stringify({ authorizationId: AUTH_ID, taskId: 73 })
+      }
+    );
+    const env = { DB, OWNER_ACCESS_EMAIL: "owner@example.com" };
+    const context = { access: { async getIdentity() { return { email: "owner@example.com" }; } } };
+    const before = await state(DB);
+
+    const first = await worker.fetch(makeRequest(), env, context);
+    const firstBody = await first.json();
+    assert.equal(first.status, 200);
+    assert.equal(firstBody.success, true);
+    assert.equal(firstBody.auditRecorded, true);
+    assert.deepEqual(firstBody.safety, {
+      ownerAuthenticated: true,
+      authorizationConsumed: true,
+      taskResumed: false,
+      taskExecution: false,
+      queueDispatch: false,
+      providerInvocation: false
+    });
+
+    const replay = await worker.fetch(makeRequest(), env, context);
+    const replayBody = await replay.json();
+    assert.equal(replay.status, 409);
+    assert.equal(replayBody.reason, "authorization_not_current");
+    assert.equal(replayBody.safety.taskResumed, false);
+    assert.equal(replayBody.safety.taskExecution, false);
+
+    const after = await state(DB);
+    assert.equal(after.consumedEvents, 1);
+    assert.equal(after.authorization.consumed_by, "owner");
+    assert.deepEqual(after.task, before.task);
+  } finally {
+    await mf.dispose();
+  }
+});
