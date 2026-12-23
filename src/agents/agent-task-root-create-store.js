@@ -4,6 +4,7 @@ import {
 } from "./agent-registry.js";
 
 import {
+  canonicalizeTaskRequest,
   createTaskRequestFingerprint
 } from "./agent-task-recovery-policy.js";
 
@@ -126,7 +127,6 @@ export async function createAtomicIdempotentRootAgentTask({
     throw new Error("Assigned agent is unavailable.");
   }
 
-  const serializedInput = serializeInput(inputData);
   const safePriority = Number(priority);
   if (!Number.isInteger(safePriority) || safePriority < 1 || safePriority > 10) {
     throw new Error("priority must be an integer from 1 to 10.");
@@ -143,6 +143,12 @@ export async function createAtomicIdempotentRootAgentTask({
     characterId: safeCharacterId,
     contentId: safeContentId
   };
+  const canonicalRequest = canonicalizeTaskRequest(request);
+  const canonicalInputData = JSON.parse(canonicalRequest).inputData;
+  const serializedInput = JSON.stringify(canonicalInputData);
+  if (serializedInput.length > 50000) {
+    throw new Error("inputData exceeds the maximum size.");
+  }
   const fingerprint = await createTaskRequestFingerprint(request, cryptoProvider);
   const identityHash = await identityDigest(scope, key, cryptoProvider);
   const eventId = "task-created-v1-" + identityHash;
