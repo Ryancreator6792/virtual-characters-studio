@@ -81,7 +81,7 @@ test("replays the same key and payload without duplicating task, event or outbox
   const { native, db } = setup();
   currentDb = db;
   const first = await createAtomicIdempotentRootAgentTask(request());
-  const second = await createAtomicIdempotentRootAgentTask(request());
+  const second = await createAtomicIdempotentRootAgentTask(request({ inputData: { style: "cinematic", topic: "Atomic story" } }));
   assert.equal(second.created, false);
   assert.equal(second.reused, true);
   assert.equal(second.task.id, first.task.id);
