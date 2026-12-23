@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "src/agents/agent-task-queue-consumer.js"
+      - "src/agents/agent-task-durable-executor.js"
       - "src/agents/agent-task-queue-inbox-store.js"
       - "src/agents/agent-task-queue-message-contract.js"
       - "tests/agent-task-queue-consumer.test.mjs"
       - "tests/agent-task-queue-inbox-store.test.mjs"
+      - "tests/agent-task-queue-coordinated-lease.test.mjs"
       - "migrations/0007_durable_agent_task_queue_inbox.sql"
       - ".github/workflows/durable-queue-consumer-tests.yml"
   push:
@@ -42,4 +44,4 @@ jobs:
         with:
           node-version: 22
       - name: Run isolated consumer tests
-        run: node --test tests/agent-task-queue-consumer.test.mjs tests/agent-task-queue-inbox-store.test.mjs
+        run: node --test tests/agent-task-queue-consumer.test.mjs tests/agent-task-queue-inbox-store.test.mjs tests/agent-task-queue-coordinated-lease.test.mjs
