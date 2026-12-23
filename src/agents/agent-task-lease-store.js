@@ -490,13 +490,21 @@ export async function scheduleAgentTaskRetryWithLease({
       AND lease_generation = ?
       AND lease_expires_at > ?
       AND attempts < ?
+      AND NOT EXISTS (
+        SELECT 1
+        FROM agent_task_effects effect
+        WHERE effect.task_id = agent_tasks.id
+          AND effect.state IN (
+            'dispatching', 'unknown', 'applied', 'reconciled_applied'
+          )
+      )
   `).bind(
     nextAttemptAt, safeError, id, safeAgentId,
     lease.token, lease.generation, nowIso, maxAttempts
   ).run();
 
   if (!assertChanged(result)) {
-    throw new Error("Task retry cannot be scheduled: lease changed or retry limit reached.");
+    throw new Error("Task retry cannot be scheduled: lease changed, retry limit reached, or side-effect journal became unsafe.");
   }
 
   return {
