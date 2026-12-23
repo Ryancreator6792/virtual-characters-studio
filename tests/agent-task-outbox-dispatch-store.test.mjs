@@ -187,7 +187,8 @@ test("dead-letters a non-dispatch outbox event without changing task lifecycle",
   });
   assert.equal(claimed, null);
   const task = native.prepare("SELECT status, recovery_state FROM agent_tasks WHERE id = 1").get();
-  assert.deepEqual(task, { status: "queued", recovery_state: "ready" });
+  assert.equal(task.status, "queued");
+  assert.equal(task.recovery_state, "ready");
   assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
   native.close();
 });
