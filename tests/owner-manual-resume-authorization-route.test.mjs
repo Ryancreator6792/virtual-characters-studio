@@ -187,6 +187,27 @@ test("consumption route enforces POST, same-origin JSON and a bounded exact requ
   }
 });
 
+test("consumption route accepts UTF-8 JSON charset and rejects unsupported charsets", async () => {
+  const acceptedDB = dbMock();
+  const accepted = await handleOwnerManualResumeAuthorizationConsumptionRoute(
+    consumptionRequest({ headers: { "Content-Type": "application/json; charset=utf-8" } }),
+    env(acceptedDB),
+    access()
+  );
+  assert.equal(accepted.status, 409);
+  assert.equal(acceptedDB.calls.length > 0, true);
+  assert.equal(acceptedDB.calls.some(call => call.batch), false);
+
+  const rejectedDB = dbMock();
+  const rejected = await handleOwnerManualResumeAuthorizationConsumptionRoute(
+    consumptionRequest({ headers: { "Content-Type": "application/json; charset=utf-16" } }),
+    env(rejectedDB),
+    access()
+  );
+  assert.equal(rejected.status, 415);
+  assert.equal(rejectedDB.calls.length, 0);
+});
+
 test("main Worker routes consumption requests through Cloudflare Access identity", async () => {
   const DB = dbMock();
   const response = await worker.fetch(
