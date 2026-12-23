@@ -28,7 +28,7 @@ import { serializeBrowserI18nData } from "./i18n/browser.js";
 import { localizePortraitTestPageHtml } from "./i18n/portrait-test-page.js";
 import { handleOwnerCompanionSessionRoute } from "./companion/owner-companion-session-route.js";
 import { handleOwnerCompanionChatRoute } from "./companion/owner-companion-chat-route.js";
-import { handleOwnerManualResumeAuthorizationRoute } from "./companion/owner-companion-manual-resume-authorization-route.js";
+import { handleOwnerManualResumeAuthorizationRoute, handleOwnerManualResumeAuthorizationConsumptionRoute } from "./companion/owner-companion-manual-resume-authorization-route.js";
 import { handleOwnerCompanionOverviewRoute } from "./companion/owner-companion-overview-route.js";
 import { handleOwnerCompanionPermissionsRoute } from "./companion/owner-companion-permissions-route.js";
 import { handleOwnerCompanionProjectMetadataRoute } from "./companion/owner-companion-project-metadata-route.js";
@@ -368,6 +368,12 @@ export default {
     );
     if (ownerManualResumeAuthorizationResponse) {
       return ownerManualResumeAuthorizationResponse;
+    }
+
+    const ownerManualResumeAuthorizationConsumptionResponse =
+      await handleOwnerManualResumeAuthorizationConsumptionRoute(request, env, ctx?.access);
+    if (ownerManualResumeAuthorizationConsumptionResponse) {
+      return ownerManualResumeAuthorizationConsumptionResponse;
     }
 
     const ownerCompanionChatResponse = await handleOwnerCompanionChatRoute(
