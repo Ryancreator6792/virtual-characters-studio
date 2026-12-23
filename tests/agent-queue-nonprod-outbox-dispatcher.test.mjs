@@ -62,6 +62,71 @@ test("Nonprod dispatcher rejects missing or invalid bindings and unbounded batch
   }));
 });
 
+test("retry backoff applies deterministic equal jitter within the exponential bounds", async () => {
+  const delays = [];
+  const dispatch = async options => {
+    const retryAt = await options.retryAt({
+      attemptCount: 1,
+      eventId: "event-jitter",
+      now: "2026-12-20T12:00:00.000Z"
+    });
+    delays.push(Date.parse(retryAt) - Date.parse("2026-12-20T12:00:00.000Z"));
+    return { dispatched: false, reason: "no_due_event" };
+  };
+  const run = createNonprodAgentQueueOutboxDispatcher({
+    env: { DB: { prepare() {} }, AGENT_TASK_QUEUE: { async send() {} } },
+    dispatch,
+    clock: () => "2026-12-20T12:00:00.000Z",
+    retryRandom: () => 0.25
+  });
+  await run();
+  assert.deepEqual(delays, [18_000]);
+});
+
+test("retry jitter is bounded, advances exponentially, and caps at 15 minutes", async () => {
+  const cases = [
+    { attemptCount: 1, random: 0, expected: 15_000 },
+    { attemptCount: 2, random: 0.5, expected: 45_000 },
+    { attemptCount: 8, random: 0.99, expected: 900_000 }
+  ];
+  for (const item of cases) {
+    let actual;
+    const run = createNonprodAgentQueueOutboxDispatcher({
+      env: { DB: { prepare() {} }, AGENT_TASK_QUEUE: { async send() {} } },
+      dispatch: async options => {
+        actual = await options.retryAt({
+          attemptCount: item.attemptCount,
+          eventId: "event-jitter",
+          now: "2026-12-20T12:00:00.000Z"
+        });
+        return { dispatched: false, reason: "no_due_event" };
+      },
+      clock: () => "2026-12-20T12:00:00.000Z",
+      retryRandom: () => item.random
+    });
+    await run();
+    assert.equal(Date.parse(actual) - Date.parse("2026-12-20T12:00:00.000Z"), item.expected);
+  }
+});
+
+test("invalid retry jitter fails closed instead of scheduling an unsafe retry", async () => {
+  const run = createNonprodAgentQueueOutboxDispatcher({
+    env: { DB: { prepare() {} }, AGENT_TASK_QUEUE: { async send() {} } },
+    dispatch: async options => {
+      await assert.rejects(() => options.retryAt({
+        attemptCount: 1,
+        eventId: "event-jitter",
+        now: "2026-12-20T12:00:00.000Z"
+      }), /jitter source/);
+      return { dispatched: false, reason: "retry_policy_unavailable" };
+    },
+    clock: () => "2026-12-20T12:00:00.000Z",
+    retryRandom: () => 1
+  });
+  const result = await run();
+  assert.equal(result.outcomes[0].reason, "retry_policy_unavailable");
+});
+
 test("Wrangler config targets only the exact Nonprod D1 and Queue producer", () => {
   const config = JSON.parse(fs.readFileSync(new URL("../wrangler.agent-queue-nonprod-outbox-worker.jsonc", import.meta.url), "utf8"));
   assert.equal(config.name, "vcs-agent-queue-outbox-nonprod");
