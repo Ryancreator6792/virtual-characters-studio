@@ -93,12 +93,13 @@ export async function dispatchNextAgentTaskOutbox({
       leaseToken: claimed.lease_token,
       now: settledAt,
       retryAt: nextAttemptAt,
-      maxAttempts
+      maxAttempts,
+      cryptoProvider
     });
 
     return {
       dispatched: false,
-      reason: released ? "retry_scheduled" : "lease_lost",
+      reason: released ? (attemptCount >= maxAttempts ? "dead_lettered" : "retry_scheduled") : "lease_lost",
       eventId,
       attemptCount
     };
