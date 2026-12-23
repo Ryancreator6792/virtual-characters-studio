@@ -267,6 +267,15 @@ export async function handleAgentTaskRoute(request, env) {
     }, 405);
   }
 
+  // Durable execution owns task state transitions while explicitly enabled.
+  // Never allow the legacy, unfenced claim/complete/fail endpoints to bypass it.
+  if (env?.DURABLE_AGENT_EXECUTOR_ENABLED === "true") {
+    return jsonResponse({
+      error: "Legacy task mutation is disabled while durable execution mode is enabled.",
+      reason: "durable_mode_legacy_mutation_disabled"
+    }, 409);
+  }
+
   const parsed = await readActionBody(request);
 
   if (parsed.error) return parsed.error;

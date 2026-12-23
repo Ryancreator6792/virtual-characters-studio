@@ -297,6 +297,40 @@ test("does not execute a task twice", async () => {
   assert.equal(second.reason, "task_not_queued");
 });
 
+test("durable executor mode fails closed instead of falling back to legacy execution", async () => {
+  const { db, rows } = createDatabase();
+  const created = await createAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "scriptwriter",
+    taskType: "episode_outline_draft",
+    inputData: { topic: "Durable execution boundary test" }
+  });
+  let aiCalls = 0;
+
+  const result = await runAgentTask({
+    db,
+    env: {
+      DURABLE_AGENT_EXECUTOR_ENABLED: "true",
+      AI: {
+        async run() {
+          aiCalls += 1;
+          throw new Error("AI execution must not be reached.");
+        }
+      }
+    },
+    taskId: created.task.id,
+    agentId: "scriptwriter"
+  });
+
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "durable_executor_task_not_allowlisted");
+  assert.equal(result.task.status, "queued");
+  assert.equal(rows.get(created.task.id).status, "queued");
+  assert.equal(rows.get(created.task.id).attempts, 0);
+  assert.equal(aiCalls, 0);
+});
+
 test("rejects unavailable agents", async () => {
   const { db } = createDatabase();
 
