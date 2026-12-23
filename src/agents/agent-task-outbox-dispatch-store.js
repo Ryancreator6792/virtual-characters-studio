@@ -65,6 +65,9 @@ async function deadLetterExhaustedOutbox({ db, now, maxAttempts, cryptoProvider,
 
     if (!candidate) break;
 
+    if (typeof db.batch !== "function") {
+      throw new Error("A D1 database with atomic batch support is required for outbox dead-letter transitions.");
+    }
     const auditEventId = await createDeadLetterEventId(candidate.event_id, cryptoProvider);
     const eligibilitySql =
       "attempt_count >= ? AND (delivery_state = 'pending' OR " +
@@ -97,6 +100,9 @@ async function deadLetterExhaustedOutbox({ db, now, maxAttempts, cryptoProvider,
 async function deadLetterClaimedOutbox({
   db, eventId, leaseToken, now, maxAttempts, attemptCount, cryptoProvider
 }) {
+  if (typeof db.batch !== "function") {
+    throw new Error("A D1 database with atomic batch support is required for outbox dead-letter transitions.");
+  }
   const auditEventId = await createDeadLetterEventId(eventId, cryptoProvider);
   const eligibilitySql =
     "delivery_state = 'delivering' AND lease_token = ? AND lease_expires_at > ? AND attempt_count >= ?";
@@ -204,10 +210,6 @@ export async function releaseAgentTaskOutboxForRetry({
   const nowIso = timestamp(now, "now");
   const availableAt = timestamp(retryAt, "retryAt");
   const attemptsLimit = positiveInteger(maxAttempts, "maxAttempts", 100);
-
-  if (!db.batch || typeof db.batch !== "function") {
-    throw new Error("A D1 database with atomic batch support is required for outbox retry settlement.");
-  }
 
   // The terminal attempt uses the same atomic audit+state transition as recovery
   // cleanup. The live lease fence prevents a stale worker from recording it.
