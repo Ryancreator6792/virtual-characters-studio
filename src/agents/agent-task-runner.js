@@ -1040,7 +1040,7 @@ export function createTrustedDurableQueueTaskExecutor({
     throw new Error("A trusted clock function is required.");
   }
 
-  return async ({ taskId, agentId } = {}) => {
+  return async ({ taskId, agentId, signal } = {}) => {
     if (!Number.isSafeInteger(taskId) || taskId < 1) {
       throw new Error("A valid taskId is required.");
     }
@@ -1061,7 +1061,8 @@ export function createTrustedDurableQueueTaskExecutor({
       loadTask: getAgentTask,
       handlers: DURABLE_OBSERVER_HANDLERS,
       now,
-      clock
+      clock,
+      signal
     });
   };
 }
