@@ -382,3 +382,56 @@ test("release rolls back when the audit insert is silently suppressed", async ()
     sqlite.close();
   }
 });
+
+
+test("claim rolls back when its audit receipt is silently suppressed", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    sqlite.exec(`
+      CREATE TRIGGER suppress_claim_audit
+      BEFORE INSERT ON agent_task_reconciliation_audit
+      WHEN NEW.event_type = 'lease_claimed'
+        AND NEW.event_id = '${"7".repeat(32)}'
+      BEGIN SELECT RAISE(IGNORE); END;
+    `);
+    await assert.rejects(() => claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => "7".repeat(32)
+    }), /NOT NULL constraint failed/);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_leases").get().count, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("renewal rolls back when its audit receipt is silently suppressed", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA
+    });
+    sqlite.exec(`
+      CREATE TRIGGER suppress_renewal_audit
+      BEFORE INSERT ON agent_task_reconciliation_audit
+      WHEN NEW.event_type = 'lease_renewed'
+        AND NEW.event_id = '${"8".repeat(32)}'
+      BEGIN SELECT RAISE(IGNORE); END;
+    `);
+    await assert.rejects(() => renewAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", token: tokenA, generation: 1,
+      now: "2026-12-22T12:00:10.000Z",
+      leaseDurationMs: 120000,
+      eventIdFactory: () => "8".repeat(32)
+    }), /NOT NULL constraint failed/);
+    const lease = sqlite.prepare("SELECT actor_id, lease_token, generation, expires_at FROM agent_task_reconciliation_leases WHERE task_id = 42").get();
+    assert.deepEqual({ ...lease }, {
+      actor_id: "owner", lease_token: tokenA, generation: 1,
+      expires_at: "2026-12-22T12:01:00.000Z"
+    });
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 1);
+  } finally {
+    sqlite.close();
+  }
+});
