@@ -220,3 +220,68 @@ test("inbox lease loss aborts the trusted durable handler and quarantines its ou
   assert.equal(inbox.lease_token, "i".repeat(48));
   native.close();
 });
+
+test("reclaims the inbox after a heartbeat error and safely completes the retried delivery", async () => {
+  const { native, db } = setup();
+  let inboxTokenNumber = 0;
+  let renewalCalls = 0;
+  let executionCalls = 0;
+  let currentTime = "2026-12-19T12:00:00.000Z";
+  const now = () => currentTime;
+  const dependencies = {
+    loadTrustedDispatch: async () => ({ taskId: 1, agentId: "system_observer" }),
+    reserveInbox: identity => reserveAgentTaskQueueInbox({
+      db, ...identity, now: now(), leaseMs: 1000,
+      tokenFactory: () => (++inboxTokenNumber).toString().padStart(48, "0")
+    }),
+    renewInbox: identity => {
+      renewalCalls += 1;
+      if (renewalCalls === 1) throw new Error("transient heartbeat storage failure");
+      return renewAgentTaskQueueInbox({ db, ...identity, now: now(), leaseMs: 1000 });
+    },
+    completeInbox: identity => completeAgentTaskQueueInbox({
+      db, ...identity, now: now()
+    }),
+    now,
+    inboxLeaseMs: 1000,
+    inboxHeartbeatIntervalMs: 50,
+    executeTask: async ({ signal }) => {
+      executionCalls += 1;
+      if (executionCalls === 1) {
+        await new Promise(resolve => {
+          if (signal.aborted) return resolve();
+          signal.addEventListener("abort", resolve, { once: true });
+        });
+        return { executed: true, task: { status: "completed" } };
+      }
+      return { executed: true, task: { status: "completed" } };
+    }
+  };
+
+  const interrupted = await consumeAgentTaskQueueMessage({ message, ...dependencies });
+  assert.equal(interrupted.acknowledged, false);
+  assert.equal(interrupted.reason, "inbox_lease_lost");
+  assert.equal(executionCalls, 1);
+
+  const beforeReclaim = native.prepare(
+    "SELECT state, lease_token, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(message.eventId);
+  assert.equal(beforeReclaim.state, "processing");
+  assert.equal(beforeReclaim.lease_token, "1".padStart(48, "0"));
+  assert.equal(beforeReclaim.attempt_count, 1);
+
+  currentTime = "2026-12-19T12:00:01.001Z";
+  const retried = await consumeAgentTaskQueueMessage({ message, ...dependencies });
+  assert.equal(retried.acknowledged, true);
+  assert.equal(retried.executed, true);
+  assert.equal(executionCalls, 2);
+
+  const finalInbox = native.prepare(
+    "SELECT state, lease_token, attempt_count, outcome FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(message.eventId);
+  assert.equal(finalInbox.state, "processed");
+  assert.equal(finalInbox.lease_token, null);
+  assert.equal(finalInbox.attempt_count, 2);
+  assert.equal(finalInbox.outcome, "executed");
+  native.close();
+});
