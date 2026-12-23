@@ -1,4 +1,5 @@
 import { issueFreshOwnerManualResumeAuthorization } from "../agents/owner-manual-resume-authorization-issuance.js";
+import { consumeFreshOwnerManualResumeAuthorization } from "../agents/owner-manual-resume-authorization-consumption.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
 
 const ROUTE_PATH = "/api/companion/owner/manual-resume-authorizations";
@@ -172,7 +173,7 @@ export async function handleOwnerManualResumeAuthorizationConsumptionRoute(reque
   }
 
   const contentType = request.headers.get("Content-Type") || "";
-  if (!/^application\\/json(?:\\s*;\\s*charset=utf-8)?$/i.test(contentType)) {
+  if (!/^application\/json(?:\\s*;\\s*charset=utf-8)?$/i.test(contentType)) {
     return jsonResponse({ error: "Content-Type must be application/json." }, 415);
   }
 
@@ -211,8 +212,6 @@ export async function handleOwnerManualResumeAuthorizationConsumptionRoute(reque
 
   let result;
   try {
-    const { consumeFreshOwnerManualResumeAuthorization } =
-      await import("../agents/owner-manual-resume-authorization-consumption.js");
     result = await consumeFreshOwnerManualResumeAuthorization({
       db: env.DB,
       principal: resolution.principal,
