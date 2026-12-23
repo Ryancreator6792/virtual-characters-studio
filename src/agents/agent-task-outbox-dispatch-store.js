@@ -52,6 +52,18 @@ function deadLetterOutboxUpdate(db, { eventId, now, eligibilitySql, eligibilityV
   ).bind(eventId, ...eligibilityValues);
 }
 
+function deadLetterDispatchTaskUpdate(db, { eventId, now }) {
+  return db.prepare(
+    "UPDATE agent_tasks SET status = 'failed', " +
+    "error_message = 'Dispatch outbox exhausted maximum delivery attempts.', " +
+    "completed_at = ?, recovery_state = 'dead_letter', next_attempt_at = NULL, " +
+    "lease_token = NULL, lease_expires_at = NULL, heartbeat_at = NULL " +
+    "WHERE id = (SELECT task_id FROM agent_task_outbox " +
+    "WHERE event_id = ? AND event_type = 'agent_task_dispatch' AND delivery_state = 'dead_letter') " +
+    "AND status = 'queued' AND recovery_state IN ('ready', 'retry_wait')"
+  ).bind(now, eventId);
+}
+
 async function deadLetterExhaustedOutbox({ db, now, maxAttempts, cryptoProvider, limit = 10 }) {
   let processed = 0;
   for (let index = 0; index < limit; index += 1) {
@@ -87,7 +99,8 @@ async function deadLetterExhaustedOutbox({ db, now, maxAttempts, cryptoProvider,
         now,
         eligibilitySql,
         eligibilityValues
-      })
+      }),
+      deadLetterDispatchTaskUpdate(db, { eventId: candidate.event_id, now })
     ]);
 
     const changed = Number(results?.[1]?.meta?.changes || 0);
@@ -121,7 +134,8 @@ async function deadLetterClaimedOutbox({
       now,
       eligibilitySql,
       eligibilityValues
-    })
+    }),
+    deadLetterDispatchTaskUpdate(db, { eventId, now })
   ]);
   return Number(results?.[1]?.meta?.changes || 0) === 1;
 }

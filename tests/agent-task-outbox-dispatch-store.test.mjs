@@ -47,7 +47,7 @@ function setup() {
   native.exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE content (id INTEGER PRIMARY KEY, name TEXT);");
   native.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, character_id INTEGER, content_id INTEGER, agent_role TEXT NOT NULL, task_type TEXT NOT NULL, input_data TEXT, output_data TEXT, status TEXT DEFAULT 'queued', priority INTEGER DEFAULT 5, attempts INTEGER DEFAULT 0, error_message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT);");
   native.exec(migration);
-  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('scriptwriter', 'write_script', '{}')").run();
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data, recovery_state) VALUES ('scriptwriter', 'write_script', '{}', 'ready')").run();
   native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES ('evt_dispatch_test_0001', 1, 'test')").run();
   native.prepare("INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) VALUES ('evt_dispatch_test_0001', 1, 'dedupe-test-0001', 'agent_task_dispatch', '{\"v\":1}', '2026-12-19T10:00:00.000Z')").run();
   return { native, db: new D1Adapter(native) };
@@ -159,6 +159,10 @@ test("an expired final-attempt lease is dead-lettered instead of being claimed a
   assert.equal(audit.event_type, "outbox_dead_lettered");
   assert.equal(audit.correlation_id, "evt_dispatch_test_0001");
   assert.deepEqual(JSON.parse(audit.details_json), { outboxEventId: "evt_dispatch_test_0001", attemptCount: 8, reason: "max_attempts_exhausted" });
+  const task = native.prepare("SELECT status, recovery_state, error_message FROM agent_tasks WHERE id = 1").get();
+  assert.equal(task.status, "failed");
+  assert.equal(task.recovery_state, "dead_letter");
+  assert.match(task.error_message, /outbox exhausted/);
   native.close();
 });
 
@@ -171,6 +175,21 @@ test("a pending event already at its attempt cap is dead-lettered before claim",
   assert.equal(claimed, null);
   assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
   assert.equal(native.prepare("SELECT COUNT(*) AS count FROM agent_task_events WHERE event_type = ?").get("outbox_dead_lettered").count, 1);
+  native.close();
+});
+
+test("dead-letters a non-dispatch outbox event without changing task lifecycle", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET event_type = ?, attempt_count = 8")
+    .run("non_dispatch_notification");
+  const claimed = await claimNextAgentTaskOutbox({
+    db, now: "2026-12-19T10:00:00.000Z", maxAttempts: 8, cryptoProvider: fixedCrypto
+  });
+  assert.equal(claimed, null);
+  const task = native.prepare("SELECT status, recovery_state FROM agent_tasks WHERE id = 1").get();
+  assert.equal(task.status, "queued");
+  assert.equal(task.recovery_state, "ready");
+  assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "dead_letter");
   native.close();
 });
 
@@ -205,6 +224,9 @@ test("terminal retry failure atomically records its dead-letter audit event", as
     attemptCount: 1,
     reason: "max_attempts_exhausted"
   });
+  const task = native.prepare("SELECT status, recovery_state FROM agent_tasks WHERE id = 1").get();
+  assert.equal(task.status, "failed");
+  assert.equal(task.recovery_state, "dead_letter");
   native.close();
 });
 
