@@ -350,3 +350,34 @@ test("validation rejects missing lease, wrong actor, stale token, stale generati
     assert.equal((await check({})).reason, "task_not_reconcilable");
   } finally { sqlite.close(); }
 });
+
+
+test("release rolls back when the audit insert is silently suppressed", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    await claimAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", now,
+      tokenFactory: () => tokenA, eventIdFactory: () => eventA
+    });
+    sqlite.exec(`
+      CREATE TRIGGER suppress_release_audit
+      BEFORE INSERT ON agent_task_reconciliation_audit
+      WHEN NEW.event_type = 'lease_released'
+      BEGIN SELECT RAISE(IGNORE); END;
+    `);
+    await assert.rejects(() => releaseAgentTaskReconciliationLease({
+      db, taskId: 42, actorId: "owner", token: tokenA, generation: 1,
+      now: "2026-12-22T12:00:10.000Z",
+      eventIdFactory: () => "6".repeat(32)
+    }), /NOT NULL constraint failed/);
+
+    const lease = sqlite.prepare("SELECT actor_id, lease_token, generation, expires_at FROM agent_task_reconciliation_leases WHERE task_id = 42").get();
+    assert.deepEqual({ ...lease }, {
+      actor_id: "owner", lease_token: tokenA, generation: 1,
+      expires_at: "2026-12-22T12:01:00.000Z"
+    });
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit").get().count, 1);
+  } finally {
+    sqlite.close();
+  }
+});
