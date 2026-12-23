@@ -8,7 +8,7 @@ function validEnvelope(overrides = {}) {
     taskId: 42,
     idempotencyKey: "task:42:dispatch:v1",
     eventType: "agent_task_dispatch",
-    payloadJson: JSON.stringify({ version: 1 }),
+    payloadJson: JSON.stringify({ version: 1, taskId: 42, eventId: "evt_contract_test_0001" }),
     ...overrides
   };
 }
@@ -21,7 +21,7 @@ test("accepts the exact version 1 outbox dispatcher envelope", () => {
     taskId: 42,
     idempotencyKey: "task:42:dispatch:v1",
     eventType: "agent_task_dispatch",
-    payload: { version: 1 }
+    payload: { version: 1, taskId: 42, eventId: "evt_contract_test_0001" }
   });
   assert.equal(Object.isFrozen(result.message), true);
   assert.equal(Object.isFrozen(result.message.payload), true);
@@ -71,8 +71,23 @@ test("rejects malformed, oversized, non-object, and extended payloads", () => {
 test("rejects unsupported payload versions", () => {
   for (const version of [0, 2, "1", null]) {
     assert.equal(
-      validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: JSON.stringify({ version }) })).reason,
+      validateAgentTaskDispatchEnvelope(validEnvelope({ payloadJson: JSON.stringify({ version, taskId: 42, eventId: "evt_contract_test_0001" }) })).reason,
       "payload_version_unsupported"
     );
   }
+});
+
+test("rejects payload task or event identity that differs from the outer envelope", () => {
+  assert.equal(
+    validateAgentTaskDispatchEnvelope(validEnvelope({
+      payloadJson: JSON.stringify({ version: 1, taskId: 99, eventId: "evt_contract_test_0001" })
+    })).reason,
+    "payload_identity_mismatch"
+  );
+  assert.equal(
+    validateAgentTaskDispatchEnvelope(validEnvelope({
+      payloadJson: JSON.stringify({ version: 1, taskId: 42, eventId: "evt_other_event_0001" })
+    })).reason,
+    "payload_identity_mismatch"
+  );
 });

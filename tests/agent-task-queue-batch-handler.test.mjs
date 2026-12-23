@@ -7,7 +7,7 @@ const validMessage = Object.freeze({
   taskId: 31,
   idempotencyKey: "task:31:dispatch:v1",
   eventType: "agent_task_dispatch",
-  payloadJson: JSON.stringify({ version: 1 })
+  payloadJson: JSON.stringify({ version: 1, taskId: 31, eventId: "evt_composition_test_001" })
 });
 
 function queueMessage(body) {

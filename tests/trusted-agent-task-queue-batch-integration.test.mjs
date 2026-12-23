@@ -8,6 +8,7 @@ import {
 } from "../src/agents/trusted-agent-task-queue-batch-handler.js";
 
 import { createNonprodAgentQueueOutboxDispatcher } from "../src/agents/agent-queue-nonprod-outbox-dispatcher.js";
+import { createAtomicIdempotentRootAgentTask } from "../src/agents/agent-task-root-create-store.js";
 
 import {
   createTrustedDurableQueueWorkerEventHandler
@@ -57,6 +58,18 @@ class D1Adapter {
   }
   prepare(sql) {
     return new Statement(this.native, sql);
+  }
+  async batch(statements) {
+    this.native.exec("BEGIN IMMEDIATE");
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      this.native.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.native.exec("ROLLBACK");
+      throw error;
+    }
   }
 }
 
@@ -115,7 +128,7 @@ function seedDispatch(native, {
     eventId,
     taskId,
     idempotencyKey,
-    JSON.stringify({ version: 1 }),
+    JSON.stringify({ version: 1, taskId, eventId }),
     fixedNow
   );
   return {
@@ -123,7 +136,7 @@ function seedDispatch(native, {
     taskId,
     idempotencyKey,
     eventType: "agent_task_dispatch",
-    payloadJson: JSON.stringify({ version: 1 })
+    payloadJson: JSON.stringify({ version: 1, taskId, eventId })
   };
 }
 
@@ -379,5 +392,67 @@ test("recovers a failed Queue send through bounded outbox retry before successfu
   ).get(envelope.eventId);
   assert.equal(finalOutbox.delivery_state, "delivered");
   assert.equal(finalOutbox.attempt_count, 2);
+  native.close();
+});
+
+
+test("creates a real root task, publishes its outbox row and deduplicates Queue redelivery", async () => {
+  const { native, db } = setup();
+  const created = await createAtomicIdempotentRootAgentTask({
+    db,
+    creatorAgentId: "production_manager",
+    agentId: "system_observer",
+    taskType: "agent_registry_snapshot",
+    inputData: {},
+    idempotencyScope: "integration-owner-api-v1",
+    idempotencyKey: "root-outbox-end-to-end-0001"
+  });
+  assert.equal(created.created, true);
+  assert.equal(native.prepare("SELECT COUNT(*) AS count FROM agent_task_events WHERE task_id = ?").get(created.task.id).count, 1);
+  assert.equal(native.prepare("SELECT COUNT(*) AS count FROM agent_task_outbox WHERE task_id = ?").get(created.task.id).count, 1);
+
+  native.prepare("UPDATE agent_task_outbox SET available_at = ? WHERE event_id = ?")
+    .run(fixedNow, created.eventId);
+
+  const sent = [];
+  const dispatch = createNonprodAgentQueueOutboxDispatcher({
+    env: {
+      DB: db,
+      AGENT_TASK_QUEUE: { async send(message) { sent.push(message); } }
+    },
+    clock: () => fixedNow
+  });
+  const publish = await dispatch();
+  assert.equal(publish.outcomes[0].reason, "delivered");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(JSON.parse(sent[0].payloadJson), {
+    version: 1, taskId: created.task.id, eventId: created.eventId
+  });
+
+  const handleQueueBatch = createTrustedDurableQueueWorkerEventHandler({
+    env: { DB: db },
+    clock: () => fixedNow,
+    now: () => fixedNow,
+    retryDelaySeconds: 43
+  });
+  const first = queueMessage(sent[0]);
+  const duplicate = queueMessage(sent[0]);
+  const firstResult = await handleQueueBatch({ messages: [first] });
+  const duplicateResult = await handleQueueBatch({ messages: [duplicate] });
+
+  assert.deepEqual(firstResult, { received: 1, acknowledged: 1, retried: 0 });
+  assert.deepEqual(duplicateResult, { received: 1, acknowledged: 1, retried: 0 });
+  assert.deepEqual(first.calls, ["ack"]);
+  assert.deepEqual(duplicate.calls, ["ack"]);
+
+  const task = native.prepare("SELECT status, output_data FROM agent_tasks WHERE id = ?").get(created.task.id);
+  assert.equal(task.status, "completed");
+  assert.ok(JSON.parse(task.output_data).totalAgents > 0);
+  const inbox = native.prepare("SELECT state, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?").get(created.eventId);
+  assert.equal(inbox.state, "processed");
+  assert.equal(inbox.attempt_count, 1);
+  const outbox = native.prepare("SELECT delivery_state, attempt_count FROM agent_task_outbox WHERE event_id = ?").get(created.eventId);
+  assert.equal(outbox.delivery_state, "delivered");
+  assert.equal(outbox.attempt_count, 1);
   native.close();
 });
