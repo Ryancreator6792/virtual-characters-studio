@@ -797,3 +797,54 @@ test("audit event ID collision rolls back recovery atomically and survives proce
     fixture.cleanup();
   }
 });
+
+
+test("recovery audit tampering is detected by evidence verification after process restart", async () => {
+  const fixture = createFixture();
+  let connection = fixture.open();
+  try {
+    await seedEffect(connection.db, "dispatching");
+    const recovered = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db: connection.db, taskId: 102, agentId: "system_observer",
+      now, eventIdFactory
+    });
+    assert.equal(recovered.recovered, true);
+    assert.equal(recovered.decision, "awaiting_reconciliation");
+    assert.equal(readAudit(connection.sqlite).length, 1);
+
+    const auditTriggers = connection.sqlite.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'agent_task_recovery_audit'"
+    ).all();
+    assert.ok(auditTriggers.length > 0);
+    for (const trigger of auditTriggers) {
+      connection.sqlite.exec(`DROP TRIGGER "${trigger.name.replaceAll('"', '""')}"`);
+    }
+
+    // Use a schema-valid decision that contradicts the task's persisted recovery state.
+    connection.sqlite.prepare(
+      "UPDATE agent_task_recovery_audit SET decision = 'reclaim_ready' WHERE task_id = 102"
+    ).run();
+    assert.equal(readAudit(connection.sqlite).length, 1);
+
+    connection.sqlite.close();
+    connection = fixture.open();
+
+    const task = readTask(connection.sqlite);
+    assert.equal(task.status, "failed");
+    assert.equal(task.recovery_state, "awaiting_reconciliation");
+    assert.equal(task.lease_generation, 5);
+    assert.equal(task.lease_token, null);
+
+    const tamperedReceipt = readAudit(connection.sqlite)[0];
+    assert.equal(tamperedReceipt.decision, "reclaim_ready");
+
+    const evidence = await verifyAgentTaskRecoveryEvidence({
+      db: connection.db, taskId: 102
+    });
+    assert.equal(evidence.verified, false);
+    assert.ok(evidence.issues.some(item => item.code === "recovery_state_audit_decision_mismatch"));
+  } finally {
+    try { connection.sqlite.close(); } catch {}
+    fixture.cleanup();
+  }
+});
