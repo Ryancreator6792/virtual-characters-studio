@@ -71,37 +71,37 @@ jobs:
             exit 1
           }
 
-      - name: Read-only preflight and fail-closed clean-state gate
+      - name: Read-only preflight and resumable fail-closed state gate
+        id: migration_plan
         shell: bash
         run: |
           set -euo pipefail
           node scripts/manual-resume-authorization-d1-readonly-check.mjs | tee /tmp/manual-resume-d1-preflight.json
           node --input-type=module <<'NODE'
           import fs from "node:fs";
+          import { planMigrationApplication } from "./scripts/manual-resume-authorization-d1-readonly-check.mjs";
           const result = JSON.parse(fs.readFileSync("/tmp/manual-resume-d1-preflight.json", "utf8"));
           if (result.database !== "vcs-durable-task-stage-a1-nonprod" ||
-              result.databaseId !== "4ff159ed-76cb-4d52-91dd-db882132db37" ||
-              result.migration !== "0016_and_0017" ||
-              result.status !== "not_applied" ||
-              result.presentObjects !== 0 ||
-              result.expectedObjects !== 10 ||
-              result.readOnly !== true ||
-              result.writesPerformed !== false ||
-              result.workerDeployed !== false) {
-            throw new Error("Preflight did not prove the exact clean state for both migrations; refusing to write.");
+              result.databaseId !== "4ff159ed-76cb-4d52-91dd-db882132db37") {
+            throw new Error("Preflight database identity mismatch; refusing to write.");
           }
-          console.log("Preflight passed: exact target, both migrations absent, no partial objects.");
+          const plan = planMigrationApplication(result);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,
+            `apply_0016=${plan.apply0016}\napply_0017=${plan.apply0017}\nstate=${plan.state}\n`);
+          console.log(`Preflight passed: verified state=${plan.state}; apply_0016=${plan.apply0016}; apply_0017=${plan.apply0017}.`);
           NODE
 
       - name: Install Wrangler CLI
         run: npm install --no-save --no-package-lock wrangler@4
 
       - name: Apply Migration 0016 to the pinned Nonprod D1
+        if: steps.migration_plan.outputs.apply_0016 == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
         run: npx wrangler d1 execute vcs-durable-task-stage-a1-nonprod --remote --config wrangler.manual-resume-stage-a1-nonprod.jsonc --file migrations/0016_manual_resume_authorization.sql
 
       - name: Verify exact complete Migration 0016 state before proceeding
+        if: steps.migration_plan.outputs.apply_0017 == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -124,6 +124,7 @@ jobs:
           NODE
 
       - name: Apply Migration 0017 to the pinned Nonprod D1
+        if: steps.migration_plan.outputs.apply_0017 == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TEST_TOKEN }}
         run: npx wrangler d1 execute vcs-durable-task-stage-a1-nonprod --remote --config wrangler.manual-resume-stage-a1-nonprod.jsonc --file migrations/0017_manual_resume_audit_invariants.sql

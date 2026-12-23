@@ -7,7 +7,8 @@ import {
   MIGRATION_0017_OBJECTS,
   MIGRATION_OBJECTS,
   assertReadOnlySql,
-  inspectMigrationSchema
+  inspectMigrationSchema,
+  planMigrationApplication
 } from "../scripts/manual-resume-authorization-d1-readonly-check.mjs";
 
 const migration0016 = fs.readFileSync(
@@ -112,4 +113,56 @@ test("read-only SQL guard rejects mutations and multiple statements", () => {
   assertReadOnlySql("PRAGMA table_info(agent_tasks)");
   assert.throws(() => assertReadOnlySql("INSERT INTO agent_tasks(id) VALUES (1)"), /permits (SELECT and PRAGMA|exactly one)/);
   assert.throws(() => assertReadOnlySql("SELECT 1; DELETE FROM agent_tasks"), /permits (SELECT and PRAGMA|exactly one)/);
+});
+
+test("plans both ordered migrations from an exact clean preflight", () => {
+  assert.deepEqual(planMigrationApplication({
+    status: "not_applied",
+    migration: "0016_and_0017",
+    presentObjects: 0,
+    expectedObjects: 10,
+    readOnly: true,
+    writesPerformed: false,
+    workerDeployed: false
+  }), { apply0016: true, apply0017: true, state: "clean" });
+});
+
+test("resumes at Migration 0017 when Migration 0016 is already fully applied", () => {
+  assert.deepEqual(planMigrationApplication({
+    status: "applied",
+    migration: "0016",
+    presentObjects: 8,
+    expectedObjects: 10,
+    readOnly: true,
+    writesPerformed: false,
+    workerDeployed: false
+  }), { apply0016: false, apply0017: true, state: "migration_0016_only" });
+});
+
+test("performs no migration writes when both ordered migrations are already complete", () => {
+  assert.deepEqual(planMigrationApplication({
+    status: "applied",
+    migration: "0017",
+    presentObjects: 10,
+    expectedObjects: 10,
+    readOnly: true,
+    writesPerformed: false,
+    workerDeployed: false
+  }), { apply0016: false, apply0017: false, state: "complete" });
+});
+
+test("fails closed on partial, contradictory, or non-read-only preflight evidence", () => {
+  const base = {
+    status: "applied",
+    migration: "0016",
+    presentObjects: 8,
+    expectedObjects: 10,
+    readOnly: true,
+    writesPerformed: false,
+    workerDeployed: false
+  };
+  assert.throws(() => planMigrationApplication({ ...base, presentObjects: 7 }), /Unexpected or partial/);
+  assert.throws(() => planMigrationApplication({ ...base, migration: "0017" }), /Unexpected or partial/);
+  assert.throws(() => planMigrationApplication({ ...base, writesPerformed: true }), /Preflight must not have performed writes/);
+  assert.throws(() => planMigrationApplication({ ...base, workerDeployed: true }), /Preflight must not have deployed/);
 });

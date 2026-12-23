@@ -138,6 +138,36 @@ export async function inspectMigrationSchema(query) {
   };
 }
 
+export function planMigrationApplication(state) {
+  assert.ok(state && typeof state === "object", "Migration state must be an object");
+  assert.equal(state.readOnly, true, "Migration planning requires read-only evidence");
+  assert.equal(state.writesPerformed, false, "Preflight must not have performed writes");
+  assert.equal(state.workerDeployed, false, "Preflight must not have deployed a Worker");
+
+  if (state.status === "not_applied" &&
+      state.migration === "0016_and_0017" &&
+      state.presentObjects === 0 &&
+      state.expectedObjects === MIGRATION_OBJECTS.length) {
+    return Object.freeze({ apply0016: true, apply0017: true, state: "clean" });
+  }
+
+  if (state.status === "applied" &&
+      state.migration === "0016" &&
+      state.presentObjects === MIGRATION_0016_OBJECTS.length &&
+      state.expectedObjects === MIGRATION_OBJECTS.length) {
+    return Object.freeze({ apply0016: false, apply0017: true, state: "migration_0016_only" });
+  }
+
+  if (state.status === "applied" &&
+      state.migration === "0017" &&
+      state.presentObjects === MIGRATION_OBJECTS.length &&
+      state.expectedObjects === MIGRATION_OBJECTS.length) {
+    return Object.freeze({ apply0016: false, apply0017: false, state: "complete" });
+  }
+
+  assert.fail("Unexpected or partial ordered Migration 0016/0017 state; refusing all writes");
+}
+
 async function main() {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const databaseId = process.env.D1_DATABASE_ID;
