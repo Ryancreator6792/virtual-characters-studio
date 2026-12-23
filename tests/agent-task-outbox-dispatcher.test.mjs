@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { webcrypto } from "node:crypto";
+import { webcrypto, createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { dispatchNextAgentTaskOutbox } from "../src/agents/agent-task-outbox-dispatcher.js";
 
@@ -180,5 +180,37 @@ test("requires trusted transport, clock, and explicit retry policy", async () =>
   await assert.rejects(() => dispatchNextAgentTaskOutbox({ db, retryAt, clock }), /publish function/);
   await assert.rejects(() => dispatchNextAgentTaskOutbox({ db, publish: async () => {}, clock }), /retryAt policy/);
   await assert.rejects(() => dispatchNextAgentTaskOutbox({ db, publish: async () => {}, retryAt, clock: 1 }), /clock function/);
+  native.close();
+});
+
+test("dispatcher preserves the claimed lease when final-attempt audit insertion collides", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET attempt_count = 7").run();
+  const auditId = "outbox_dlq_v1_" + createHash("sha256")
+    .update("vcs-agent-task-outbox-dead-letter-v1:evt_orchestrator_0001")
+    .digest("hex");
+  native.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type) VALUES (?, 1, 'unrelated_event')")
+    .run(auditId);
+
+  await assert.rejects(() => dispatchNextAgentTaskOutbox({
+    db, now, clock, retryAt, maxAttempts: 8, cryptoProvider: fixedCrypto,
+    publish: async () => { throw new Error("final transport failure"); }
+  }));
+
+  const row = native.prepare(
+    "SELECT delivery_state, lease_token, lease_expires_at, attempt_count FROM agent_task_outbox"
+  ).get();
+  assert.equal(row.delivery_state, "delivering");
+  assert.equal(row.lease_token, "09".repeat(24));
+  assert.equal(row.lease_expires_at, "2026-12-19T10:00:30.000Z");
+  assert.equal(row.attempt_count, 8);
+  assert.equal(
+    native.prepare("SELECT event_type FROM agent_task_events WHERE event_id = ?").get(auditId).event_type,
+    "unrelated_event"
+  );
+  assert.equal(
+    native.prepare("SELECT COUNT(*) AS count FROM agent_task_events WHERE event_type = ?").get("outbox_dead_lettered").count,
+    0
+  );
   native.close();
 });
