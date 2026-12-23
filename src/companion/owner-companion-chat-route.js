@@ -1,6 +1,7 @@
 import { runObserverChecks } from "../agents/observer-checks.js";
 import { getPrioritizedAgentTaskQueue } from "../agents/agent-task-queue-store.js";
 import { getAIBudgetReport } from "../ai/budget-report.js";
+import { getDeadLetterAgentTaskOutboxReport } from "../agents/agent-task-outbox-dispatch-store.js";
 import { createCompanionSessionContext } from "./companion-contracts.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
 import { searchOwnerCompanionKnowledge } from "./owner-companion-knowledge.js";
@@ -98,7 +99,7 @@ button:disabled{opacity:.5} .note{font-size:11px;color:#95a5bf;line-height:1.8;m
    const correlationMeta=error.correlationId
     ? "HTTP "+(error.status||"")+" | شناسه پیگیری: "+error.correlationId
     : "شناسه پیگیری سرور دریافت نشد؛ احتمالاً درخواست به سرور نرسیده است.";
-   addMessage("در دریافت پاسخ مشکلی رخ داد: "+error.message+"\\nلطفاً اتصال را بررسی و دوباره تلاش کن.","assistant",correlationMeta);
+   addMessage("در دریافت پاسخ مشکلی رخ داد: "+error.message+"\nلطفاً اتصال را بررسی و دوباره تلاش کن.","assistant",correlationMeta);
   }
   finally{button.disabled=false;button.textContent="ارسال پیام";input.focus();}
  });
@@ -120,6 +121,7 @@ button:disabled{opacity:.5} .note{font-size:11px;color:#95a5bf;line-height:1.8;m
 
 export function classifyOwnerQuestion(message) {
   const text = message.toLocaleLowerCase();
+  if (/(dead[\s-]?letter|dead letter|قرنطینه|صف مرده)/i.test(text)) return "dead_letter";
   if (/(بودجه|هزینه|مصرف|اعتبار|budget|cost|spend)/i.test(text)) return "budget";
   if (/(صف|وظیفه|تسک|پردازش|queue|task|processing)/i.test(text)) return "queue";
   if (/(ایجنت|عامل|agent|registry)/i.test(text)) return "agents";
@@ -163,7 +165,7 @@ export function buildEvidenceRecord({
   };
 }
 
-function buildAnswer(intent, sections, locale) {
+export function buildAnswer(intent, sections, locale) {
   const fa = locale === "fa";
   const observer = sections.observer;
   const queue = sections.queue;
@@ -210,6 +212,34 @@ function buildAnswer(intent, sections, locale) {
     return { answer: fa
       ? "گزارش صف وظایف\nتعداد وظایف queued در خروجی فعلی: " + queue.data.returnedTasks + "\nاجرای خودکار: " + (queue.data.policy?.automaticExecution ? "فعال" : "غیرفعال") + "\n\n" + lines + "\n\nاین endpoint فقط صف را می‌خواند؛ هیچ وظیفه‌ای اجرا یا تغییر داده نشده است."
       : "Task queue report\nQueued tasks in current result: " + queue.data.returnedTasks + "\nAutomatic execution: " + (queue.data.policy?.automaticExecution ? "enabled" : "disabled") + "\n\n" + lines + "\n\nThis endpoint only reads the queue; no task was executed or changed.", evidence };
+  }
+
+  if (intent === "dead_letter") {
+    const report = sections.deadLetter?.data;
+    evidence.push(buildEvidenceRecord({
+      label: "Dead-letter outbox inventory",
+      sourceId: "agent_task_outbox + agent_tasks",
+      section: sections.deadLetter,
+      sourceType: "database_read",
+      recordCount: Array.isArray(report?.items) ? report.items.length : null
+    }));
+    if (!report || !Array.isArray(report.items)) return { answer: fa
+      ? "گزارش Dead Letter در دسترس نیست؛ وضعیت موارد قرنطینه‌شده را نمی‌توانم تأیید کنم."
+      : "The dead-letter inventory is unavailable; I cannot verify quarantined items.", evidence };
+    const lines = report.items.slice(0, 10).map(item =>
+      "- Event " + item.eventId + " · Task #" + item.taskId +
+      " · " + item.eventType + " · attempts " + item.attemptCount +
+      " · task=" + item.task.status + "/" + item.task.recoveryState
+    ).join("\n");
+    return { answer: fa
+      ? "گزارش Dead Letter (فقط‌خواندنی)\nزمان مشاهده: " + report.observedAt +
+        "\nتعداد موارد برگشتی: " + report.returnedItems +
+        "\n\n" + (lines || "موردی در فهرست محدود فعلی برنگشت.") +
+        "\n\nاین گزارش فقط شناسه رویداد، تلاش‌ها و وضعیت Task را نشان می‌دهد. Payload، کلیدهای تکرارپذیری و اطلاعات Lease نمایش داده نمی‌شوند. هیچ Task بازیابی یا اجرا نشده و هیچ Queueای منتشر نشده است."
+      : "Dead-letter inventory (read-only)\nObserved at: " + report.observedAt +
+        "\nReturned items: " + report.returnedItems +
+        "\n\n" + (lines || "No items were returned in the bounded inventory.") +
+        "\n\nThis report exposes only event identifiers, attempts, and task state. Payloads, idempotency keys, and lease data are omitted. No task was recovered or executed and no Queue message was published.", evidence };
   }
 
   if (intent === "budget") {
@@ -348,13 +378,16 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
     return jsonResponse({ error: "Operations database is unavailable." }, 503);
   }
 
-  const [observer, queue, budget] = await Promise.all([
+  const [observer, queue, budget, deadLetter] = await Promise.all([
     readEvidenceSection(() => runObserverChecks({ env })),
     readEvidenceSection(() => getPrioritizedAgentTaskQueue({ db: env.DB, limit: 20 })),
-    readEvidenceSection(() => getAIBudgetReport({ db: env.DB }))
+    readEvidenceSection(() => getAIBudgetReport({ db: env.DB })),
+    intent === "dead_letter"
+      ? readEvidenceSection(() => getDeadLetterAgentTaskOutboxReport({ db: env.DB, limit: 20 }))
+      : Promise.resolve({ status: "not_requested", data: null, observedAt: null })
   ]);
 
-  const result = buildAnswer(intent, { observer, queue, budget }, session.locale);
+  const result = buildAnswer(intent, { observer, queue, budget, deadLetter }, session.locale);
   const incidentReports = intent === "health" && observer?.data
     ? buildCompanionIncidentReports(observer.data)
     : [];
@@ -378,6 +411,8 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
       paidServices: false,
       budgetChanges: false,
       externalCommunications: false,
+      queuePublication: false,
+      providerCalls: false,
       conversationPersisted: false
     }
   });

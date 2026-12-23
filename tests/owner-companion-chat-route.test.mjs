@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   buildEvidenceRecord,
+  buildAnswer,
   readEvidenceSection,
   classifyOwnerQuestion,
   handleOwnerCompanionChatRoute
@@ -120,6 +121,7 @@ test("question classifier recognizes supported read-only report topics", () => {
   assert.equal(classifyOwnerQuestion("فهرست ایجنت‌ها"), "agents");
   assert.equal(classifyOwnerQuestion("صف وظایف و تسک‌ها"), "queue");
   assert.equal(classifyOwnerQuestion("گزارش بودجه و هزینه"), "budget");
+  assert.equal(classifyOwnerQuestion("گزارش dead letter وظایف"), "dead_letter");
   assert.equal(classifyOwnerQuestion("یک سوال خارج از محدوده"), "guidance");
   assert.equal(classifyOwnerQuestion("مجوزهای نوشتن چه وضعیتی دارند؟"), "guidance");
 });
@@ -208,4 +210,71 @@ test("evidence records expose stable source identifiers", () => {
 
   assert.equal(evidence.sourceId, "system_observer");
   assert.equal(evidence.sourceType, "runtime_observer");
+});
+
+
+test("dead-letter Owner Companion answer is bounded, read-only, and includes provenance", () => {
+  const observedAt = "2026-12-24T08:00:00.000Z";
+  const report = {
+    observedAt,
+    source: "agent_task_outbox + agent_tasks",
+    limit: 20,
+    returnedItems: 1,
+    items: [{
+      eventId: "evt_safe_01",
+      taskId: 42,
+      eventType: "agent_task.created",
+      attemptCount: 8,
+      availableAt: observedAt,
+      createdAt: observedAt,
+      task: {
+        agentRole: "scriptwriter",
+        taskType: "draft",
+        status: "failed",
+        recoveryState: "dead_letter"
+      }
+    }],
+    safety: {
+      readOnly: true,
+      databaseWrites: false,
+      queuePublication: false,
+      taskExecution: false,
+      providerCalls: false,
+      sensitivePayloadsOmitted: true
+    }
+  };
+  const section = {
+    status: "available",
+    data: report,
+    observedAt
+  };
+  const result = buildAnswer("dead_letter", { deadLetter: section }, "fa");
+
+  assert.match(result.answer, /Dead Letter/);
+  assert.match(result.answer, /evt_safe_01/);
+  assert.match(result.answer, /Task #42/);
+  assert.match(result.answer, /2026-12-24T08:00:00.000Z/);
+  assert.match(result.answer, /هیچ Task بازیابی یا اجرا نشده/);
+  assert.equal(result.evidence.length, 1);
+  assert.deepEqual(result.evidence[0], {
+    label: "Dead-letter outbox inventory",
+    sourceId: "agent_task_outbox + agent_tasks",
+    sourceType: "database_read",
+    status: "available",
+    observedAt,
+    freshness: "fresh_at_read",
+    recordCount: 1
+  });
+  assert.doesNotMatch(result.answer, /payload_json|dedupe_key|lease_token|secret-value/i);
+});
+
+test("dead-letter Owner Companion answer fails closed when the inventory is unavailable", () => {
+  const result = buildAnswer("dead_letter", {
+    deadLetter: { status: "unavailable", data: null, observedAt: null }
+  }, "fa");
+
+  assert.match(result.answer, /در دسترس نیست/);
+  assert.equal(result.evidence[0].status, "unavailable");
+  assert.equal(result.evidence[0].observedAt, null);
+  assert.equal(result.evidence[0].recordCount, null);
 });
