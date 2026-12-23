@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { webcrypto } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { dispatchNextAgentTaskOutbox } from "../src/agents/agent-task-outbox-dispatcher.js";
 
@@ -18,6 +19,20 @@ class Statement {
 class D1Adapter {
   constructor(native) { this.native = native; }
   prepare(sql) { return new Statement(this.native, sql); }
+  async batch(statements) {
+    this.native.exec("BEGIN");
+    try {
+      const results = statements.map(statement => {
+        const result = this.native.prepare(statement.sql).run(...statement.values);
+        return { meta: { changes: Number(result.changes) } };
+      });
+      this.native.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.native.exec("ROLLBACK");
+      throw error;
+    }
+  }
 }
 function setup() {
   const native = new DatabaseSync(":memory:");
@@ -32,7 +47,7 @@ function setup() {
     .run("evt_orchestrator_0001", 1, "task:1:dispatch:v1", "agent_task_dispatch", JSON.stringify({ version: 1, taskId: 1, eventId: "evt_orchestrator_0001" }), "2026-12-19T10:00:00.000Z");
   return { native, db: new D1Adapter(native) };
 }
-const fixedCrypto = { getRandomValues(bytes) { bytes.fill(9); return bytes; } };
+const fixedCrypto = { getRandomValues(bytes) { bytes.fill(9); return bytes; }, subtle: webcrypto.subtle };
 const now = "2026-12-19T10:00:00.000Z";
 const clock = () => now;
 const retryAt = async ({ attemptCount, now: base }) => new Date(Date.parse(base) + attemptCount * 60_000).toISOString();
@@ -131,6 +146,32 @@ test("reports published-but-ack-lost when another dispatcher replaces ownership"
   assert.equal(result.acknowledged, false);
   assert.equal(result.reason, "published_ack_lost");
   assert.equal(native.prepare("SELECT delivery_state FROM agent_task_outbox").get().delivery_state, "delivering");
+  native.close();
+});
+
+test("reports and audits terminal dead-letter after the final dispatcher delivery attempt", async () => {
+  const { native, db } = setup();
+  native.prepare("UPDATE agent_task_outbox SET attempt_count = 7").run();
+  const result = await dispatchNextAgentTaskOutbox({
+    db, now, clock, retryAt, maxAttempts: 8, cryptoProvider: fixedCrypto,
+    publish: async () => { throw new Error("final transport failure"); }
+  });
+  assert.equal(result.dispatched, false);
+  assert.equal(result.reason, "dead_lettered");
+  assert.equal(result.attemptCount, 8);
+  const row = native.prepare("SELECT delivery_state, lease_token, lease_expires_at, attempt_count FROM agent_task_outbox").get();
+  assert.equal(row.delivery_state, "dead_letter");
+  assert.equal(row.lease_token, null);
+  assert.equal(row.lease_expires_at, null);
+  assert.equal(row.attempt_count, 8);
+  const audit = native.prepare("SELECT event_type, correlation_id, details_json FROM agent_task_events WHERE event_type = ?").get("outbox_dead_lettered");
+  assert.equal(audit.event_type, "outbox_dead_lettered");
+  assert.equal(audit.correlation_id, "evt_orchestrator_0001");
+  assert.deepEqual(JSON.parse(audit.details_json), {
+    outboxEventId: "evt_orchestrator_0001",
+    attemptCount: 8,
+    reason: "max_attempts_exhausted"
+  });
   native.close();
 });
 
