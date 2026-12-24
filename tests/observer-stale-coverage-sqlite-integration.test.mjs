@@ -299,7 +299,7 @@ test("System Observer excludes invalid timestamps and processing tasks without a
 
 
 test("System Observer preserves SQLite stale aggregates when detail retrieval fails", async () => {
-  const { db, sqlite } = createD1CompatibleDatabase();
+  const { sqlite } = createD1CompatibleDatabase();
   const insert = sqlite.prepare(`
     INSERT INTO agent_tasks
       (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
