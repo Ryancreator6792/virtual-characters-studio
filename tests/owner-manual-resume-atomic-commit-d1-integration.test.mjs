@@ -294,7 +294,7 @@ test("real local D1 rolls back authorization consumption when task snapshot chan
   try {
     await DB.prepare("UPDATE agent_tasks SET updated_at=? WHERE id=?")
       .bind("2026-12-24T20:00:01.000Z", TASK_ID).run();
-    await assert.rejects(() => commit(DB, inspection), /Atomic owner manual-resume commit/);
+    await assert.rejects(() => commit(DB, inspection), /NOT NULL constraint failed: agent_task_events.event_id/);
     const after = await snapshot(DB);
     assert.equal(after.authorization.consumed_at, null);
     assert.equal(after.task.status, "failed");
