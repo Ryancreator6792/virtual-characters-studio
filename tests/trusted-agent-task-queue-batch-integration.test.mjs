@@ -868,7 +868,7 @@ test("acknowledges Queue redelivery when Inbox completion committed but its resp
         },
         async run() {
           const isInboxCompletion =
-            /UPDATE\\s+agent_task_queue_inbox\\s+SET\\s+state\\s*=\\s*'processed'/i.test(sql);
+            /UPDATE\s+agent_task_queue_inbox\s+SET\s+state\s*=\s*'processed'/i.test(sql);
           const result = await statement.run();
           if (loseInboxCompletionResponse && isInboxCompletion) {
             loseInboxCompletionResponse = false;
