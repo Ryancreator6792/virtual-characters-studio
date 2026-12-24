@@ -581,7 +581,7 @@ test("queue answer distinguishes total, role-field presence, missing role and pa
   }, "fa");
 
   assert.match(result.answer, /کل وظایف queued: 42/);
-  assert.match(result.answer, /دارای مقدار نقش \\(غیرخالی\\): 37/);
+  assert.match(result.answer, /دارای مقدار نقش \(غیرخالی\): 37/);
   assert.match(result.answer, /فاقد مقدار نقش: 5/);
   assert.match(result.answer, /نمایش‌داده‌شده در صفحه فعلی: 20/);
   assert.match(result.answer, /بررسی انسانی/);
