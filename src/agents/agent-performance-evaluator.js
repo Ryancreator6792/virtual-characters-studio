@@ -207,6 +207,15 @@ export function evaluateAgentPerformance(
   const evaluatedAgents = evaluations.filter(
     agent => agent.score !== null
   );
+  const returnedAgentCount = Math.max(
+    evaluations.length,
+    safeCount(performanceSummary.returnedAgentCount) ||
+      performanceSummary.agents.length
+  );
+  const sourceAgentCount = Math.max(
+    returnedAgentCount,
+    safeCount(performanceSummary.agentCount)
+  );
 
   return {
     generatedAt: new Date().toISOString(),
@@ -228,7 +237,9 @@ export function evaluateAgentPerformance(
     },
 
     summary: {
-      totalAgents: evaluations.length,
+      totalAgents: sourceAgentCount,
+      returnedAgentCount,
+      notEvaluatedAgents: sourceAgentCount - returnedAgentCount,
       evaluatedAgents: evaluatedAgents.length,
       insufficientDataAgents:
         evaluations.length - evaluatedAgents.length,

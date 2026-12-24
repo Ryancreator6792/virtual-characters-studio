@@ -138,7 +138,9 @@ placeholder="توکن امنیتی را وارد کن">
 </p>
 
 <div class="grid">
+<div class="metric">کل ایجنت‌های شناسایی‌شده<strong id="totalEvaluationAgentCount">—</strong></div>
 <div class="metric">ایجنت‌های ارزیابی‌شده<strong id="evaluatedAgentCount">—</strong></div>
+<div class="metric">ایجنت‌های خارج از محدوده ارزیابی<strong id="notEvaluatedAgentCount">—</strong></div>
 <div class="metric">ایجنت‌های برتر<strong id="topPerformerCount">—</strong></div>
 <div class="metric">ایجنت‌های عادی<strong id="solidAgentCount">—</strong></div>
 <div class="metric">نیازمند بازبینی<strong id="reviewAgentCount">—</strong></div>
@@ -458,8 +460,14 @@ function renderAgentRankings(evaluation) {
 
   const summary = evaluation.summary || {};
 
+  document.getElementById("totalEvaluationAgentCount").textContent =
+    formatNumber(summary.totalAgents);
+
   document.getElementById("evaluatedAgentCount").textContent =
     formatNumber(summary.evaluatedAgents);
+
+  document.getElementById("notEvaluatedAgentCount").textContent =
+    formatNumber(summary.notEvaluatedAgents);
 
   document.getElementById("topPerformerCount").textContent =
     formatNumber(summary.topPerformers);
