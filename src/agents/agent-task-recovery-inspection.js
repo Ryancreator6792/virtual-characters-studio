@@ -50,7 +50,11 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
 
   const [evidence, effectsResult, lease, approvalsResult, commitsResult] = await Promise.all([
     verifyAgentTaskRecoveryEvidence({ db, taskId: id }),
-    db.prepare("SELECT id, state FROM agent_task_effects WHERE task_id = ? ORDER BY id ASC").bind(id).all(),
+    db.prepare(`
+      SELECT id, state, operation_type, attempt_generation, last_lease_generation,
+             created_at, updated_at, resolved_at
+      FROM agent_task_effects WHERE task_id = ? ORDER BY id ASC
+    `).bind(id).all(),
     db.prepare(`
       SELECT actor_id, generation, expires_at, updated_at
       FROM agent_task_reconciliation_leases WHERE task_id = ? LIMIT 1
@@ -60,7 +64,7 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
       FROM owner_reconciliation_approvals WHERE task_id = ? ORDER BY created_at ASC
     `).bind(id).all(),
     db.prepare(`
-      SELECT resolution, lease_generation, committed_at
+      SELECT effect_id, resolution, lease_generation, committed_at
       FROM owner_reconciliation_resolution_commits WHERE task_id = ? ORDER BY committed_at ASC
     `).bind(id).all()
   ]);
@@ -107,6 +111,16 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
       effectCount: evidence.effectCount,
       auditCount: evidence.auditCount,
       unknownEffectCount,
+      effects: effects.map(effect => ({
+        effectId: effect.id,
+        state: effect.state,
+        operationType: effect.operation_type ?? null,
+        attemptGeneration: effect.attempt_generation ?? null,
+        lastLeaseGeneration: effect.last_lease_generation ?? null,
+        createdAt: effect.created_at ?? null,
+        updatedAt: effect.updated_at ?? null,
+        resolvedAt: effect.resolved_at ?? null
+      })),
       issues: evidence.issues,
       fingerprintInput: evidence.fingerprintInput
     },
@@ -134,6 +148,7 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
     commits: {
       count: commits.length,
       outcomes: commits.map(item => ({
+        effectId: item.effect_id,
         resolution: item.resolution,
         leaseGeneration: item.lease_generation,
         committedAt: item.committed_at
