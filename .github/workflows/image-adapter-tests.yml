@@ -140,6 +140,9 @@ jobs:
       - name: Run Agent Task Stale Details tests
         run: node --experimental-default-type=module tests/agent-task-stale-details.test.mjs
 
+      - name: Run Agent Task Stale Details real SQLite integration tests
+        run: node --test tests/agent-task-stale-details-sqlite-integration.test.mjs
+
       - name: Run Agent Task Retry Count tests
         run: node --experimental-default-type=module tests/agent-task-retry-count.test.mjs
 
