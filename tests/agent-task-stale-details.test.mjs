@@ -110,9 +110,12 @@ test("retrieves only safe stale task fields", async () => {
 
   const details = await getStaleAgentTaskDetails({ db });
 
-  assert.equal(details.length, 1);
+  assert.equal(details.items.length, 1);
+  assert.equal(details.totalCount, 1);
+  assert.equal(details.returnedCount, 1);
+  assert.equal(details.hasMore, false);
 
-  assert.deepEqual(details[0], {
+  assert.deepEqual(details.items[0], {
     taskId: 12,
     agentId: "scriptwriter",
     taskType: "story_draft",
