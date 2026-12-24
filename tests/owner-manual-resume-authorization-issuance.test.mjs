@@ -187,3 +187,24 @@ test("inspection digest changes when verified side-effect evidence identity chan
   assert.equal(second.issued, true);
   assert.notEqual(persistedInspectionDigest(firstDb), persistedInspectionDigest(secondDb));
 });
+
+
+test("inspection digest binds each reconciliation receipt to its exact effect", async () => {
+  const firstDb = makeDb({
+    commits: [{ effect_id: 11, resolution: "not_applied", lease_generation: 2,
+      committed_at: "2026-12-22T16:00:00.000Z" }]
+  });
+  const secondDb = makeDb({
+    commits: [{ effect_id: 12, resolution: "not_applied", lease_generation: 2,
+      committed_at: "2026-12-22T16:00:00.000Z" }]
+  });
+  const first = await issueFreshOwnerManualResumeAuthorization({
+    db: firstDb, principal, taskId: 73, now, cryptoProvider: webcrypto
+  });
+  const second = await issueFreshOwnerManualResumeAuthorization({
+    db: secondDb, principal, taskId: 73, now, cryptoProvider: webcrypto
+  });
+  assert.equal(first.issued, true);
+  assert.equal(second.issued, true);
+  assert.notEqual(persistedInspectionDigest(firstDb), persistedInspectionDigest(secondDb));
+});
