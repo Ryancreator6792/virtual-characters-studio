@@ -146,10 +146,19 @@ export async function commitExpiredLeaseRecoveryWithAudit({
         AND lease_expires_at <= ?
         AND attempts = ?
         AND recovery_transition_id IS NULL
+        AND (
+          ? = 'awaiting_reconciliation'
+          OR NOT EXISTS (
+            SELECT 1 FROM agent_task_effects
+            WHERE task_id = agent_tasks.id
+              AND state IN ('dispatching', 'unknown', 'applied', 'reconciled_applied')
+          )
+        )
     `).bind(
       normalized.status, normalized.recoveryState, normalized.nextAttemptAt,
       normalized.errorMessage, normalized.completedAt, eventId,
-      taskId, agentId, leaseToken, leaseGeneration, leaseExpiresAt, nowIso, attempts
+      taskId, agentId, leaseToken, leaseGeneration, leaseExpiresAt, nowIso, attempts,
+      transition.decision
     ),
     db.prepare(`
       UPDATE agent_task_effects
