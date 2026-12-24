@@ -234,7 +234,8 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
     taskSummary,
     performanceSummary: {
       generatedAt: new Date().toISOString(),
-      agentCount: allAgents.length,\n      returnedAgentCount: agents.length,
+      agentCount: allAgents.length,
+      returnedAgentCount: agents.length,
       thresholds: {
         queuedHours: QUEUED_STALE_AFTER_HOURS,
         processingMinutes: PROCESSING_STALE_AFTER_MINUTES
