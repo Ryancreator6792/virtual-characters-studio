@@ -1,12 +1,11 @@
 
 import { createObserverReport } from "./observer-report.js";
 import {
-  getAgentTaskSummary,
+  getAgentTaskObservabilitySummary
+} from "./agent-task-observability-store.js";
+import {
   getStaleAgentTaskDetails
 } from "./agent-task-store.js";
-import {
-  getAgentPerformanceSummary
-} from "./agent-performance-store.js";
 import {
   evaluateAgentPerformance
 } from "./agent-performance-evaluator.js";
@@ -246,9 +245,11 @@ export async function runObserverChecks({ env } = {}) {
 
   if (databaseHealthy) {
     try {
-      taskSummary = await getAgentTaskSummary({
+      const observability = await getAgentTaskObservabilitySummary({
         db: env.DB
       });
+      taskSummary = observability.taskSummary;
+      performanceSummary = observability.performanceSummary;
 
       const failedTasks = taskSummary.statuses
         .filter(item => item.status.toLowerCase() === "failed")
@@ -313,38 +314,31 @@ export async function runObserverChecks({ env } = {}) {
       }
     } catch {
       taskQueueStatus = "degraded";
+      performanceStatus = "degraded";
 
       findings.push({
         severity: "warning",
         source: "agent_tasks",
         title: "Agent task queue inspection failed",
         description:
-          "The observer could not read the task summary. No task data was changed.",
+          "The observer could not read the consolidated task observability summary. No task data was changed.",
         detectedAt: generatedAt
       });
-    }
-  }
-
-  if (databaseHealthy && taskSummary !== null) {
-    try {
-      performanceSummary = await getAgentPerformanceSummary({
-        db: env.DB
-      });
-
-      performanceStatus = "healthy";
-    } catch {
-      performanceStatus = "degraded";
 
       findings.push({
         severity: "warning",
         source: "agent_performance",
         title: "Agent performance metrics unavailable",
         description:
-          "The observer could not retrieve the agent performance summary. Other observer data remains available. No task data was changed.",
+          "The shared task observability query failed, so performance metrics are unavailable. No task data was changed.",
         detectedAt: generatedAt,
         requiresHumanReview: false
       });
     }
+  }
+
+  if (databaseHealthy && taskSummary !== null && performanceSummary !== null) {
+    performanceStatus = "healthy";
   }
 
   if (performanceSummary !== null) {
