@@ -10,13 +10,9 @@ import {
   authorizeAgentTaskExecution
 } from "./agent-task-runtime-authorization.js";
 
-// Initial rollout is intentionally restricted to read-only System Observer work.
-// Adding task types requires a separate reviewed change and corresponding tests.
-const DURABLE_EXECUTOR_ALLOWLIST = Object.freeze({
-  system_health_check: "system_observer",
-  agent_registry_snapshot: "system_observer",
-  task_queue_summary: "system_observer"
-});
+import {
+  DURABLE_AGENT_TASK_ALLOWLIST
+} from "./agent-task-durable-allowlist.js";
 
 function positiveTaskId(value) {
   if (!Number.isSafeInteger(value) || value < 1) {
