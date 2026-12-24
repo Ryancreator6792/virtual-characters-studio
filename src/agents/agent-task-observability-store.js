@@ -101,6 +101,7 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
 
   const statusMap = new Map();
   const agentMap = new Map();
+  let unattributedTasks = 0;
 
   for (const row of result.results) {
     const status = text(row.status, 50) || "unknown";
@@ -135,7 +136,10 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
     statusMap.set(status, statusItem);
 
     const agentId = text(row.agent_id);
-    if (!agentId) continue;
+    if (!agentId) {
+      unattributedTasks += taskCount;
+      continue;
+    }
 
     const agent = agentMap.get(agentId) ?? {
       agentId,
@@ -178,6 +182,7 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
     );
   const taskSummary = {
     totalTasks: statuses.reduce((sum, item) => sum + item.taskCount, 0),
+    unattributedTasks,
     retriedTasks: statuses.reduce((sum, item) => sum + item.retriedTasks, 0),
     staleTasks: statuses.reduce((sum, item) => sum + item.staleTasks, 0),
     thresholds: {
