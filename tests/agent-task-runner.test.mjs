@@ -234,6 +234,26 @@ test("executes a read-only system health check", async () => {
   );
 });
 
+test("executes a read-only task queue summary", async () => {
+  const { db } = createDatabase();
+
+  const created = await createObserverTask(
+    db,
+    "task_queue_summary"
+  );
+
+  const result = await runAgentTask({
+    db,
+    taskId: created.task.id,
+    agentId: "system_observer"
+  });
+
+  assert.equal(result.executed, true);
+  assert.equal(result.task.status, "completed");
+  assert.equal(result.task.outputData.totalTasks, 0);
+  assert.deepEqual(result.task.outputData.statuses, []);
+});
+
 test("rejects execution by a different agent", async () => {
   const { db } = createDatabase();
 
