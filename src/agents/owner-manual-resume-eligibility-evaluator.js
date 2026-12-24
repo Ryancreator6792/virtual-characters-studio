@@ -44,13 +44,26 @@ export function evaluateOwnerManualResumeEligibility({ inspection, now = Date.no
     return deny("task_state_not_resume_candidate");
   }
   if (task.recoveryTransitionId !== null) return deny("recovery_transition_in_progress");
-  if (!Number.isSafeInteger(task.attempts) || task.attempts < 0) return deny("task_attempt_count_invalid");
+  if (!Number.isSafeInteger(task.attempts) || task.attempts < 1 ||
+      !Number.isSafeInteger(task.leaseGeneration) || task.leaseGeneration < 1 ||
+      typeof task.agentRole !== "string" || !task.agentRole ||
+      typeof task.taskType !== "string" || !task.taskType ||
+      !validTimestamp(task.updatedAt)) {
+    return deny("task_snapshot_incomplete");
+  }
 
-  if (!task.lease || task.lease.hasToken !== false || task.lease.active !== false) {
+  if (!task.lease || task.lease.hasToken !== false || task.lease.active !== false ||
+      (task.lease.expiresAt !== null && !validTimestamp(task.lease.expiresAt)) ||
+      (task.lease.expiresAt !== null && Date.parse(task.lease.expiresAt) > currentTime)) {
     return deny("execution_lease_present_or_active");
   }
-  if (inspection.reconciliationLease.active !== false) {
-    return deny("reconciliation_lease_active");
+  if (inspection.reconciliationLease.active !== false ||
+      typeof inspection.reconciliationLease.present !== "boolean" ||
+      (inspection.reconciliationLease.present &&
+        (!validTimestamp(inspection.reconciliationLease.expiresAt) ||
+         Date.parse(inspection.reconciliationLease.expiresAt) > currentTime)) ||
+      (!inspection.reconciliationLease.present && inspection.reconciliationLease.expiresAt !== null)) {
+    return deny("reconciliation_lease_active_or_inconsistent");
   }
 
   const executionPolicy = inspection.executionPolicy;
@@ -78,7 +91,8 @@ export function evaluateOwnerManualResumeEligibility({ inspection, now = Date.no
   }
 
   const checkpoint = task.checkpoint;
-  if (!checkpoint || checkpoint.valid !== true) return deny("checkpoint_metadata_invalid");
+  if (!checkpoint || checkpoint.valid !== true ||
+      typeof checkpoint.present !== "boolean") return deny("checkpoint_metadata_invalid");
   if (checkpoint.present === true) {
     return deny(taskPolicy.checkpointResumeEnabled
       ? "checkpoint_contract_requires_separate_validation"
@@ -114,6 +128,7 @@ export function evaluateOwnerManualResumeEligibility({ inspection, now = Date.no
   for (const effect of effects) {
     if (!Number.isSafeInteger(effect.effectId) || effect.effectId < 1 ||
         effectIds.has(effect.effectId) ||
+        typeof effect.operationType !== "string" || !effect.operationType.trim() ||
         !Number.isSafeInteger(effect.attemptGeneration) || effect.attemptGeneration < 1 ||
         !Number.isSafeInteger(effect.lastLeaseGeneration) ||
         effect.lastLeaseGeneration < effect.attemptGeneration ||
@@ -142,12 +157,18 @@ export function evaluateOwnerManualResumeEligibility({ inspection, now = Date.no
 
   if (!Array.isArray(inspection.approvals.records) ||
       !Number.isSafeInteger(inspection.approvals.pendingCount) ||
-      inspection.approvals.pendingCount !== 0 ||
-      inspection.approvals.records.some(item => !item.consumedAt && !item.revokedAt)) {
+      inspection.approvals.pendingCount !== 0) {
     return deny("approval_unresolved");
   }
-  if (inspection.approvals.records.some(item => item.consumedAt && item.revokedAt)) {
-    return deny("approval_state_inconsistent");
+  for (const item of inspection.approvals.records) {
+    if (!item || typeof item.approvalId !== "string" || !item.approvalId ||
+        !validTimestamp(item.expiresAt) ||
+        (item.consumedAt !== null && !validTimestamp(item.consumedAt)) ||
+        (item.revokedAt !== null && !validTimestamp(item.revokedAt)) ||
+        (item.consumedAt && item.revokedAt)) {
+      return deny("approval_state_inconsistent");
+    }
+    if (!item.consumedAt && !item.revokedAt) return deny("approval_unresolved");
   }
 
   return Object.freeze({
