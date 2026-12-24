@@ -29,10 +29,49 @@ function createHealthyEnvironment(
             },
 
             async all() {
-              if (/GROUP BY agent_role/i.test(sql)) {
-                return {
-                  results: performanceRows
-                };
+              if (/GROUP BY status, agent_role/i.test(sql)) {
+                if (taskRows.length > 0) {
+                  return { results: taskRows };
+                }
+
+                const combinedRows = performanceRows.flatMap(agent => {
+                  const groups = [
+                    ["completed", "completed_tasks"],
+                    ["failed", "failed_tasks"],
+                    ["queued", "queued_tasks"],
+                    ["processing", "processing_tasks"]
+                  ];
+
+                  return groups
+                    .filter(([, key]) => Number(agent[key] || 0) > 0)
+                    .map(([status, key]) => {
+                      const count = Number(agent[key] || 0);
+                      const resolved = Number(agent.completed_tasks || 0) +
+                        Number(agent.failed_tasks || 0);
+                      return {
+                        status,
+                        agent_id: agent.agent_id,
+                        task_count: count,
+                        retried_tasks: status === "completed"
+                          ? Number(agent.retried_tasks || 0) : 0,
+                        stale_tasks: status === "queued" || status === "processing"
+                          ? Number(agent.stale_tasks || 0) : 0,
+                        latest_created_at: agent.latest_created_at,
+                        latest_started_at: null,
+                        latest_completed_at: agent.latest_completed_at,
+                        completed_tasks: status === "completed" ? count : 0,
+                        failed_tasks: status === "failed" ? count : 0,
+                        queued_tasks: status === "queued" ? count : 0,
+                        processing_tasks: status === "processing" ? count : 0,
+                        duration_total_seconds: status === "completed" || status === "failed"
+                          ? Number(agent.average_duration_seconds || 0) * resolved : 0,
+                        duration_sample_count: status === "completed" || status === "failed"
+                          ? resolved : 0
+                      };
+                    });
+                });
+
+                return { results: combinedRows };
               }
 
               return {
@@ -83,11 +122,11 @@ test("observer reports healthy database, task queue, registry and AI binding", a
 
   assert.equal(report.findings.length, 0);
 
-  assert.equal(queries.length, 3);
+  assert.equal(queries.length, 2);
   assert.equal(queries[0], "SELECT 1 AS ok");
   assert.match(queries[1], /FROM agent_tasks/);
-  assert.match(queries[2], /GROUP BY agent_role/);
-  assert.match(queries[2], /average_duration_seconds/i);
+  assert.match(queries[1], /GROUP BY status, agent_role/);
+  assert.match(queries[1], /duration_total_seconds/i);
 
   assert.ok(report.operations.agentPerformance);
   assert.equal(report.operations.agentPerformance.agentCount, 0);
