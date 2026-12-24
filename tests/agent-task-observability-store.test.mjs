@@ -1,0 +1,131 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  getAgentTaskObservabilitySummary
+} from "../src/agents/agent-task-observability-store.js";
+
+function database(rows = [], options = {}) {
+  const queries = [];
+  return {
+    queries,
+    db: {
+      prepare(sql) {
+        queries.push(sql);
+        return {
+          async all() {
+            if (options.fail) throw new Error("PRIVATE_DATABASE_FAILURE");
+            return options.invalidResult ? {} : { results: rows };
+          }
+        };
+      }
+    }
+  };
+}
+
+test("consolidates task status and agent performance metrics in one safe aggregate query", async () => {
+  const { db, queries } = database([
+    {
+      status: "completed", agent_id: "scriptwriter", task_count: 3,
+      retried_tasks: 1, stale_tasks: 0,
+      latest_created_at: "2026-12-20 10:00:00",
+      latest_started_at: "2026-12-20 10:01:00",
+      latest_completed_at: "2026-12-20 10:02:00",
+      completed_tasks: 3, failed_tasks: 0, queued_tasks: 0, processing_tasks: 0,
+      duration_total_seconds: 90, duration_sample_count: 3
+    },
+    {
+      status: "failed", agent_id: "scriptwriter", task_count: 1,
+      retried_tasks: 0, stale_tasks: 0,
+      latest_created_at: "2026-12-20 11:00:00",
+      latest_started_at: "2026-12-20 11:01:00",
+      latest_completed_at: "2026-12-20 11:02:00",
+      completed_tasks: 0, failed_tasks: 1, queued_tasks: 0, processing_tasks: 0,
+      duration_total_seconds: 30, duration_sample_count: 1
+    },
+    {
+      status: "queued", agent_id: "scriptwriter", task_count: 2,
+      retried_tasks: 1, stale_tasks: 1,
+      latest_created_at: "2026-12-20 12:00:00",
+      latest_started_at: null, latest_completed_at: null,
+      completed_tasks: 0, failed_tasks: 0, queued_tasks: 2, processing_tasks: 0,
+      duration_total_seconds: 0, duration_sample_count: 0
+    },
+    {
+      status: "queued", agent_id: null, task_count: 1,
+      retried_tasks: 0, stale_tasks: 0,
+      latest_created_at: "2026-12-20 13:00:00",
+      latest_started_at: null, latest_completed_at: null,
+      completed_tasks: 0, failed_tasks: 0, queued_tasks: 1, processing_tasks: 0,
+      duration_total_seconds: 0, duration_sample_count: 0,
+      input_data: "PRIVATE_INPUT", output_data: "PRIVATE_OUTPUT",
+      error_message: "PRIVATE_ERROR"
+    }
+  ]);
+
+  const result = await getAgentTaskObservabilitySummary({ db });
+
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /GROUP BY status, agent_role/i);
+  assert.match(queries[0], /duration_total_seconds/i);
+  assert.doesNotMatch(queries[0], /input_data|output_data|error_message/i);
+
+  const task = result.taskSummary;
+  assert.equal(task.totalTasks, 7);
+  assert.equal(task.retriedTasks, 2);
+  assert.equal(task.staleTasks, 1);
+  assert.equal(task.statuses.find(row => row.status === "queued").taskCount, 3);
+  assert.equal(task.thresholds.queuedHours, 24);
+  assert.equal(task.thresholds.processingMinutes, 30);
+
+  const performance = result.performanceSummary;
+  assert.equal(performance.agentCount, 1);
+  assert.equal(performance.totals.totalTasks, 6);
+  assert.equal(performance.totals.completedTasks, 3);
+  assert.equal(performance.totals.failedTasks, 1);
+  assert.equal(performance.totals.queuedTasks, 2);
+  assert.equal(performance.totals.retriedTasks, 2);
+  assert.equal(performance.totals.staleTasks, 1);
+  assert.equal(performance.totals.successRate, 75);
+  assert.equal(performance.totals.failureRate, 25);
+  assert.equal(performance.agents[0].averageDurationSeconds, 30);
+
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_INPUT|PRIVATE_OUTPUT|PRIVATE_ERROR/);
+});
+
+test("returns empty task and performance summaries for an empty task table", async () => {
+  const { db } = database();
+  const result = await getAgentTaskObservabilitySummary({ db });
+
+  assert.equal(result.taskSummary.totalTasks, 0);
+  assert.deepEqual(result.taskSummary.statuses, []);
+  assert.equal(result.performanceSummary.agentCount, 0);
+  assert.equal(result.performanceSummary.totals.successRate, null);
+});
+
+test("fails closed and hides raw database errors", async () => {
+  const { db } = database([], { fail: true });
+  await assert.rejects(
+    () => getAgentTaskObservabilitySummary({ db }),
+    error => {
+      assert.equal(error.message, "Agent task observability query failed.");
+      assert.doesNotMatch(error.message, /PRIVATE_DATABASE_FAILURE/);
+      return true;
+    }
+  );
+});
+
+test("rejects missing databases and malformed query results", async () => {
+  await assert.rejects(
+    () => getAgentTaskObservabilitySummary(),
+    /Agent task database is unavailable/
+  );
+
+  const { db } = database([], { invalidResult: true });
+  await assert.rejects(
+    () => getAgentTaskObservabilitySummary({ db }),
+    /Invalid agent task observability query result/
+  );
+});
+
+console.log("Consolidated Agent Task Observability tests passed.");

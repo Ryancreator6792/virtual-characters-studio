@@ -115,7 +115,7 @@ test("API route reports verified read-only operational sections", async () => {
   assert.equal(body.safety.budgetChanges, false);
   assert.equal(metrics.writes, 0);
   assert.equal(metrics.aiCalls, 0);
-  assert.ok(metrics.reads >= 5);
+  assert.equal(metrics.reads, 4);
 });
 
 test("API route fails closed when the database binding is unavailable", async () => {
