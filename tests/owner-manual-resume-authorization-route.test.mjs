@@ -28,7 +28,7 @@ function task() {
     updated_at: "2026-12-22T16:00:00.000Z"
   };
 }
-function dbMock() {
+function dbMock({ authorization = null } = {}) {
   const calls = [];
   return {
     calls,
@@ -39,6 +39,7 @@ function dbMock() {
           return {
             async first() {
               if (sql.includes("FROM agent_tasks")) return task();
+              if (sql.includes("FROM owner_manual_resume_authorizations")) return authorization;
               return null;
             },
             async all() {
@@ -237,4 +238,76 @@ test("consumption route fails closed for an unknown or stale authorization witho
   });
   assert.equal(DB.calls.some(call => call.batch), false);
   assert.equal(DB.calls.length > 0, true);
+});
+
+
+const REVOKE_PATH = PATH + "/revoke";
+
+test("revocation route authenticates owner and validates request before D1 access", async () => {
+  const cases = [
+    { method: "GET", status: 405 },
+    { headers: { Origin: "https://attacker.example" }, status: 403 },
+    { headers: { "Content-Type": "text/plain" }, status: 415 },
+    { body: { authorizationId: "short", taskId: 73 }, status: 400 },
+    { body: { authorizationId: "manual-resume-auth-0001", taskId: 0 }, status: 400 },
+    { body: { authorizationId: "manual-resume-auth-0001", taskId: 73, owner: true }, status: 400 },
+    { body: "x".repeat(1100), status: 413 }
+  ];
+  for (const item of cases) {
+    const DB = dbMock({ authorization: {
+      authorization_id: "manual-resume-auth-0001",
+      task_id: 73,
+      inspection_digest: "a".repeat(64)
+    }});
+    const response = await handleOwnerManualResumeAuthorizationRoute(
+      request({ path: REVOKE_PATH, ...item }), env(DB), access()
+    );
+    assert.equal(response.status, item.status);
+    assert.equal(DB.calls.length, 0);
+  }
+});
+
+test("revocation route records an owner-only lifecycle transition and audit receipt without task execution", async () => {
+  const DB = dbMock({ authorization: {
+    authorization_id: "manual-resume-auth-0001",
+    task_id: 73,
+    inspection_digest: "a".repeat(64)
+  }});
+  const response = await handleOwnerManualResumeAuthorizationRoute(
+    request({ path: REVOKE_PATH, body: {
+      authorizationId: "manual-resume-auth-0001",
+      taskId: 73
+    }}),
+    env(DB),
+    access()
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.auditRecorded, true);
+  assert.equal(body.authorization.authorizationId, "manual-resume-auth-0001");
+  assert.deepEqual(body.safety, {
+    ownerAuthenticated: true,
+    authorizationRevoked: true,
+    taskChanged: false,
+    taskExecution: false
+  });
+  assert.equal(DB.calls.filter(call => call.batch).length, 1);
+  assert.equal(DB.calls.find(call => call.batch).batch, 2);
+});
+
+test("revocation route fails closed for unknown authorizations without writing", async () => {
+  const DB = dbMock();
+  const response = await handleOwnerManualResumeAuthorizationRoute(
+    request({ path: REVOKE_PATH, body: {
+      authorizationId: "manual-resume-auth-0001",
+      taskId: 73
+    }}),
+    env(DB),
+    access()
+  );
+  const body = await response.json();
+  assert.equal(response.status, 409);
+  assert.equal(body.reason, "authorization_not_current");
+  assert.equal(DB.calls.some(call => call.batch), false);
 });
