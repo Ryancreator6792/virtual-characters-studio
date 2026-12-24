@@ -642,7 +642,7 @@ test("System Observer flags tasks with blank agent roles and preserves queue tot
   assert.ok(finding);
   assert.equal(finding.severity, "warning");
   assert.equal(finding.requiresHumanReview, true);
-  assert.match(finding.description, /1 task\\(s\\).*without a usable agent role/i);
+  assert.match(finding.description, /1 task\(s\).*without a usable agent role/i);
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
