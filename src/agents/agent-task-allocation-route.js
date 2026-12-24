@@ -136,7 +136,7 @@ export async function handleAgentTaskAllocationRoute(
         limit: queue.limit,
         totalQueuedTasks: queue.totalQueuedTasks,
         unattributedQueuedTasks: queue.unattributedQueuedTasks,
-        routableQueuedTasks: queue.routableQueuedTasks,
+        queuedTasksWithNonemptyRole: queue.queuedTasksWithNonemptyRole,
         returnedTasks: queue.returnedTasks
       },
 
