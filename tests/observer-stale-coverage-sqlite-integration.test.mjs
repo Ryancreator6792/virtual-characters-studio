@@ -616,7 +616,7 @@ test("System Observer does not classify non-canonical FAILED casing as a failed 
   );
   assert.ok(unknownFinding);
   assert.equal(unknownFinding.requiresHumanReview, true);
-  assert.match(unknownFinding.description, /1 task\\(s\\).*unrecognized status/i);
+  assert.match(unknownFinding.description, /1 task\(s\).*unrecognized status/i);
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
