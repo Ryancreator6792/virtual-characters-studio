@@ -27,6 +27,12 @@ function makeDb({ missingTask = false, batchChanges = [1, 1], taskOverrides = {}
           calls.push({ type: "bind", sql, values });
           return {
             async first() {
+              if (sql.includes("SELECT id, agent_role") && sql.includes("FROM agent_tasks")) {
+                return missingTask ? null : {
+                  ...currentTask,
+                  has_lease_token: currentTask.lease_token ? 1 : 0
+                };
+              }
               if (sql.includes("FROM agent_tasks WHERE id = ?")) {
                 return missingTask ? null : { id: currentTask.id, status: currentTask.status,
                   recovery_state: currentTask.recovery_state, lease_generation: currentTask.lease_generation,
@@ -199,6 +205,33 @@ test("inspection digest binds each reconciliation receipt to its exact effect", 
   const secondDb = makeDb({
     commits: [{ effect_id: 12, resolution: "not_applied", lease_generation: 2,
       committed_at: "2026-12-22T16:00:00.000Z" }]
+  });
+  const first = await issueFreshOwnerManualResumeAuthorization({
+    db: firstDb, principal, taskId: 73, now, cryptoProvider: webcrypto
+  });
+  const second = await issueFreshOwnerManualResumeAuthorization({
+    db: secondDb, principal, taskId: 73, now, cryptoProvider: webcrypto
+  });
+  assert.equal(first.issued, true);
+  assert.equal(second.issued, true);
+  assert.notEqual(persistedInspectionDigest(firstDb), persistedInspectionDigest(secondDb));
+});
+
+
+test("inspection digest changes when checkpoint bytes change without exposing checkpoint content", async () => {
+  const firstDb = makeDb({
+    taskOverrides: {
+      stage_key: "observer-snapshot",
+      stage_version: "1",
+      checkpoint_json: JSON.stringify({ cursor: "alpha" })
+    }
+  });
+  const secondDb = makeDb({
+    taskOverrides: {
+      stage_key: "observer-snapshot",
+      stage_version: "1",
+      checkpoint_json: JSON.stringify({ cursor: "beta" })
+    }
   });
   const first = await issueFreshOwnerManualResumeAuthorization({
     db: firstDb, principal, taskId: 73, now, cryptoProvider: webcrypto
