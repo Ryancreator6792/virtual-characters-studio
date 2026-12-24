@@ -43,13 +43,16 @@ test("real SQLite reports the full stale count while limiting safe details", asy
   `);
 
   for (let id = 1; id <= 73; id += 1) {
-    const minute = String(id - 1).padStart(2, "0");
+    const createdAt = new Date(Date.UTC(2020, 0, 1, 0, id - 1))
+      .toISOString()
+      .replace("T", " ")
+      .slice(0, 19);
     insert.run(
       id,
       "scriptwriter",
       "story_draft",
       "queued",
-      `2020-01-01 00:${minute}:00`,
+      createdAt,
       null
     );
   }
