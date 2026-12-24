@@ -369,3 +369,60 @@ test("System Observer preserves SQLite stale aggregates when detail retrieval fa
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+test("System Observer marks task summary unavailable when the SQLite aggregate query fails", async () => {
+  const { sqlite } = createD1CompatibleDatabase();
+  const queries = [];
+  const db = {
+    prepare(sql) {
+      queries.push(sql);
+      const statement = sqlite.prepare(sql);
+      return {
+        async first() {
+          return statement.get();
+        },
+        async all() {
+          if (sql.includes("GROUP BY status, agent_role")) {
+            throw new Error("PRIVATE task summary query failure");
+          }
+          return { results: statement.all() };
+        }
+      };
+    }
+  };
+
+  let aiCalls = 0;
+  const report = await runObserverChecks({
+    env: {
+      DB: db,
+      AI: {
+        async run() {
+          aiCalls += 1;
+          throw new Error("System Observer must not invoke AI.");
+        }
+      }
+    }
+  });
+
+  const queue = report.operations.taskQueue;
+  assert.equal(report.systemStatus, "degraded");
+  assert.equal(report.mode, "read_only");
+  assert.equal(report.checks.find(item => item.name === "D1 database connectivity").status, "healthy");
+  assert.equal(report.checks.find(item => item.name === "Agent task queue").status, "degraded");
+  assert.equal(queue.summaryAvailable, false);
+  assert.equal(queue.totalTasks, 0);
+  assert.equal(queue.staleTasks, 0);
+  assert.deepEqual(queue.staleTaskDetails, []);
+
+  const taskFinding = report.findings.find(item => item.source === "agent_tasks");
+  assert.ok(taskFinding);
+  assert.match(taskFinding.description, /could not read the consolidated task observability summary/i);
+
+  const performanceFinding = report.findings.find(item => item.source === "agent_performance");
+  assert.ok(performanceFinding);
+  assert.equal(JSON.stringify(report).includes("PRIVATE"), false);
+  assert.equal(queries.some(sql => sql.includes("GROUP BY status, agent_role")), true);
+  assert.equal(aiCalls, 0);
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
