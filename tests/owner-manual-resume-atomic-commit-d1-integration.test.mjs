@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { webcrypto } from "node:crypto";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { commitOwnerManualResume } from "../src/agents/owner-manual-resume-atomic-commit.js";
+import { createNonprodAgentQueueOutboxDispatcher } from "../src/agents/agent-queue-nonprod-outbox-dispatcher.js";
+import { dispatchNextAgentTaskOutbox } from "../src/agents/agent-task-outbox-dispatcher.js";
 import { issueOwnerManualResumeAuthorization } from "../src/agents/owner-manual-resume-authorization-store.js";
 import { digestOwnerManualResumeInspection } from "../src/agents/owner-manual-resume-authorization-issuance.js";
 import { getAgent, AGENT_REGISTRY_VERSION } from "../src/agents/agent-registry.js";
@@ -345,3 +347,74 @@ test("real local D1 serializes concurrent commits to one transition, event, outb
 });
 
 console.log("Owner manual resume atomic commit local D1 integration tests passed.");
+
+
+test("routes the real owner manual-resume atomic commit through the existing outbox relay", async () => {
+  const { mf, DB, inspection } = await createDatabase("manual-resume-atomic-outbox-relay");
+  try {
+    const committed = await commit(DB, inspection);
+    assert.equal(committed.committed, true);
+    assert.equal(committed.replayed, false);
+    assert.equal(committed.queuePublished, false);
+
+    const beforeDispatch = await DB.prepare(
+      "SELECT delivery_state, attempt_count, dedupe_key FROM agent_task_outbox WHERE event_id = ?"
+    ).bind(committed.eventId).first();
+    assert.equal(beforeDispatch.delivery_state, "pending");
+    assert.equal(beforeDispatch.attempt_count, 0);
+
+    const sent = [];
+    const dispatcher = createNonprodAgentQueueOutboxDispatcher({
+      env: {
+        DB,
+        AGENT_TASK_QUEUE: {
+          async send(envelope) { sent.push(envelope); }
+        }
+      },
+      dispatch: args => dispatchNextAgentTaskOutbox({
+        ...args,
+        cryptoProvider: webcrypto
+      }),
+      clock: () => NOW,
+      retryRandom: () => 0.5
+    });
+
+    const dispatched = await dispatcher();
+    assert.equal(dispatched.processed, 1);
+    assert.equal(dispatched.outcomes[0].reason, "delivered");
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0], {
+      eventId: committed.eventId,
+      taskId: TASK_ID,
+      idempotencyKey: committed.outboxDedupeKey,
+      eventType: "agent_task_dispatch",
+      payloadJson: JSON.stringify({
+        version: 1,
+        taskId: TASK_ID,
+        eventId: committed.eventId
+      })
+    });
+
+    const afterDispatch = await DB.prepare(
+      "SELECT delivery_state, attempt_count, lease_token, lease_expires_at FROM agent_task_outbox WHERE event_id = ?"
+    ).bind(committed.eventId).first();
+    assert.equal(afterDispatch.delivery_state, "delivered");
+    assert.equal(afterDispatch.attempt_count, 1);
+    assert.equal(afterDispatch.lease_token, null);
+    assert.equal(afterDispatch.lease_expires_at, null);
+
+    const lifecycle = await DB.prepare(
+      "SELECT event_type, correlation_id FROM agent_task_events WHERE event_id = ?"
+    ).bind(committed.eventId).first();
+    assert.equal(lifecycle.event_type, "owner_manual_resume_committed");
+    assert.equal(lifecycle.correlation_id, AUTH_ID);
+
+    const authorization = await DB.prepare(
+      "SELECT consumed_at, consumed_by FROM owner_manual_resume_authorizations WHERE authorization_id = ?"
+    ).bind(AUTH_ID).first();
+    assert.equal(authorization.consumed_at, NOW);
+    assert.equal(authorization.consumed_by, "owner");
+  } finally {
+    await mf.dispose();
+  }
+});
