@@ -553,3 +553,34 @@ test("System Observer preserves recognized task aggregates alongside multiple un
   assert.equal(report.actionsTaken.length, 0);
   sqlite.close();
 });
+
+
+test("System Observer treats non-canonical task status casing as unrecognized", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
+    VALUES (?, ?, ?, ?, 1, ?, NULL, NULL)
+  `).run(
+    1,
+    "scriptwriter",
+    "noncanonical_status",
+    "QUEUED",
+    "2099-01-01 00:00:00"
+  );
+
+  const report = await runObserverChecks({ env: { DB: db } });
+  const queue = report.operations.taskQueue;
+  const finding = report.findings.find(
+    item => item.source === "agent_tasks_unknown_status"
+  );
+
+  assert.equal(report.systemStatus, "degraded");
+  assert.equal(queue.totalTasks, 1);
+  assert.deepEqual(queue.byStatus.map(item => item.status), ["QUEUED"]);
+  assert.ok(finding);
+  assert.equal(finding.requiresHumanReview, true);
+  assert.match(finding.description, /1 task\(s\).*unrecognized status/i);
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
