@@ -199,7 +199,7 @@ test("returns a valid allocation plan with default limit", async () => {
   assert.equal(result.source.returnedTasks, 3);
   assert.equal(result.source.totalQueuedTasks, 3);
   assert.equal(result.source.unattributedQueuedTasks, 0);
-  assert.equal(result.source.routableQueuedTasks, 3);
+  assert.equal(result.source.queuedTasksWithNonemptyRole, 3);
   assert.equal(result.allocationPlan.summary.totalTasks, 3);
   assert.deepEqual(metrics.boundValues, [20]);
 });

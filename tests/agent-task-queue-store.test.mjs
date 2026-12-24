@@ -208,7 +208,7 @@ test("preserves priority and task metadata", async () => {
   assert.equal(report.returnedTasks, 3);
   assert.equal(report.totalQueuedTasks, 3);
   assert.equal(report.unattributedQueuedTasks, 0);
-  assert.equal(report.routableQueuedTasks, 3);
+  assert.equal(report.queuedTasksWithNonemptyRole, 3);
   assert.equal(report.tasks[0].agentId, "visual_director");
   assert.equal(report.tasks[0].taskType, "prepare_visuals");
   assert.equal(report.tasks[0].priority, 10);
@@ -266,7 +266,7 @@ test("filters invalid and non-queued records", async () => {
 
   assert.equal(report.totalQueuedTasks, 3);
   assert.equal(report.unattributedQueuedTasks, 1);
-  assert.equal(report.routableQueuedTasks, 2);
+  assert.equal(report.queuedTasksWithNonemptyRole, 2);
   assert.equal(report.returnedTasks, 1);
   assert.equal(report.tasks[0].taskId, 1);
 });
@@ -366,7 +366,7 @@ test("returns an empty queue when no queued tasks exist", async () => {
   assert.equal(report.returnedTasks, 0);
   assert.equal(report.totalQueuedTasks, 0);
   assert.equal(report.unattributedQueuedTasks, 0);
-  assert.equal(report.routableQueuedTasks, 0);
+  assert.equal(report.queuedTasksWithNonemptyRole, 0);
   assert.deepEqual(report.tasks, []);
 });
 
@@ -425,7 +425,7 @@ test("reports complete queue counts even when the returned page is limited", asy
   assert.equal(report.limit, 1);
   assert.equal(report.totalQueuedTasks, 4);
   assert.equal(report.unattributedQueuedTasks, 2);
-  assert.equal(report.routableQueuedTasks, 2);
+  assert.equal(report.queuedTasksWithNonemptyRole, 2);
   assert.equal(report.returnedTasks, 1);
   assert.equal(report.tasks[0].taskId, 11);
 });

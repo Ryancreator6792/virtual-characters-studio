@@ -562,7 +562,7 @@ test("budget intent reads only the AI budget report", async () => {
 });
 
 
-test("queue answer distinguishes total, routable, unattributed and page counts", () => {
+test("queue answer distinguishes total, role-field presence, missing role and page counts", () => {
   const result = buildAnswer("queue", {
     observer: { status: "not_requested", data: null, observedAt: null },
     queue: {
@@ -570,7 +570,7 @@ test("queue answer distinguishes total, routable, unattributed and page counts",
       observedAt: "2026-12-24T12:00:00.000Z",
       data: {
         totalQueuedTasks: 42,
-        routableQueuedTasks: 37,
+        queuedTasksWithNonemptyRole: 37,
         unattributedQueuedTasks: 5,
         returnedTasks: 20,
         tasks: [],
@@ -581,8 +581,8 @@ test("queue answer distinguishes total, routable, unattributed and page counts",
   }, "fa");
 
   assert.match(result.answer, /کل وظایف queued: 42/);
-  assert.match(result.answer, /قابل تخصیص: 37/);
-  assert.match(result.answer, /فاقد نقش معتبر: 5/);
+  assert.match(result.answer, /دارای مقدار نقش \(غیرخالی\): 37/);
+  assert.match(result.answer, /فاقد مقدار نقش: 5/);
   assert.match(result.answer, /نمایش‌داده‌شده در صفحه فعلی: 20/);
   assert.match(result.answer, /بررسی انسانی/);
   assert.equal(result.evidence.length, 1);
