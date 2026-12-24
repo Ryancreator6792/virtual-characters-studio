@@ -308,5 +308,23 @@ test("Summary correctly counts evaluation categories", () => {
   assert.equal(report.summary.agentsNeedingReview, 1);
 });
 
+test("reports complete evaluation coverage when agent detail input is capped", () => {
+  const agents = Array.from({ length: 100 }, (_, index) =>
+    createAgent(`agent-${String(index).padStart(3, "0")}`)
+  );
+  const report = evaluateAgentPerformance({
+    agentCount: 101,
+    returnedAgentCount: 100,
+    agents
+  });
+
+  assert.equal(report.summary.totalAgents, 101);
+  assert.equal(report.summary.returnedAgentCount, 100);
+  assert.equal(report.summary.notEvaluatedAgents, 1);
+  assert.equal(report.summary.evaluatedAgents, 100);
+  assert.equal(report.summary.insufficientDataAgents, 0);
+  assert.equal(report.rankings.length, 100);
+});
+
 console.log("Agent Performance Evaluator tests passed.");
 console.log("All ranking and safety checks completed.");
