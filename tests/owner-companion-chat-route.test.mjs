@@ -471,6 +471,29 @@ test("agents intent reads only the in-memory agent registry", async () => {
   assert.equal(sections.deadLetter.status, "not_requested");
 });
 
+test("unauthorized agents route is rejected before registry evidence is returned", async () => {
+  let prepareCalls = 0;
+  const response = await handleOwnerCompanionChatRoute(
+    makeRequest(PATH, "POST", { message: "فهرست ایجنت‌ها" }),
+    {
+      OWNER_ACCESS_EMAIL: OWNER_EMAIL,
+      DB: {
+        prepare() {
+          prepareCalls += 1;
+          throw new Error("unauthorized request must not reach operational data");
+        }
+      }
+    },
+    makeAccess("not-owner@example.com")
+  );
+
+  assert.equal(response.status, 403);
+  assert.equal(prepareCalls, 0);
+  const body = await response.json();
+  assert.equal(body.success, undefined);
+  assert.equal(body.evidence, undefined);
+});
+
 test("authenticated agents route works without a D1 binding", async () => {
   const response = await handleOwnerCompanionChatRoute(
     makeRequest(PATH, "POST", { message: "فهرست ایجنت‌ها" }),
