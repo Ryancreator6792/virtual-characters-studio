@@ -201,3 +201,35 @@ test("audit failure rolls back task fencing and ambiguous journal normalization"
     sqlite.close();
   }
 });
+
+
+test("commit-time journal fence rejects an effect that becomes dispatching after classification", async () => {
+  let inserted = false;
+  const { sqlite, db } = await fixture({
+    beforeBatch: async () => {
+      if (inserted) return;
+      inserted = true;
+      addEffect(sqlite, "dispatching");
+    }
+  });
+  try {
+    const result = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db, taskId: 102, agentId: "system_observer", now,
+      random: () => 0.5, eventIdFactory
+    });
+
+    // The earlier journal read observed no effect and classified this lease
+    // as reclaimable. The atomic UPDATE must independently recheck the journal.
+    assert.equal(inserted, true);
+    assert.equal(result.recovered, false);
+    assert.equal(result.reason, "lease_changed_or_already_recovered");
+    assert.equal(taskRow(sqlite).status, "processing");
+    assert.equal(taskRow(sqlite).recovery_state, "ready");
+    assert.equal(taskRow(sqlite).lease_token, leaseToken);
+    assert.equal(taskRow(sqlite).lease_generation, 4);
+    assert.equal(effectRows(sqlite)[0].state, "dispatching");
+    assert.equal(auditRows(sqlite).length, 0);
+  } finally {
+    sqlite.close();
+  }
+});
