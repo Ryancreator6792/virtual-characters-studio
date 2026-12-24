@@ -209,3 +209,42 @@ test("rejects future leases, unsupported transitions, and malformed event IDs be
     sqlite.close();
   }
 });
+
+test("reclaim is fenced when a side effect becomes ambiguous after preflight", async () => {
+  const { sqlite, db } = fixture();
+  try {
+    sqlite.prepare(`
+      INSERT INTO agent_task_effects (
+        task_id, state, error_class, updated_at, resolved_at, last_lease_generation
+      ) VALUES (41, 'dispatching', NULL, ?, NULL, 7)
+    `).run(now);
+
+    const result = await commitExpiredLeaseRecoveryWithAudit({
+      db,
+      expected,
+      transition: {
+        decision: "reclaim_ready",
+        reason: "expired_lease_requires_side_effect_journal_and_retry_policy",
+        nextAttemptAt: "2026-12-22T00:02:00.000Z"
+      },
+      now,
+      eventIdFactory
+    });
+
+    assert.equal(result.committed, false);
+    assert.equal(result.reason, "lease_changed_or_already_recovered");
+    const task = sqlite.prepare("SELECT * FROM agent_tasks WHERE id = 41").get();
+    assert.equal(task.status, "processing");
+    assert.equal(task.recovery_state, "ready");
+    assert.equal(task.lease_token, expected.leaseToken);
+    assert.equal(task.lease_generation, expected.leaseGeneration);
+    assert.equal(sqlite.prepare(
+      "SELECT state FROM agent_task_effects WHERE task_id = 41"
+    ).get().state, "dispatching");
+    assert.equal(sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM agent_task_recovery_audit"
+    ).get().count, 0);
+  } finally {
+    sqlite.close();
+  }
+});
