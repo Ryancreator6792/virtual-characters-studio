@@ -156,6 +156,27 @@ test("uses the configured stale thresholds and safe result limit", async () => {
   assert.match(sql, /LIMIT 50/);
 });
 
+test("reports complete stale count when detail rows exceed the safe limit", async () => {
+  const rows = Array.from({ length: 50 }, (_, index) => ({
+    id: index + 1,
+    total_count: 73,
+    agent_id: "scriptwriter",
+    task_type: "draft",
+    status: "queued",
+    created_at: "2026-12-01 10:00:00",
+    started_at: null,
+    stale_since: "2026-12-01 10:00:00"
+  }));
+  const { db } = createDetailsDatabase(rows);
+  const report = await getStaleAgentTaskDetails({ db });
+
+  assert.equal(report.totalCount, 73);
+  assert.equal(report.returnedCount, 50);
+  assert.equal(report.items.length, 50);
+  assert.equal(report.hasMore, true);
+  assert.equal(report.limit, 50);
+});
+
 test("filters invalid IDs and unsupported task statuses", async () => {
   const { db } = createDetailsDatabase([
     {
@@ -325,6 +346,40 @@ test("observer retrieves and reports safe stale task details", async () => {
   );
 
   assert.equal(getAiCallCount(), 0);
+  assert.deepEqual(report.actionsTaken, []);
+});
+
+test("observer reports when stale task detail records are truncated", async () => {
+  const detailsRows = Array.from({ length: 50 }, (_, index) => ({
+    id: index + 1,
+    total_count: 73,
+    agent_id: "scriptwriter",
+    task_type: "story_draft",
+    status: "queued",
+    created_at: "2026-12-01 10:00:00",
+    started_at: null,
+    stale_since: "2026-12-01 10:00:00"
+  }));
+  const { env } = createStaleObserverEnvironment({ detailsRows });
+  const report = await runObserverChecks({ env });
+
+  assert.equal(report.systemStatus, "degraded");
+  assert.equal(report.operations.taskQueue.staleTaskDetails.length, 50);
+  assert.deepEqual(report.operations.taskQueue.staleTaskDetailsCoverage, {
+    totalCount: 73,
+    returnedCount: 50,
+    hasMore: true,
+    limit: 50
+  });
+
+  const finding = report.findings.find(
+    item => item.source === "agent_task_details_coverage"
+  );
+  assert.ok(finding);
+  assert.equal(finding.severity, "info");
+  assert.equal(finding.requiresHumanReview, false);
+  assert.match(finding.description, /50 of 73 stale task detail record/);
+  assert.match(finding.description, /aggregate stale task count remains complete/i);
   assert.deepEqual(report.actionsTaken, []);
 });
 
