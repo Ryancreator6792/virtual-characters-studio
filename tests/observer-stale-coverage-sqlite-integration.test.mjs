@@ -296,3 +296,76 @@ test("System Observer excludes invalid timestamps and processing tasks without a
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+
+test("System Observer preserves SQLite stale aggregates when detail retrieval fails", async () => {
+  const { sqlite } = createD1CompatibleDatabase();
+  const insert = sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
+    VALUES (?, ?, ?, ?, 1, ?, ?, NULL)
+  `);
+
+  insert.run(1, "scriptwriter", "stale_queued", "queued", "2020-01-01 00:00:00", null);
+  insert.run(2, "production_manager", "stale_processing", "processing", "2020-01-01 00:00:00", "2020-01-01 00:00:00");
+  insert.run(3, "scriptwriter", "fresh_queued", "queued", "2099-01-01 00:00:00", null);
+
+  const queries = [];
+  const db = {
+    prepare(sql) {
+      queries.push(sql);
+      const statement = sqlite.prepare(sql);
+      return {
+        async first() {
+          return statement.get();
+        },
+        async all() {
+          if (sql.includes("AS stale_since")) {
+            throw new Error("PRIVATE stale detail query failure");
+          }
+          return { results: statement.all() };
+        }
+      };
+    }
+  };
+
+  let aiCalls = 0;
+  const report = await runObserverChecks({
+    env: {
+      DB: db,
+      AI: {
+        async run() {
+          aiCalls += 1;
+          throw new Error("System Observer must not invoke AI.");
+        }
+      }
+    }
+  });
+
+  const queue = report.operations.taskQueue;
+  assert.equal(report.systemStatus, "degraded");
+  assert.equal(report.mode, "read_only");
+  assert.equal(queue.totalTasks, 3);
+  assert.equal(queue.staleTasks, 2);
+  assert.deepEqual(queue.staleTaskDetails, []);
+  assert.deepEqual(queue.staleTaskDetailsCoverage, {
+    totalCount: 0,
+    returnedCount: 0,
+    hasMore: false,
+    limit: 50
+  });
+
+  const finding = report.findings.find(
+    item => item.source === "agent_task_details"
+  );
+  assert.ok(finding);
+  assert.equal(finding.severity, "warning");
+  assert.equal(finding.requiresHumanReview, true);
+  assert.match(finding.description, /summary remains available/i);
+  assert.equal(JSON.stringify(report).includes("PRIVATE"), false);
+
+  assert.equal(queries.some(sql => sql.includes("stale_since")), true);
+  assert.equal(aiCalls, 0);
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
