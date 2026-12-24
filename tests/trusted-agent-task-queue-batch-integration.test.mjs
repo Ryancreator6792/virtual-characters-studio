@@ -802,7 +802,7 @@ test("recovers a completed durable task when Inbox completion persistence fails"
     acknowledged: 0,
     retried: 1
   });
-  assert.deepEqual(firstDelivery.calls, [[ "retry", { delaySeconds: 43 } ]]);
+  assert.deepEqual(firstDelivery.calls, [["retry", { delaySeconds: 43 }]]);
 
   const completedTask = native.prepare(
     "SELECT status, attempts, lease_token, output_data FROM agent_tasks WHERE id = ?"
