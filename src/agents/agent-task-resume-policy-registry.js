@@ -1,18 +1,18 @@
-import { DURABLE_AGENT_TASK_ALLOWLIST } from "./agent-task-durable-allowlist.js";
-
 export const DURABLE_TASK_RESUME_POLICY_VERSION = "1.0.0";
 
-// The currently allowlisted durable handlers are read-only observer operations.
-// They may restart from the beginning only when no checkpoint exists.
-// Checkpoint continuation remains disabled until a versioned stage contract is added.
-export const DURABLE_TASK_RESUME_POLICIES = Object.freeze(
-  Object.fromEntries(
-    Object.keys(DURABLE_AGENT_TASK_ALLOWLIST).map(taskType => [
-      taskType,
-      Object.freeze({
-        restartSafeWithoutCheckpoint: true,
-        checkpointResumeEnabled: false
-      })
-    ])
-  )
-);
+// Explicit entries are intentional. Expanding the durable executor allowlist
+// never implicitly grants restart eligibility to a new task type.
+export const DURABLE_TASK_RESUME_POLICIES = Object.freeze({
+  system_health_check: Object.freeze({
+    restartSafeWithoutCheckpoint: true,
+    checkpointResumeEnabled: false
+  }),
+  agent_registry_snapshot: Object.freeze({
+    restartSafeWithoutCheckpoint: true,
+    checkpointResumeEnabled: false
+  }),
+  task_queue_summary: Object.freeze({
+    restartSafeWithoutCheckpoint: true,
+    checkpointResumeEnabled: false
+  })
+});
