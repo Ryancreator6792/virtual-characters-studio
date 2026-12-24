@@ -435,6 +435,7 @@ test("observer does not query stale details when no stale tasks exist", async ()
             return {
               results: [
                 {
+                  agent_id: "scriptwriter",
                   status: "completed",
                   task_count: 2,
                   retried_tasks: 0,

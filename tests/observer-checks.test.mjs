@@ -308,6 +308,7 @@ test("observer does not create performance review warnings when all evaluated ag
 test("observer reports failed agent tasks and retry activity separately", async () => {
   const { env } = createHealthyEnvironment([
     {
+      agent_id: "scriptwriter",
       status: "failed",
       task_count: 2,
       retried_tasks: 1,
@@ -316,6 +317,7 @@ test("observer reports failed agent tasks and retry activity separately", async 
       latest_completed_at: "2026-12-02 10:02:00"
     },
     {
+      agent_id: "scriptwriter",
       status: "queued",
       task_count: 3,
       retried_tasks: 0,
