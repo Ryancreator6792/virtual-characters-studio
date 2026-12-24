@@ -162,3 +162,32 @@ test("rejects missing databases and malformed query results", async () => {
 });
 
 console.log("Consolidated Agent Task Observability tests passed.");
+
+
+test("counts tasks without a usable agent role separately from agent performance totals", async () => {
+  const { db } = database([
+    {
+      status: "queued", agent_id: "", task_count: 2,
+      retried_tasks: 0, stale_tasks: 0,
+      latest_created_at: "2026-12-20 13:00:00",
+      latest_started_at: null, latest_completed_at: null,
+      completed_tasks: 0, failed_tasks: 0, queued_tasks: 2, processing_tasks: 0,
+      duration_total_seconds: 0, duration_sample_count: 0
+    },
+    {
+      status: "completed", agent_id: "scriptwriter", task_count: 1,
+      retried_tasks: 0, stale_tasks: 0,
+      latest_created_at: "2026-12-20 14:00:00",
+      latest_started_at: "2026-12-20 14:01:00",
+      latest_completed_at: "2026-12-20 14:02:00",
+      completed_tasks: 1, failed_tasks: 0, queued_tasks: 0, processing_tasks: 0,
+      duration_total_seconds: 60, duration_sample_count: 1
+    }
+  ]);
+
+  const result = await getAgentTaskObservabilitySummary({ db });
+  assert.equal(result.taskSummary.totalTasks, 3);
+  assert.equal(result.taskSummary.unattributedTasks, 2);
+  assert.equal(result.performanceSummary.agentCount, 1);
+  assert.equal(result.performanceSummary.totals.totalTasks, 1);
+});
