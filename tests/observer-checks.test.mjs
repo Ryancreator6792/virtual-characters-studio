@@ -228,6 +228,42 @@ test("observer evaluates agent rankings and flags agents requiring review", asyn
   assert.deepEqual(report.actionsTaken, []);
 });
 
+test("observer reports bounded evaluation coverage without treating it as a system failure", async () => {
+  const performanceRows = Array.from({ length: 101 }, (_, index) => ({
+    agent_id: "agent-" + String(index).padStart(3, "0"),
+    total_tasks: 5,
+    completed_tasks: 5,
+    failed_tasks: 0,
+    queued_tasks: 0,
+    processing_tasks: 0,
+    retried_tasks: 0,
+    stale_tasks: 0,
+    average_duration_seconds: 60,
+    latest_created_at: "2026-12-20 10:00:00",
+    latest_completed_at: "2026-12-20 10:01:00"
+  }));
+
+  const { env } = createHealthyEnvironment([], performanceRows);
+  const report = await runObserverChecks({ env });
+  const evaluation = report.operations.agentEvaluation;
+
+  assert.equal(report.systemStatus, "healthy");
+  assert.equal(evaluation.summary.totalAgents, 101);
+  assert.equal(evaluation.summary.returnedAgentCount, 100);
+  assert.equal(evaluation.summary.notEvaluatedAgents, 1);
+  assert.equal(evaluation.summary.evaluatedAgents, 100);
+
+  const coverageFinding = report.findings.find(
+    item => item.source === "agent_performance_coverage"
+  );
+  assert.ok(coverageFinding);
+  assert.equal(coverageFinding.severity, "info");
+  assert.equal(coverageFinding.requiresHumanReview, false);
+  assert.match(coverageFinding.description, /1 of 101 agent\(s\)/);
+  assert.match(coverageFinding.description, /Aggregate task totals remain complete/);
+  assert.deepEqual(report.actionsTaken, []);
+});
+
 test("observer does not create performance review warnings when all evaluated agents are healthy", async () => {
   const performanceRows = [
     {
