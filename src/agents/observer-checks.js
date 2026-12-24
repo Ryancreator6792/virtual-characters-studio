@@ -115,6 +115,7 @@ function buildTaskQueueOverview(taskSummary, staleTaskDetailReport = {}) {
     : [];
 
   return {
+    summaryAvailable: taskSummary !== null && typeof taskSummary === "object",
     totalTasks: Number(taskSummary?.totalTasks || 0),
     retriedTasks: Number(taskSummary?.retriedTasks || 0),
     staleTasks: Number(taskSummary?.staleTasks || 0),
