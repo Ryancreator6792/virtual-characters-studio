@@ -254,7 +254,8 @@ test("real local D1 atomically consumes authorization, transitions task, appends
     const result = await commit(DB, inspection);
     assert.equal(result.committed, true);
     assert.equal(result.replayed, false);
-    assert.equal(result.taskResumed, true);
+    assert.equal(result.taskQueued, true);
+    assert.equal(result.taskResumed, false);
     assert.equal(result.queuePublished, false);
     assert.equal(result.taskExecution, false);
     assert.equal(result.providerInvocation, false);
