@@ -39,7 +39,9 @@ function createEnv(options = {}) {
       status: "queued",
       priority: 8,
       attempts: 0,
-      created_at: "2026-12-07 09:00:00"
+      created_at: "2026-12-07 09:00:00",
+      total_queued_tasks: 3,
+      unattributed_queued_tasks: 0
     },
     {
       id: 2,
@@ -48,7 +50,9 @@ function createEnv(options = {}) {
       status: "queued",
       priority: 10,
       attempts: 1,
-      created_at: "2026-12-07 10:00:00"
+      created_at: "2026-12-07 10:00:00",
+      total_queued_tasks: 3,
+      unattributed_queued_tasks: 0
     },
     {
       id: 3,
@@ -57,7 +61,9 @@ function createEnv(options = {}) {
       status: "queued",
       priority: 5,
       attempts: 0,
-      created_at: "2026-12-07 11:00:00"
+      created_at: "2026-12-07 11:00:00",
+      total_queued_tasks: 3,
+      unattributed_queued_tasks: 0
     }
   ];
 
@@ -191,6 +197,9 @@ test("returns a valid allocation plan with default limit", async () => {
   assert.equal(result.success, true);
   assert.equal(result.source.limit, 20);
   assert.equal(result.source.returnedTasks, 3);
+  assert.equal(result.source.totalQueuedTasks, 3);
+  assert.equal(result.source.unattributedQueuedTasks, 0);
+  assert.equal(result.source.routableQueuedTasks, 3);
   assert.equal(result.allocationPlan.summary.totalTasks, 3);
   assert.deepEqual(metrics.boundValues, [20]);
 });
