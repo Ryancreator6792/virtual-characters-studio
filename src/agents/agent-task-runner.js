@@ -22,6 +22,10 @@ import {
 } from "./agent-task-durable-executor.js";
 
 import {
+  DURABLE_AGENT_TASK_ALLOWLIST
+} from "./agent-task-durable-allowlist.js";
+
+import {
   getAgentTaskSummary
 } from "./agent-task-store.js";
 
@@ -737,11 +741,9 @@ const TASK_HANDLERS = {
   }
 };
 
-const DURABLE_OBSERVER_TASK_TYPES = Object.freeze([
-  "system_health_check",
-  "agent_registry_snapshot",
-  "task_queue_summary"
-]);
+const DURABLE_OBSERVER_TASK_TYPES = Object.freeze(
+  Object.keys(DURABLE_AGENT_TASK_ALLOWLIST)
+);
 
 // The handler registry is built only from this module's private trusted handlers.
 // No request payload or caller-provided function can expand the durable surface.
