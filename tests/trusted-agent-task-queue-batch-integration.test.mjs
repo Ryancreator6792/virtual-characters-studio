@@ -544,3 +544,114 @@ test("recovers ambiguous accepted Queue publish and deduplicates the repeated de
   assert.equal(outbox.attempt_count, 2);
   native.close();
 });
+
+test("routes a committed owner manual-resume outbox event through the existing relay and deduplicates redelivery", async () => {
+  const { native, db } = setup();
+  const taskId = 501;
+  const eventId = "evt_manual_resume_0001";
+  const authorizationId = "manual-resume-auth-integration-0001";
+  const idempotencyKey = "owner-manual-resume-v1:" + eventId;
+  const payloadJson = JSON.stringify({ version: 1, taskId, eventId });
+
+  native.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, input_data, status, priority, attempts, recovery_state)
+    VALUES (?, 'system_observer', 'agent_registry_snapshot', '{}', 'queued', 5, 0, 'ready')
+  `).run(taskId);
+  native.prepare(`
+    INSERT INTO agent_task_events
+      (event_id, task_id, event_type, correlation_id, details_json, created_at)
+    VALUES (?, ?, 'owner_manual_resume_committed', ?, ?, ?)
+  `).run(
+    eventId,
+    taskId,
+    authorizationId,
+    JSON.stringify({
+      version: 1,
+      authorizationId,
+      transition: "failed_awaiting_reconciliation_to_queued_ready"
+    }),
+    fixedNow
+  );
+  native.prepare(`
+    INSERT INTO agent_task_outbox
+      (event_id, task_id, dedupe_key, event_type, payload_json, available_at)
+    VALUES (?, ?, ?, 'agent_task_dispatch', ?, ?)
+  `).run(eventId, taskId, idempotencyKey, payloadJson, fixedNow);
+
+  const sent = [];
+  const dispatcher = createNonprodAgentQueueOutboxDispatcher({
+    env: {
+      DB: db,
+      AGENT_TASK_QUEUE: {
+        async send(message) { sent.push(message); }
+      }
+    },
+    clock: () => fixedNow
+  });
+
+  const publishResult = await dispatcher();
+  assert.equal(publishResult.outcomes[0].reason, "delivered");
+  assert.deepEqual(sent, [{
+    eventId,
+    taskId,
+    idempotencyKey,
+    eventType: "agent_task_dispatch",
+    payloadJson
+  }]);
+
+  const delivery = queueMessage(sent[0]);
+  const duplicate = queueMessage(sent[0]);
+  const handleQueueBatch = createTrustedDurableQueueWorkerEventHandler({
+    env: { DB: db },
+    clock: () => fixedNow,
+    now: () => fixedNow,
+    retryDelaySeconds: 43
+  });
+
+  const firstResult = await handleQueueBatch({ messages: [delivery] });
+  const duplicateResult = await handleQueueBatch({ messages: [duplicate] });
+
+  assert.deepEqual(firstResult, { received: 1, acknowledged: 1, retried: 0 });
+  assert.deepEqual(duplicateResult, { received: 1, acknowledged: 1, retried: 0 });
+  assert.deepEqual(delivery.calls, ["ack"]);
+  assert.deepEqual(duplicate.calls, ["ack"]);
+
+  const lifecycle = native.prepare(`
+    SELECT COUNT(*) AS count
+    FROM agent_task_events
+    WHERE event_id = ? AND event_type = 'owner_manual_resume_committed'
+      AND correlation_id = ?
+  `).get(eventId, authorizationId);
+  assert.equal(lifecycle.count, 1);
+
+  const outbox = native.prepare(`
+    SELECT delivery_state, attempt_count, dedupe_key
+    FROM agent_task_outbox WHERE event_id = ?
+  `).get(eventId);
+  assert.equal(outbox.delivery_state, "delivered");
+  assert.equal(outbox.attempt_count, 1);
+  assert.equal(outbox.dedupe_key, idempotencyKey);
+
+  const task = native.prepare(
+    "SELECT status, output_data FROM agent_tasks WHERE id = ?"
+  ).get(taskId);
+  assert.equal(task.status, "completed");
+  const output = JSON.parse(task.output_data);
+  assert.ok(Array.isArray(output.agents));
+  assert.ok(output.agents.some(agent => agent.id === "system_observer"));
+
+  const inbox = native.prepare(`
+    SELECT state, outcome, attempt_count
+    FROM agent_task_queue_inbox WHERE event_id = ?
+  `).get(eventId);
+  assert.equal(inbox.state, "processed");
+  assert.equal(inbox.outcome, "executed");
+  assert.equal(inbox.attempt_count, 1);
+  assert.equal(
+    native.prepare("SELECT COUNT(*) AS count FROM agent_task_queue_inbox WHERE idempotency_key = ?")
+      .get(idempotencyKey).count,
+    1
+  );
+  native.close();
+});
