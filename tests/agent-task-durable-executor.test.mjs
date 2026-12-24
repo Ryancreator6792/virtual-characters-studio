@@ -16,6 +16,10 @@ import {
   getTaskAllocationRules
 } from "../src/agents/agent-task-allocation-policy.js";
 
+import {
+  authorizeAgentTaskExecution
+} from "../src/agents/agent-task-runtime-authorization.js";
+
 const migration = fs.readFileSync(
   new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url),
   "utf8"
@@ -103,6 +107,34 @@ test("every durable allowlist entry matches the runtime allocation policy", () =
       agentId,
       `Durable allowlist agent mismatch for ${taskType}`
     );
+  }
+});
+
+test("every durable allowlist entry passes runtime authorization without owner approval", () => {
+  const allocationRules = getTaskAllocationRules();
+
+  for (const [taskType, agentId] of Object.entries(DURABLE_AGENT_TASK_ALLOWLIST)) {
+    const rule = allocationRules.find(item => item.taskType === taskType);
+
+    assert.ok(rule, `Missing runtime allocation rule for ${taskType}`);
+    assert.equal(rule.agentId, agentId);
+
+    const authorization = authorizeAgentTaskExecution({
+      taskType,
+      agentId
+    });
+
+    assert.equal(
+      authorization.allowed,
+      true,
+      `Durable task ${taskType} must pass runtime authorization: ${authorization.reason}`
+    );
+    assert.equal(authorization.requiresOwnerApproval, false);
+    assert.equal(authorization.agentId, agentId);
+    assert.equal(authorization.taskType, taskType);
+    assert.equal(authorization.requiredCapability, rule.capability);
+    assert.equal(authorization.requiredTool, rule.tool);
+    assert.equal(authorization.requiredPermission, rule.permission);
   }
 });
 
