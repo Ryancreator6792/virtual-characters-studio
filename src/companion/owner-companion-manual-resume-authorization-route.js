@@ -278,7 +278,7 @@ async function handleOwnerManualResumeAuthorizationRevocation(request, env, prin
     return jsonResponse({ error: "A same-origin request is required." }, 403);
   }
   const contentType = request.headers.get("Content-Type") || "";
-  if (!/^application\\/json(?:\\s*;\\s*charset=utf-8)?$/i.test(contentType)) {
+  if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
     return jsonResponse({ error: "Content-Type must be application/json." }, 415);
   }
 
