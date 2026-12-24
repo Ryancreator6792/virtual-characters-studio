@@ -560,3 +560,31 @@ test("budget intent reads only the AI budget report", async () => {
   assert.equal(sections.queue.status, "not_requested");
   assert.equal(sections.deadLetter.status, "not_requested");
 });
+
+
+test("queue answer distinguishes total, routable, unattributed and page counts", () => {
+  const result = buildAnswer("queue", {
+    observer: { status: "not_requested", data: null, observedAt: null },
+    queue: {
+      status: "available",
+      observedAt: "2026-12-24T12:00:00.000Z",
+      data: {
+        totalQueuedTasks: 42,
+        routableQueuedTasks: 37,
+        unattributedQueuedTasks: 5,
+        returnedTasks: 20,
+        tasks: [],
+        policy: { automaticExecution: false }
+      }
+    },
+    budget: { status: "not_requested", data: null, observedAt: null }
+  }, "fa");
+
+  assert.match(result.answer, /کل وظایف queued: 42/);
+  assert.match(result.answer, /قابل تخصیص: 37/);
+  assert.match(result.answer, /فاقد نقش معتبر: 5/);
+  assert.match(result.answer, /نمایش‌داده‌شده در صفحه فعلی: 20/);
+  assert.match(result.answer, /بررسی انسانی/);
+  assert.equal(result.evidence.length, 1);
+  assert.equal(result.evidence[0].status, "available");
+});

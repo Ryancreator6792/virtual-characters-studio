@@ -134,6 +134,9 @@ export async function handleAgentTaskAllocationRoute(
       source: {
         type: "prioritized_agent_task_queue",
         limit: queue.limit,
+        totalQueuedTasks: queue.totalQueuedTasks,
+        unattributedQueuedTasks: queue.unattributedQueuedTasks,
+        routableQueuedTasks: queue.routableQueuedTasks,
         returnedTasks: queue.returnedTasks
       },
 
