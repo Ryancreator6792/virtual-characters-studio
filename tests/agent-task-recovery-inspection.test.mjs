@@ -87,7 +87,7 @@ test("reports an unknown effect requiring owner review and never exposes lease c
   assert.equal(result.reconciliationLease.active, true);
   assert.equal(JSON.stringify(result).includes("secret-should-never-be-selected"), false);
   assert.equal(h.calls.every(sql => /^SELECT\b/i.test(sql)), true);
-  assert.equal(h.calls.some(sql => /,\\s*lease_token\\s*,/i.test(sql)), false);
+  assert.equal(h.calls.some(sql => /,\s*lease_token\s*,/i.test(sql)), false);
 });
 
 test("expired or absent reconciliation lease leaves the task awaiting owner review", async () => {
