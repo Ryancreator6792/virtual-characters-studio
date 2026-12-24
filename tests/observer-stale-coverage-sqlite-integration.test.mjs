@@ -299,7 +299,7 @@ test("System Observer excludes invalid timestamps and processing tasks without a
 
 
 test("System Observer preserves SQLite stale aggregates when detail retrieval fails", async () => {
-  const { db: sqliteDb, sqlite } = createD1CompatibleDatabase();
+  const { db, sqlite } = createD1CompatibleDatabase();
   const insert = sqlite.prepare(`
     INSERT INTO agent_tasks
       (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
@@ -314,13 +314,13 @@ test("System Observer preserves SQLite stale aggregates when detail retrieval fa
   const db = {
     prepare(sql) {
       queries.push(sql);
-      const statement = sqliteDb.prepare(sql);
+      const statement = sqlite.prepare(sql);
       return {
         async first() {
           return statement.get();
         },
         async all() {
-          if (sql.includes("stale_since")) {
+          if (sql.includes("AS stale_since")) {
             throw new Error("PRIVATE stale detail query failure");
           }
           return { results: statement.all() };
