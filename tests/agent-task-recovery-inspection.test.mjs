@@ -140,3 +140,39 @@ test("rejects invalid task identifiers and timestamps before querying", async ()
 });
 
 console.log("Durable recovery inspection tests passed.");
+
+
+test("reports checkpoint identity and digest without returning checkpoint contents", async () => {
+  const secretBody = JSON.stringify({ internalCursor: "must-not-be-exposed" });
+  const h = harness({
+    task: {
+      ...baseTask,
+      stage_key: "observer-snapshot",
+      stage_version: "1",
+      checkpoint_json: secretBody
+    }
+  });
+  const result = await inspectDurableTaskRecovery({ db: h.db, taskId, now });
+  assert.equal(result.task.checkpoint.present, true);
+  assert.equal(result.task.checkpoint.valid, true);
+  assert.equal(result.task.checkpoint.stageKey, "observer-snapshot");
+  assert.equal(result.task.checkpoint.stageVersion, "1");
+  assert.match(result.task.checkpoint.digest, /^[0-9a-f]{64}$/);
+  assert.equal(JSON.stringify(result).includes("must-not-be-exposed"), false);
+  assert.equal(result.task.lease.hasToken, false);
+});
+
+test("marks malformed checkpoint metadata invalid without exposing its body", async () => {
+  const h = harness({
+    task: {
+      ...baseTask,
+      stage_key: null,
+      stage_version: "1",
+      checkpoint_json: "{invalid"
+    }
+  });
+  const result = await inspectDurableTaskRecovery({ db: h.db, taskId, now });
+  assert.equal(result.task.checkpoint.present, true);
+  assert.equal(result.task.checkpoint.valid, false);
+  assert.equal(result.task.checkpoint.digest, null);
+});
