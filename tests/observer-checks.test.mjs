@@ -346,13 +346,18 @@ test("observer reports task summary query failure safely", async () => {
 
   assert.equal(report.systemStatus, "degraded");
   assert.equal(report.checks[2].status, "degraded");
-  assert.equal(report.findings.length, 1);
-  assert.equal(report.findings[0].source, "agent_tasks");
+  assert.equal(report.findings.length, 2);
+  assert.equal(
+    report.findings.some(item => item.source === "agent_tasks"),
+    true
+  );
+  assert.equal(
+    report.findings.some(item => item.source === "agent_performance"),
+    true
+  );
 
   assert.equal(
-    report.findings[0].description.includes(
-      "Sensitive database details"
-    ),
+    JSON.stringify(report.findings).includes("Sensitive database details"),
     false
   );
 
