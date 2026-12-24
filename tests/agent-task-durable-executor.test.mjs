@@ -8,6 +8,10 @@ import {
   getDurableExecutorAllowlist
 } from "../src/agents/agent-task-durable-executor.js";
 
+import {
+  DURABLE_AGENT_TASK_ALLOWLIST
+} from "../src/agents/agent-task-durable-allowlist.js";
+
 const migration = fs.readFileSync(
   new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url),
   "utf8"
@@ -68,12 +72,19 @@ function setup({ agentId = "system_observer", taskType = "task_queue_summary" } 
 
 const fixedNow = "2026-12-19T12:00:00.000Z";
 
-test("durable executor allowlist contains only read-only System Observer tasks", () => {
-  assert.deepEqual(getDurableExecutorAllowlist(), [
+test("durable executor uses the single read-only System Observer allowlist", () => {
+  const expected = [
     { taskType: "system_health_check", agentId: "system_observer" },
     { taskType: "agent_registry_snapshot", agentId: "system_observer" },
     { taskType: "task_queue_summary", agentId: "system_observer" }
-  ]);
+  ];
+
+  assert.equal(Object.isFrozen(DURABLE_AGENT_TASK_ALLOWLIST), true);
+  assert.deepEqual(
+    getDurableExecutorAllowlist(),
+    Object.entries(DURABLE_AGENT_TASK_ALLOWLIST).map(([taskType, agentId]) => ({ taskType, agentId }))
+  );
+  assert.deepEqual(getDurableExecutorAllowlist(), expected);
 });
 
 test("executes an allowlisted task with fenced heartbeat, checkpoint and completion", async () => {

@@ -10,13 +10,9 @@ import {
   authorizeAgentTaskExecution
 } from "./agent-task-runtime-authorization.js";
 
-// Initial rollout is intentionally restricted to read-only System Observer work.
-// Adding task types requires a separate reviewed change and corresponding tests.
-const DURABLE_EXECUTOR_ALLOWLIST = Object.freeze({
-  system_health_check: "system_observer",
-  agent_registry_snapshot: "system_observer",
-  task_queue_summary: "system_observer"
-});
+import {
+  DURABLE_AGENT_TASK_ALLOWLIST
+} from "./agent-task-durable-allowlist.js";
 
 function positiveTaskId(value) {
   if (!Number.isSafeInteger(value) || value < 1) {
@@ -137,7 +133,7 @@ export async function runAllowlistedDurableAgentTask({
     return { executed: false, reason: "agent_mismatch", task: existingTask };
   }
 
-  const allowedAgentId = DURABLE_EXECUTOR_ALLOWLIST[existingTask.taskType];
+  const allowedAgentId = DURABLE_AGENT_TASK_ALLOWLIST[existingTask.taskType];
   if (!allowedAgentId || allowedAgentId !== safeAgentId) {
     return { executed: false, reason: "durable_executor_task_not_allowlisted", task: existingTask };
   }
@@ -321,7 +317,7 @@ export async function runAllowlistedDurableAgentTask({
 }
 
 export function getDurableExecutorAllowlist() {
-  return Object.entries(DURABLE_EXECUTOR_ALLOWLIST).map(([taskType, agentId]) => ({
+  return Object.entries(DURABLE_AGENT_TASK_ALLOWLIST).map(([taskType, agentId]) => ({
     taskType,
     agentId
   }));
