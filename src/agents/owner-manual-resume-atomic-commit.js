@@ -286,7 +286,14 @@ export async function commitOwnerManualResume({
   `).bind(id, eventId, inspection.taskId, dedupeKey, at,
     auditEventId, id, inspection.taskId, digest, at);
 
-  const results = await db.batch([consume, transition, event, outbox, audit]);
+  let results;
+  try {
+    results = await db.batch([consume, transition, event, outbox, audit]);
+  } catch (error) {
+    const prior = await findReceipt(db, id);
+    if (prior) return receiptResult(prior, true);
+    throw error;
+  }
   if (results.length !== 5 || results.some((result, index) => changed(result) !== 1)) {
     const prior = await findReceipt(db, id);
     if (prior) return receiptResult(prior, true);
