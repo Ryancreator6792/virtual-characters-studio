@@ -12,6 +12,10 @@ import {
   DURABLE_AGENT_TASK_ALLOWLIST
 } from "../src/agents/agent-task-durable-allowlist.js";
 
+import {
+  getTaskAllocationRules
+} from "../src/agents/agent-task-allocation-policy.js";
+
 const migration = fs.readFileSync(
   new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url),
   "utf8"
@@ -85,6 +89,21 @@ test("durable executor uses the single read-only System Observer allowlist", () 
     Object.entries(DURABLE_AGENT_TASK_ALLOWLIST).map(([taskType, agentId]) => ({ taskType, agentId }))
   );
   assert.deepEqual(getDurableExecutorAllowlist(), expected);
+});
+
+test("every durable allowlist entry matches the runtime allocation policy", () => {
+  const allocationRules = getTaskAllocationRules();
+
+  for (const [taskType, agentId] of Object.entries(DURABLE_AGENT_TASK_ALLOWLIST)) {
+    const rule = allocationRules.find(item => item.taskType === taskType);
+
+    assert.ok(rule, `Missing runtime allocation rule for ${taskType}`);
+    assert.equal(
+      rule.agentId,
+      agentId,
+      `Durable allowlist agent mismatch for ${taskType}`
+    );
+  }
 });
 
 test("executes an allowlisted task with fenced heartbeat, checkpoint and completion", async () => {
