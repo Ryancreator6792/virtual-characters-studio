@@ -270,11 +270,34 @@ export async function runObserverChecks({ env } = {}) {
         .reduce((sum, item) => sum + item.taskCount, 0);
 
       const staleTasks = Number(taskSummary.staleTasks || 0);
+      const recognizedTaskStatuses = new Set([
+        "queued",
+        "processing",
+        "completed",
+        "failed"
+      ]);
+      const unrecognizedTaskCount = taskSummary.statuses
+        .filter(item => !recognizedTaskStatuses.has(
+          String(item.status).toLowerCase()
+        ))
+        .reduce((sum, item) => sum + Number(item.taskCount || 0), 0);
 
       taskQueueStatus =
-        failedTasks > 0 || staleTasks > 0
+        failedTasks > 0 || staleTasks > 0 || unrecognizedTaskCount > 0
           ? "degraded"
           : "healthy";
+
+      if (unrecognizedTaskCount > 0) {
+        findings.push({
+          severity: "warning",
+          source: "agent_tasks_unknown_status",
+          title: "Unrecognized agent task statuses detected",
+          description:
+            `The task queue contains ${unrecognizedTaskCount} task(s) with an unrecognized status. Human inspection is required; no task was modified or retried.`,
+          detectedAt: generatedAt,
+          requiresHumanReview: true
+        });
+      }
 
       if (failedTasks > 0) {
         findings.push({

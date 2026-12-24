@@ -470,3 +470,53 @@ test("System Observer distinguishes a genuinely empty SQLite task queue from an 
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+test("System Observer degrades the task queue when SQLite contains an unrecognized task status", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
+    VALUES (?, ?, ?, ?, 1, ?, NULL, NULL)
+  `).run(
+    1,
+    "scriptwriter",
+    "unexpected_task_state",
+    "paused",
+    "2026-12-24 00:00:00"
+  );
+
+  let aiCalls = 0;
+  const report = await runObserverChecks({
+    env: {
+      DB: db,
+      AI: {
+        async run() {
+          aiCalls += 1;
+          throw new Error("System Observer must not invoke AI.");
+        }
+      }
+    }
+  });
+
+  const queue = report.operations.taskQueue;
+  assert.equal(report.systemStatus, "degraded");
+  assert.equal(report.mode, "read_only");
+  assert.equal(
+    report.checks.find(item => item.name === "Agent task queue").status,
+    "degraded"
+  );
+  assert.equal(queue.totalTasks, 1);
+  assert.deepEqual(queue.byStatus.map(item => item.status), ["paused"]);
+
+  const finding = report.findings.find(
+    item => item.source === "agent_tasks_unknown_status"
+  );
+  assert.ok(finding);
+  assert.equal(finding.severity, "warning");
+  assert.equal(finding.requiresHumanReview, true);
+  assert.match(finding.description, /1 task\(s\).*unrecognized status/i);
+  assert.match(finding.description, /no task was modified or retried/i);
+  assert.equal(aiCalls, 0);
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
