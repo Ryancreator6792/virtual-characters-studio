@@ -18,8 +18,10 @@ function candidate(overrides = {}) {
       taskType: "system_health_check",
       status: "failed",
       recoveryState: "awaiting_reconciliation",
+      leaseGeneration: 2,
       recoveryTransitionId: null,
       attempts: 1,
+      updatedAt: timestamp,
       lease: { hasToken: false, active: false, expiresAt: null },
       checkpoint: { present: false, valid: true, stageKey: null, stageVersion: null, digest: null }
     },
@@ -109,7 +111,7 @@ test("rejects active execution or reconciliation leases", () => {
   assert.equal(evaluateOwnerManualResumeEligibility({ inspection: activeExecution, now }).reason,
     "execution_lease_present_or_active");
   assert.equal(evaluateOwnerManualResumeEligibility({ inspection: activeReconciliation, now }).reason,
-    "reconciliation_lease_active");
+    "reconciliation_lease_active_or_inconsistent");
 });
 
 test("requires the exact current agent registry and retry budget", () => {
