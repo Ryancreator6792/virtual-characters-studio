@@ -266,7 +266,7 @@ export async function runObserverChecks({ env } = {}) {
       performanceSummary = observability.performanceSummary;
 
       const failedTasks = taskSummary.statuses
-        .filter(item => item.status.toLowerCase() === "failed")
+        .filter(item => item.status === "failed")
         .reduce((sum, item) => sum + item.taskCount, 0);
 
       const staleTasks = Number(taskSummary.staleTasks || 0);
