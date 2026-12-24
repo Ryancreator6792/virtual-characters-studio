@@ -421,3 +421,58 @@ test("dead-letter route fails closed and omits operational details when its sour
   assert.equal(body.safety.databaseWrites, false);
   assert.equal(body.safety.taskExecution, false);
 });
+
+
+test("queue intent reads only the bounded prioritized task queue", async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return {
+        bind(limit) {
+          assert.equal(limit, 20);
+          return { async all() { return { results: [] }; } };
+        }
+      };
+    }
+  };
+
+  const sections = await loadOwnerCompanionEvidence("queue", { DB: db });
+
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /FROM agent_tasks/);
+  assert.match(statements[0], /WHERE status = 'queued'/);
+  assert.doesNotMatch(statements[0], /ai_budgets|agent_task_outbox|agent_performance/i);
+  assert.equal(sections.queue.status, "available");
+  assert.equal(sections.queue.data.returnedTasks, 0);
+  assert.equal(sections.observer.status, "not_requested");
+  assert.equal(sections.budget.status, "not_requested");
+  assert.equal(sections.deadLetter.status, "not_requested");
+});
+
+test("budget intent reads only the AI budget report", async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return {
+        bind(...values) {
+          assert.deepEqual(values, [null, null, null, null]);
+          return { async all() { return { results: [] }; } };
+        }
+      };
+    }
+  };
+
+  const sections = await loadOwnerCompanionEvidence("budget", { DB: db });
+
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /FROM ai_budgets b/);
+  assert.match(statements[0], /FROM ai_budget_reservations/);
+  assert.doesNotMatch(statements[0], /agent_tasks|agent_task_outbox|agent_performance/i);
+  assert.equal(sections.budget.status, "available");
+  assert.deepEqual(sections.budget.data.budgets, []);
+  assert.equal(sections.observer.status, "not_requested");
+  assert.equal(sections.queue.status, "not_requested");
+  assert.equal(sections.deadLetter.status, "not_requested");
+});
