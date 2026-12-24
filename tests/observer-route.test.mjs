@@ -130,10 +130,10 @@ test("returns a report to an authorized administrator", async () => {
   assert.equal(body.report.mode, "read_only");
   assert.equal(body.report.systemStatus, "healthy");
 
-  assert.equal(metrics.databaseQueryCount, 3);
+  assert.equal(metrics.databaseQueryCount, 2);
   assert.equal(metrics.queries[0], "SELECT 1 AS ok");
   assert.match(metrics.queries[1], /FROM agent_tasks/);
-  assert.match(metrics.queries[2], /GROUP BY agent_role/);
+  assert.match(metrics.queries[1], /GROUP BY status, agent_role/);
   assert.equal(metrics.aiCallCount, 0);
 
   assert.ok(body.report.operations.agentPerformance);
