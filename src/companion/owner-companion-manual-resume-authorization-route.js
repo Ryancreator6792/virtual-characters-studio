@@ -1,5 +1,6 @@
 import { issueFreshOwnerManualResumeAuthorization } from "../agents/owner-manual-resume-authorization-issuance.js";
 import { consumeFreshOwnerManualResumeAuthorization } from "../agents/owner-manual-resume-authorization-consumption.js";
+import { revokeOwnerManualResumeAuthorization } from "../agents/owner-manual-resume-authorization-store.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
 
 const ROUTE_PATH = "/api/companion/owner/manual-resume-authorizations";
@@ -331,7 +332,6 @@ async function handleOwnerManualResumeAuthorizationRevocation(request, env, prin
       }, 409);
     }
 
-    const { revokeOwnerManualResumeAuthorization } = await import("../agents/owner-manual-resume-authorization-store.js");
     const result = await revokeOwnerManualResumeAuthorization({
       db: env.DB,
       principal,
