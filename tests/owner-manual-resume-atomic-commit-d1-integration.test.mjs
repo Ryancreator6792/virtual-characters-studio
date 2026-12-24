@@ -6,6 +6,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { commitOwnerManualResume } from "../src/agents/owner-manual-resume-atomic-commit.js";
 import { createNonprodAgentQueueOutboxDispatcher } from "../src/agents/agent-queue-nonprod-outbox-dispatcher.js";
 import { dispatchNextAgentTaskOutbox } from "../src/agents/agent-task-outbox-dispatcher.js";
+import { createTrustedDurableQueueWorkerEventHandler } from "../src/agents/trusted-durable-queue-worker-event-handler.js";
 import { issueOwnerManualResumeAuthorization } from "../src/agents/owner-manual-resume-authorization-store.js";
 import { digestOwnerManualResumeInspection } from "../src/agents/owner-manual-resume-authorization-issuance.js";
 import { getAgent, AGENT_REGISTRY_VERSION } from "../src/agents/agent-registry.js";
@@ -116,10 +117,16 @@ async function createDatabase(name) {
     const schema = `
       CREATE TABLE agent_tasks (
         id INTEGER PRIMARY KEY,
+        project_id INTEGER,
+        character_id INTEGER,
+        content_id INTEGER,
         agent_role TEXT NOT NULL,
         task_type TEXT NOT NULL,
         status TEXT NOT NULL,
         recovery_state TEXT NOT NULL,
+        input_data TEXT,
+        output_data TEXT,
+        priority INTEGER NOT NULL DEFAULT 5,
         attempts INTEGER NOT NULL DEFAULT 0,
         next_attempt_at TEXT,
         lease_generation INTEGER NOT NULL DEFAULT 0,
@@ -131,6 +138,7 @@ async function createDatabase(name) {
         checkpoint_json TEXT,
         recovery_transition_id TEXT,
         error_message TEXT,
+        started_at TEXT,
         completed_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -195,6 +203,18 @@ async function createDatabase(name) {
         lease_expires_at TEXT,
         created_at TEXT NOT NULL,
         delivered_at TEXT
+      );
+      CREATE TABLE agent_task_queue_inbox (
+        event_id TEXT PRIMARY KEY NOT NULL,
+        task_id INTEGER NOT NULL,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        state TEXT NOT NULL DEFAULT 'processing',
+        lease_token TEXT,
+        lease_expires_at TEXT,
+        attempt_count INTEGER NOT NULL DEFAULT 1,
+        outcome TEXT,
+        received_at TEXT NOT NULL,
+        processed_at TEXT
       );
     `;
     await DB.batch(splitSqlStatements(schema).map(sql => DB.prepare(sql)));
@@ -380,8 +400,9 @@ test("routes the real owner manual-resume atomic commit through the existing out
     });
 
     const dispatched = await dispatcher();
-    assert.equal(dispatched.processed, 1);
+    assert.equal(dispatched.processed, 2);
     assert.equal(dispatched.outcomes[0].reason, "delivered");
+    assert.equal(dispatched.outcomes[1].reason, "no_due_event");
     assert.equal(sent.length, 1);
     assert.deepEqual(sent[0], {
       eventId: committed.eventId,
@@ -414,6 +435,46 @@ test("routes the real owner manual-resume atomic commit through the existing out
     ).bind(AUTH_ID).first();
     assert.equal(authorization.consumed_at, NOW);
     assert.equal(authorization.consumed_by, "owner");
+
+    const delivery = {
+      body: sent[0],
+      calls: [],
+      async ack() { this.calls.push("ack"); },
+      async retry(options) { this.calls.push(["retry", options]); }
+    };
+    const consumeQueue = createTrustedDurableQueueWorkerEventHandler({
+      env: { DB },
+      clock: () => NOW,
+      now: () => NOW,
+      retryDelaySeconds: 41
+    });
+    const consumed = await consumeQueue({ messages: [delivery] });
+    assert.deepEqual(consumed, { received: 1, acknowledged: 1, retried: 0 });
+    assert.deepEqual(delivery.calls, ["ack"]);
+
+    const resumedTask = await DB.prepare(
+      "SELECT status, recovery_state, attempts, lease_generation, output_data, lease_token, lease_expires_at FROM agent_tasks WHERE id = ?"
+    ).bind(TASK_ID).first();
+    assert.equal(resumedTask.status, "completed");
+    assert.equal(resumedTask.recovery_state, "ready");
+    assert.equal(resumedTask.attempts, 2);
+    assert.equal(resumedTask.lease_generation, 3);
+    assert.equal(resumedTask.lease_token, null);
+    assert.equal(resumedTask.lease_expires_at, null);
+    const observerReport = JSON.parse(resumedTask.output_data);
+    assert.equal(observerReport.observer, "system_observer");
+    assert.equal(observerReport.mode, "read_only");
+    assert.ok(Array.isArray(observerReport.checks));
+    assert.deepEqual(observerReport.actionsTaken, []);
+
+    const inbox = await DB.prepare(
+      "SELECT state, outcome, attempt_count, lease_token, lease_expires_at FROM agent_task_queue_inbox WHERE event_id = ?"
+    ).bind(committed.eventId).first();
+    assert.equal(inbox.state, "processed");
+    assert.equal(inbox.outcome, "executed");
+    assert.equal(inbox.attempt_count, 1);
+    assert.equal(inbox.lease_token, null);
+    assert.equal(inbox.lease_expires_at, null);
   } finally {
     await mf.dispose();
   }

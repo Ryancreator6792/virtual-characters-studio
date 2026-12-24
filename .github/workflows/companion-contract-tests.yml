@@ -70,6 +70,7 @@ on:
       - "src/agents/agent-task-resume-policy-registry.js"
       - "tests/agent-task-recovery-inspection.test.mjs"
       - "tests/owner-manual-resume-eligibility-evaluator.test.mjs"
+      - "tests/owner-manual-resume-atomic-commit-d1-integration.test.mjs"
       - "src/agents/owner-manual-resume-authorization-issuance.js"
       - "src/agents/owner-manual-resume-authorization-policy.js"
       - "tests/owner-manual-resume-authorization-issuance.test.mjs"
