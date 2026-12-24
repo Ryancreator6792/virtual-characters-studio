@@ -620,3 +620,29 @@ test("System Observer does not classify non-canonical FAILED casing as a failed 
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+
+test("System Observer flags tasks with blank agent roles and preserves queue totals", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
+    VALUES (?, ?, ?, ?, 1, ?, NULL, NULL)
+  `).run(1, "", "unassigned_task", "queued", "2099-01-01 00:00:00");
+
+  const report = await runObserverChecks({ env: { DB: db } });
+  const queue = report.operations.taskQueue;
+  const finding = report.findings.find(
+    item => item.source === "agent_tasks_unattributed"
+  );
+
+  assert.equal(report.systemStatus, "degraded");
+  assert.equal(queue.totalTasks, 1);
+  assert.equal(queue.unattributedTasks, 1);
+  assert.ok(finding);
+  assert.equal(finding.severity, "warning");
+  assert.equal(finding.requiresHumanReview, true);
+  assert.match(finding.description, /1 task\\(s\\).*without a usable agent role/i);
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
