@@ -1,0 +1,129 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+
+import { runObserverChecks } from "../src/agents/observer-checks.js";
+
+function createD1CompatibleDatabase() {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(`
+    CREATE TABLE agent_tasks (
+      id INTEGER PRIMARY KEY,
+      agent_role TEXT NOT NULL,
+      task_type TEXT NOT NULL,
+      status TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      started_at TEXT,
+      completed_at TEXT
+    );
+  `);
+
+  return {
+    sqlite,
+    db: {
+      prepare(sql) {
+        const statement = sqlite.prepare(sql);
+        return {
+          async first() {
+            return statement.get();
+          },
+          async all() {
+            return { results: statement.all() };
+          }
+        };
+      }
+    }
+  };
+}
+
+test("System Observer preserves complete stale totals when SQLite detail output is bounded", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  const insert = sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (let id = 1; id <= 73; id += 1) {
+    const createdAt = new Date(Date.UTC(2020, 0, 1, 0, id - 1))
+      .toISOString()
+      .replace("T", " ")
+      .slice(0, 19);
+    insert.run(
+      id,
+      "scriptwriter",
+      "story_draft",
+      "queued",
+      1,
+      createdAt,
+      null,
+      null
+    );
+  }
+
+  insert.run(
+    74,
+    "scriptwriter",
+    "fresh_draft",
+    "queued",
+    1,
+    "2099-01-01 00:00:00",
+    null,
+    null
+  );
+  insert.run(
+    75,
+    "scriptwriter",
+    "completed_draft",
+    "completed",
+    1,
+    "2020-01-01 00:00:00",
+    "2020-01-01 00:01:00",
+    "2020-01-01 00:02:00"
+  );
+
+  let aiCalls = 0;
+  const report = await runObserverChecks({
+    env: {
+      DB: db,
+      AI: {
+        async run() {
+          aiCalls += 1;
+          throw new Error("System Observer must not invoke AI.");
+        }
+      }
+    }
+  });
+
+  assert.equal(report.systemStatus, "degraded");
+  assert.equal(report.mode, "read_only");
+  assert.equal(report.operations.taskQueue.totalTasks, 75);
+  assert.equal(report.operations.taskQueue.staleTasks, 73);
+  assert.equal(report.operations.taskQueue.staleTaskDetails.length, 50);
+  assert.deepEqual(
+    report.operations.taskQueue.staleTaskDetailsCoverage,
+    {
+      totalCount: 73,
+      returnedCount: 50,
+      hasMore: true,
+      limit: 50
+    }
+  );
+
+  const coverageFinding = report.findings.find(
+    item => item.source === "agent_task_details_coverage"
+  );
+  assert.ok(coverageFinding);
+  assert.equal(coverageFinding.severity, "info");
+  assert.equal(coverageFinding.requiresHumanReview, false);
+  assert.match(coverageFinding.description, /50 of 73 stale task detail/);
+  assert.match(
+    coverageFinding.description,
+    /aggregate stale task count remains complete/i
+  );
+
+  assert.equal(aiCalls, 0);
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
