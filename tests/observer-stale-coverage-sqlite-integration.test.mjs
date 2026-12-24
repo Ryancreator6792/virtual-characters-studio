@@ -203,3 +203,55 @@ test("System Observer counts queued and processing stale tasks independently in 
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+test("System Observer applies inclusive stale thresholds consistently at exact SQLite boundaries", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  const boundaries = sqlite.prepare(`
+    SELECT
+      datetime('now', '-24 hours') AS queued_exact,
+      datetime('now', '-24 hours', '+1 second') AS queued_newer,
+      datetime('now', '-24 hours', '-1 second') AS queued_older,
+      datetime('now', '-30 minutes') AS processing_exact,
+      datetime('now', '-30 minutes', '+1 second') AS processing_newer,
+      datetime('now', '-30 minutes', '-1 second') AS processing_older
+  `).get();
+  const insert = sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
+    VALUES (?, ?, ?, ?, 1, ?, ?, NULL)
+  `);
+
+  insert.run(1, "scriptwriter", "queued_exact", "queued", boundaries.queued_exact, null);
+  insert.run(2, "scriptwriter", "queued_newer", "queued", boundaries.queued_newer, null);
+  insert.run(3, "scriptwriter", "queued_older", "queued", boundaries.queued_older, null);
+  insert.run(4, "production_manager", "processing_exact", "processing", boundaries.processing_newer, boundaries.processing_exact);
+  insert.run(5, "production_manager", "processing_newer", "processing", boundaries.processing_newer, boundaries.processing_newer);
+  insert.run(6, "production_manager", "processing_older", "processing", boundaries.processing_newer, boundaries.processing_older);
+
+  const report = await runObserverChecks({
+    env: {
+      DB: db,
+      AI: { async run() { throw new Error("System Observer must not invoke AI."); } }
+    }
+  });
+
+  const queue = report.operations.taskQueue;
+  assert.equal(queue.totalTasks, 6);
+  assert.equal(queue.staleTasks, 4);
+  assert.equal(queue.staleTaskDetailsCoverage.totalCount, 4);
+  assert.equal(queue.staleTaskDetails.length, 4);
+
+  const queued = queue.byStatus.find(item => item.status === "queued");
+  const processing = queue.byStatus.find(item => item.status === "processing");
+  assert.equal(queued.taskCount, 3);
+  assert.equal(queued.staleTasks, 2);
+  assert.equal(processing.taskCount, 3);
+  assert.equal(processing.staleTasks, 2);
+
+  assert.deepEqual(
+    queue.staleTaskDetails.map(item => item.taskId).sort((a, b) => a - b),
+    [1, 3, 4, 6]
+  );
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
