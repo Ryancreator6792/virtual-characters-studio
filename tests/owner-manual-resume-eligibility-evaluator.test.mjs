@@ -40,6 +40,7 @@ function candidate(overrides = {}) {
       effects: [{
         effectId: 3,
         state: "not_applied",
+        operationType: "observer.read",
         attemptGeneration: 1,
         lastLeaseGeneration: 1,
         createdAt: timestamp,
@@ -47,7 +48,7 @@ function candidate(overrides = {}) {
         resolvedAt: timestamp
       }]
     },
-    reconciliationLease: { active: false },
+    reconciliationLease: { present: false, active: false, expiresAt: null },
     approvals: { pendingCount: 0, records: [] },
     commits: { count: 0, outcomes: [] },
     ...overrides
@@ -202,11 +203,11 @@ test("rejects mismatched, duplicate, missing, and orphaned resolution receipts",
 test("rejects unresolved or contradictory approvals", () => {
   const pending = candidate({ approvals: {
     pendingCount: 1,
-    records: [{ consumedAt: null, revokedAt: null }]
+    records: [{ approvalId: "approval-pending", expiresAt: timestamp, consumedAt: null, revokedAt: null }]
   } });
   const contradictory = candidate({ approvals: {
     pendingCount: 0,
-    records: [{ consumedAt: timestamp, revokedAt: timestamp }]
+    records: [{ approvalId: "approval-conflict", expiresAt: timestamp, consumedAt: timestamp, revokedAt: timestamp }]
   } });
   assert.equal(evaluateOwnerManualResumeEligibility({ inspection: pending, now }).reason,
     "approval_unresolved");
