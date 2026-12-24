@@ -278,7 +278,7 @@ export async function runObserverChecks({ env } = {}) {
       ]);
       const unrecognizedTaskCount = taskSummary.statuses
         .filter(item => !recognizedTaskStatuses.has(
-          String(item.status).toLowerCase()
+          String(item.status)
         ))
         .reduce((sum, item) => sum + Number(item.taskCount || 0), 0);
 
