@@ -172,7 +172,10 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
     agentMap.set(agentId, agent);
   }
 
-  const statuses = [...statusMap.values()];
+  const statuses = [...statusMap.values()]
+    .sort((a, b) =>
+      b.taskCount - a.taskCount || a.status.localeCompare(b.status)
+    );
   const taskSummary = {
     totalTasks: statuses.reduce((sum, item) => sum + item.taskCount, 0),
     retriedTasks: statuses.reduce((sum, item) => sum + item.retriedTasks, 0),
