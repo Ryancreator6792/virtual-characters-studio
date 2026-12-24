@@ -9,6 +9,11 @@ on:
       - "migrations/0005_owner_companion_permission_storage.sql"
       - "tests/owner-companion-session-route.test.mjs"
       - "tests/owner-manual-resume-authorization-route.test.mjs"
+      - "src/agents/agent-task-recovery-inspection.js"
+      - "src/agents/owner-manual-resume-eligibility-evaluator.js"
+      - "src/agents/agent-task-resume-policy-registry.js"
+      - "tests/agent-task-recovery-inspection.test.mjs"
+      - "tests/owner-manual-resume-eligibility-evaluator.test.mjs"
       - "src/agents/owner-manual-resume-authorization-issuance.js"
       - "src/agents/owner-manual-resume-authorization-policy.js"
       - "tests/owner-manual-resume-authorization-issuance.test.mjs"
@@ -54,6 +59,11 @@ on:
       - "src/i18n/ai-language-policy.js"
       - "src/entry.js"
       - "migrations/0005_owner_companion_permission_storage.sql"
+      - "src/agents/agent-task-recovery-inspection.js"
+      - "src/agents/owner-manual-resume-eligibility-evaluator.js"
+      - "src/agents/agent-task-resume-policy-registry.js"
+      - "tests/agent-task-recovery-inspection.test.mjs"
+      - "tests/owner-manual-resume-eligibility-evaluator.test.mjs"
       - "src/agents/owner-manual-resume-authorization-issuance.js"
       - "src/agents/owner-manual-resume-authorization-policy.js"
       - "tests/owner-manual-resume-authorization-issuance.test.mjs"
@@ -103,6 +113,10 @@ jobs:
         run: node --experimental-default-type=module tests/owner-companion-session-route.test.mjs
       - name: Run Owner manual resume authorization issuance tests
         run: node --experimental-default-type=module tests/owner-manual-resume-authorization-issuance.test.mjs
+      - name: Run Durable recovery inspection tests
+        run: node --experimental-default-type=module tests/agent-task-recovery-inspection.test.mjs
+      - name: Run Owner manual resume eligibility evaluator tests
+        run: node --experimental-default-type=module tests/owner-manual-resume-eligibility-evaluator.test.mjs
       - name: Run Owner manual resume authorization consumption tests
         run: node --experimental-default-type=module tests/owner-manual-resume-authorization-consumption.test.mjs
       - name: Run Owner manual resume authorization route tests
