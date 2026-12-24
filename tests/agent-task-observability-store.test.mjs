@@ -103,6 +103,39 @@ test("returns empty task and performance summaries for an empty task table", asy
   assert.equal(result.performanceSummary.totals.successRate, null);
 });
 
+test("keeps aggregate totals complete when returned agent details are capped", async () => {
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    status: "completed",
+    agent_id: `agent-${String(index).padStart(3, "0")}`,
+    task_count: 1,
+    retried_tasks: 0,
+    stale_tasks: 0,
+    latest_created_at: "2026-12-20 10:00:00",
+    latest_started_at: "2026-12-20 10:01:00",
+    latest_completed_at: "2026-12-20 10:02:00",
+    completed_tasks: 1,
+    failed_tasks: 0,
+    queued_tasks: 0,
+    processing_tasks: 0,
+    duration_total_seconds: 30,
+    duration_sample_count: 1
+  }));
+  const { db } = database(rows);
+
+  const result = await getAgentTaskObservabilitySummary({ db });
+  const performance = result.performanceSummary;
+
+  assert.equal(performance.agentCount, 101);
+  assert.equal(performance.returnedAgentCount, 100);
+  assert.equal(performance.agents.length, 100);
+  assert.equal(performance.agents.some(agent => agent.agentId === "agent-100"), false);
+  assert.equal(performance.totals.totalTasks, 101);
+  assert.equal(performance.totals.completedTasks, 101);
+  assert.equal(performance.totals.resolvedTasks, 101);
+  assert.equal(performance.totals.successRate, 100);
+  assert.equal(performance.totals.failureRate, 0);
+});
+
 test("fails closed and hides raw database errors", async () => {
   const { db } = database([], { fail: true });
   await assert.rejects(
