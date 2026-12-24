@@ -56,7 +56,9 @@ function sampleTasks() {
       status: "queued",
       priority: 10,
       attempts: 2,
-      created_at: "2026-12-02 10:00:00"
+      created_at: "2026-12-02 10:00:00",
+      total_queued_tasks: 3,
+      unattributed_queued_tasks: 0
     },
     {
       id: 1,
@@ -65,7 +67,9 @@ function sampleTasks() {
       status: "queued",
       priority: 8,
       attempts: 1,
-      created_at: "2026-12-01 09:00:00"
+      created_at: "2026-12-01 09:00:00",
+      total_queued_tasks: 3,
+      unattributed_queued_tasks: 0
     },
     {
       id: 3,
@@ -77,7 +81,9 @@ function sampleTasks() {
       created_at: "2026-12-01 10:00:00",
       input_data: "PRIVATE INPUT",
       output_data: "PRIVATE OUTPUT",
-      error_message: "PRIVATE ERROR"
+      error_message: "PRIVATE ERROR",
+      total_queued_tasks: 3,
+      unattributed_queued_tasks: 0
     }
   ];
 }
@@ -161,6 +167,9 @@ test("uses a parameterized query and deterministic sorting", async () => {
   await getPrioritizedAgentTaskQueue({ db });
 
   assert.match(calls.sql, /WHERE status = 'queued'/);
+  assert.match(calls.sql, /COUNT\(\*\) OVER\(\) AS total_queued_tasks/i);
+  assert.match(calls.sql, /unattributed_queued_tasks/i);
+  assert.match(calls.sql, /TRIM\(COALESCE\(agent_role, ''\)\)/i);
   assert.match(calls.sql, /ORDER BY/i);
   assert.match(calls.sql, /priority DESC/i);
   assert.match(calls.sql, /datetime\(created_at\) ASC/i);
@@ -197,6 +206,9 @@ test("preserves priority and task metadata", async () => {
   const report = await getPrioritizedAgentTaskQueue({ db });
 
   assert.equal(report.returnedTasks, 3);
+  assert.equal(report.totalQueuedTasks, 3);
+  assert.equal(report.unattributedQueuedTasks, 0);
+  assert.equal(report.routableQueuedTasks, 3);
   assert.equal(report.tasks[0].agentId, "visual_director");
   assert.equal(report.tasks[0].taskType, "prepare_visuals");
   assert.equal(report.tasks[0].priority, 10);
@@ -213,7 +225,9 @@ test("filters invalid and non-queued records", async () => {
         task_type: "write",
         status: "queued",
         priority: 5,
-        attempts: 1
+        attempts: 1,
+        total_queued_tasks: 3,
+        unattributed_queued_tasks: 1
       },
       {
         id: 2,
@@ -221,7 +235,9 @@ test("filters invalid and non-queued records", async () => {
         task_type: "write",
         status: "completed",
         priority: 9,
-        attempts: 1
+        attempts: 1,
+        total_queued_tasks: 3,
+        unattributed_queued_tasks: 1
       },
       {
         id: 0,
@@ -229,7 +245,9 @@ test("filters invalid and non-queued records", async () => {
         task_type: "write",
         status: "queued",
         priority: 5,
-        attempts: 1
+        attempts: 1,
+        total_queued_tasks: 3,
+        unattributed_queued_tasks: 1
       },
       {
         id: 3,
@@ -237,13 +255,18 @@ test("filters invalid and non-queued records", async () => {
         task_type: "write",
         status: "queued",
         priority: 5,
-        attempts: 1
+        attempts: 1,
+        total_queued_tasks: 3,
+        unattributed_queued_tasks: 1
       }
     ]
   });
 
   const report = await getPrioritizedAgentTaskQueue({ db });
 
+  assert.equal(report.totalQueuedTasks, 3);
+  assert.equal(report.unattributedQueuedTasks, 1);
+  assert.equal(report.routableQueuedTasks, 2);
   assert.equal(report.returnedTasks, 1);
   assert.equal(report.tasks[0].taskId, 1);
 });
@@ -341,6 +364,9 @@ test("returns an empty queue when no queued tasks exist", async () => {
   const report = await getPrioritizedAgentTaskQueue({ db });
 
   assert.equal(report.returnedTasks, 0);
+  assert.equal(report.totalQueuedTasks, 0);
+  assert.equal(report.unattributedQueuedTasks, 0);
+  assert.equal(report.routableQueuedTasks, 0);
   assert.deepEqual(report.tasks, []);
 });
 
@@ -376,4 +402,30 @@ test("rejects malformed database results", async () => {
     () => getPrioritizedAgentTaskQueue({ db }),
     /Invalid prioritized agent task queue result/
   );
+});
+
+test("reports complete queue counts even when the returned page is limited", async () => {
+  const { db } = createMockDb({
+    results: [
+      {
+        id: 11,
+        agent_id: "scriptwriter",
+        task_type: "write_scene",
+        status: "queued",
+        priority: 10,
+        attempts: 1,
+        total_queued_tasks: 4,
+        unattributed_queued_tasks: 2
+      }
+    ]
+  });
+
+  const report = await getPrioritizedAgentTaskQueue({ db, limit: 1 });
+
+  assert.equal(report.limit, 1);
+  assert.equal(report.totalQueuedTasks, 4);
+  assert.equal(report.unattributedQueuedTasks, 2);
+  assert.equal(report.routableQueuedTasks, 2);
+  assert.equal(report.returnedTasks, 1);
+  assert.equal(report.tasks[0].taskId, 11);
 });
