@@ -72,7 +72,8 @@ export function evaluateOwnerManualResumeEligibility({ inspection, now = Date.no
   const taskPolicy = DURABLE_TASK_RESUME_POLICIES[task.taskType];
   if (!allowedAgent || allowedAgent !== task.agentRole || !taskPolicy ||
       executionPolicy.durableExecutorAllowed !== true ||
-      executionPolicy.restartSafeWithoutCheckpoint !== taskPolicy.restartSafeWithoutCheckpoint) {
+      executionPolicy.restartSafeWithoutCheckpoint !== taskPolicy.restartSafeWithoutCheckpoint ||
+      executionPolicy.checkpointResumeEnabled !== taskPolicy.checkpointResumeEnabled) {
     return deny("task_type_not_allowlisted_or_restart_safe");
   }
 
