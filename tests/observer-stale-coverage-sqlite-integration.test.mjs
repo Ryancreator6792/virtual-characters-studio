@@ -584,3 +584,39 @@ test("System Observer treats non-canonical task status casing as unrecognized", 
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+
+test("System Observer does not classify non-canonical FAILED casing as a failed task", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
+    VALUES (?, ?, ?, ?, 1, ?, NULL, NULL)
+  `).run(
+    1,
+    "scriptwriter",
+    "noncanonical_failed_status",
+    "FAILED",
+    "2099-01-01 00:00:00"
+  );
+
+  const report = await runObserverChecks({ env: { DB: db } });
+  const queue = report.operations.taskQueue;
+
+  assert.equal(report.systemStatus, "degraded");
+  assert.equal(queue.totalTasks, 1);
+  assert.deepEqual(queue.byStatus.map(item => item.status), ["FAILED"]);
+  assert.equal(
+    report.findings.some(item => item.source === "agent_tasks"),
+    false
+  );
+
+  const unknownFinding = report.findings.find(
+    item => item.source === "agent_tasks_unknown_status"
+  );
+  assert.ok(unknownFinding);
+  assert.equal(unknownFinding.requiresHumanReview, true);
+  assert.match(unknownFinding.description, /1 task\(s\).*unrecognized status/i);
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
