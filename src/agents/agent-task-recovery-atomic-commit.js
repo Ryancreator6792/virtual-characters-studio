@@ -157,7 +157,8 @@ export async function commitExpiredLeaseRecoveryWithAudit({
     `).bind(
       normalized.status, normalized.recoveryState, normalized.nextAttemptAt,
       normalized.errorMessage, normalized.completedAt, eventId,
-      taskId, agentId, leaseToken, leaseGeneration, leaseExpiresAt, nowIso, attempts
+      taskId, agentId, leaseToken, leaseGeneration, leaseExpiresAt, nowIso, attempts,
+      transition.decision
     ),
     db.prepare(`
       UPDATE agent_task_effects
