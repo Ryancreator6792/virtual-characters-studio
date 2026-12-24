@@ -255,3 +255,44 @@ test("System Observer applies inclusive stale thresholds consistently at exact S
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+test("System Observer excludes invalid timestamps and processing tasks without a start time", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  const insert = sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
+    VALUES (?, ?, ?, ?, 1, ?, ?, NULL)
+  `);
+
+  insert.run(1, "scriptwriter", "invalid_queued_date", "queued", "not-a-date", null);
+  insert.run(2, "production_manager", "missing_processing_start", "processing", "2020-01-01 00:00:00", null);
+  insert.run(3, "production_manager", "invalid_processing_start", "processing", "2020-01-01 00:00:00", "not-a-date");
+  insert.run(4, "scriptwriter", "valid_stale_queued", "queued", "2020-01-01 00:00:00", null);
+  insert.run(5, "production_manager", "valid_stale_processing", "processing", "2020-01-01 00:00:00", "2020-01-01 00:00:00");
+
+  const report = await runObserverChecks({
+    env: {
+      DB: db,
+      AI: { async run() { throw new Error("System Observer must not invoke AI."); } }
+    }
+  });
+
+  const queue = report.operations.taskQueue;
+  assert.equal(queue.totalTasks, 5);
+  assert.equal(queue.staleTasks, 2);
+  assert.equal(queue.staleTaskDetailsCoverage.totalCount, 2);
+  assert.equal(queue.staleTaskDetails.length, 2);
+  assert.deepEqual(
+    queue.staleTaskDetails.map(item => item.taskId).sort((a, b) => a - b),
+    [4, 5]
+  );
+
+  const queued = queue.byStatus.find(item => item.status === "queued");
+  const processing = queue.byStatus.find(item => item.status === "processing");
+  assert.equal(queued.taskCount, 2);
+  assert.equal(queued.staleTasks, 1);
+  assert.equal(processing.taskCount, 3);
+  assert.equal(processing.staleTasks, 1);
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
