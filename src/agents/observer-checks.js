@@ -270,6 +270,7 @@ export async function runObserverChecks({ env } = {}) {
         .reduce((sum, item) => sum + item.taskCount, 0);
 
       const staleTasks = Number(taskSummary.staleTasks || 0);
+      const unattributedTasks = Number(taskSummary.unattributedTasks || 0);
       const recognizedTaskStatuses = new Set([
         "queued",
         "processing",
@@ -283,9 +284,21 @@ export async function runObserverChecks({ env } = {}) {
         .reduce((sum, item) => sum + Number(item.taskCount || 0), 0);
 
       taskQueueStatus =
-        failedTasks > 0 || staleTasks > 0 || unrecognizedTaskCount > 0
+        failedTasks > 0 || staleTasks > 0 || unrecognizedTaskCount > 0 || unattributedTasks > 0
           ? "degraded"
           : "healthy";
+
+      if (unattributedTasks > 0) {
+        findings.push({
+          severity: "warning",
+          source: "agent_tasks_unattributed",
+          title: "Agent tasks are missing an agent role",
+          description:
+            `The task queue contains ${unattributedTasks} task(s) without a usable agent role. They are included in queue totals but excluded from per-agent performance metrics. Human inspection is required; no task was modified or retried.`,
+          detectedAt: generatedAt,
+          requiresHumanReview: true
+        });
+      }
 
       if (unrecognizedTaskCount > 0) {
         findings.push({
