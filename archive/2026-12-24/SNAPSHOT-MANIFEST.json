@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0.0",
+  "archive_id": "VCS-ARCHIVE-2026-12-24",
+  "created_at": "2026-12-24T21:39:27Z",
+  "repository": {
+    "full_name": "Ryancreator6792/virtual-characters-studio",
+    "visibility": "public",
+    "default_branch": "main",
+    "archived": false,
+    "snapshot_commit": "9da1f93622f4d9447c366e8ebe361595161f071a",
+    "snapshot_commit_url": "https://github.com/Ryancreator6792/virtual-characters-studio/commit/9da1f93622f4d9447c366e8ebe361595161f071a",
+    "snapshot_commit_signature_verified": true,
+    "snapshot_commit_message": "test: cover Queue ack failure after durable inbox completion (#290)",
+    "source_archive_zip": "https://github.com/Ryancreator6792/virtual-characters-studio/archive/9da1f93622f4d9447c366e8ebe361595161f071a.zip",
+    "source_archive_tar_gz": "https://github.com/Ryancreator6792/virtual-characters-studio/archive/9da1f93622f4d9447c366e8ebe361595161f071a.tar.gz"
+  },
+  "inventory": {
+    "tracked_files": 547,
+    "tracked_directories": 20,
+    "tracked_blob_bytes": 3571012,
+    "extensions": {
+      ".mjs": 212,
+      ".js": 172,
+      ".yml": 71,
+      ".md": 58,
+      ".sql": 26,
+      ".jsonc": 7,
+      ".json": 1
+    },
+    "migrations_root_sql_files": 17,
+    "docs_directory_files": 57,
+    "workflow_artifacts_returned_during_archive_preparation": 0
+  },
+  "pull_request_history": {
+    "merged_count": 284,
+    "closed_without_merge": [
+      {
+        "number": 114,
+        "title": "Add fail-closed expired lease recovery policy",
+        "url": "https://github.com/Ryancreator6792/virtual-characters-studio/pull/114",
+        "state": "closed",
+        "head_sha": "bd29f1c4c0a1e8fe4b690885fee414fda0e6f92b",
+        "base_sha": "b484e499c19ad61f8ef39225d1b036dc27f9be34"
+      }
+    ],
+    "numbers_without_a_merged_pr_record_in_capture_query": [
+      22,
+      23,
+      31,
+      68,
+      70,
+      114
+    ]
+  },
+  "observed_repository_gaps": [
+    "No root package.json was present at the snapshot.",
+    "No LICENSE file was present at the snapshot.",
+    "No SECURITY.md was present at the snapshot.",
+    "No CONTRIBUTING.md was present at the snapshot.",
+    "The root README.md contains only a one-line project description.",
+    "GitHub Actions artifact listing returned zero artifacts at snapshot time."
+  ],
+  "exclusions": [
+    "Cloudflare account configuration and live resource state",
+    "D1 production or non-production database contents and backups",
+    "R2 object contents and private media assets",
+    "GitHub Actions secrets, environment secrets, tokens, and other credentials",
+    "Cloudflare secrets, API tokens, OAuth credentials, and provider keys",
+    "User/customer data, generated private content, and billing/payment records",
+    "Untracked local files and any branches or refs not reachable from this snapshot"
+  ],
+  "limitations": [
+    "This is a source-control snapshot manifest, not proof of production deployment.",
+    "The snapshot does not prove that every workflow or test passed at snapshot time.",
+    "A GitHub source ZIP/TAR is a source snapshot and does not include the complete Git history; use a mirror clone and Git bundle for history preservation.",
+    "No legal chain-of-title, contributor assignment, third-party license, or commercial transfer review is represented by this technical manifest.",
+    "PR numbers without a merged record in the closed-PR capture query are listed as gaps only; the archive does not infer why those numbers have no merged PR record."
+  ],
+  "snapshot_commit_timestamp": "2026-12-24T21:39:27Z",
+  "observed_documentation_drift": [
+    "docs/architecture.md describes the GitHub repository as private, while GitHub repository metadata at capture reports visibility=public. The repository is intentionally public; this is a documentation mismatch to resolve, not an instruction to change visibility."
+  ]
+}
