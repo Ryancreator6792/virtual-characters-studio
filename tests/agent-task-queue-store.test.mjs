@@ -364,6 +364,9 @@ test("returns an empty queue when no queued tasks exist", async () => {
   const report = await getPrioritizedAgentTaskQueue({ db });
 
   assert.equal(report.returnedTasks, 0);
+  assert.equal(report.totalQueuedTasks, 0);
+  assert.equal(report.unattributedQueuedTasks, 0);
+  assert.equal(report.routableQueuedTasks, 0);
   assert.deepEqual(report.tasks, []);
 });
 
@@ -399,4 +402,30 @@ test("rejects malformed database results", async () => {
     () => getPrioritizedAgentTaskQueue({ db }),
     /Invalid prioritized agent task queue result/
   );
+});
+
+test("reports complete queue counts even when the returned page is limited", async () => {
+  const { db } = createMockDb({
+    results: [
+      {
+        id: 11,
+        agent_id: "scriptwriter",
+        task_type: "write_scene",
+        status: "queued",
+        priority: 10,
+        attempts: 1,
+        total_queued_tasks: 4,
+        unattributed_queued_tasks: 2
+      }
+    ]
+  });
+
+  const report = await getPrioritizedAgentTaskQueue({ db, limit: 1 });
+
+  assert.equal(report.limit, 1);
+  assert.equal(report.totalQueuedTasks, 4);
+  assert.equal(report.unattributedQueuedTasks, 2);
+  assert.equal(report.routableQueuedTasks, 2);
+  assert.equal(report.returnedTasks, 1);
+  assert.equal(report.tasks[0].taskId, 11);
 });
