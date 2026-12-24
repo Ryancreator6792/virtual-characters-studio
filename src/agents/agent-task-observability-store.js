@@ -190,8 +190,23 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
     latestCompletedAt: latest(statuses.map(item => item.latestCompletedAt))
   };
 
-  const agents = [...agentMap.values()]
-    .sort((a, b) => b.totalTasks - a.totalTasks || a.agentId.localeCompare(b.agentId))
+  const allAgents = [...agentMap.values()]
+    .sort((a, b) => b.totalTasks - a.totalTasks || a.agentId.localeCompare(b.agentId));
+
+  const totals = allAgents.reduce((summary, agent) => {
+    const resolvedTasks = agent.completedTasks + agent.failedTasks;
+    for (const key of [
+      "totalTasks", "completedTasks", "failedTasks", "queuedTasks",
+      "processingTasks", "retriedTasks", "staleTasks"
+    ]) summary[key] += agent[key];
+    summary.resolvedTasks += resolvedTasks;
+    return summary;
+  }, {
+    totalTasks: 0, completedTasks: 0, failedTasks: 0, queuedTasks: 0,
+    processingTasks: 0, retriedTasks: 0, staleTasks: 0, resolvedTasks: 0
+  });
+
+  const agents = allAgents
     .slice(0, PERFORMANCE_RESULT_LIMIT)
     .map(agent => {
       const resolvedTasks = agent.completedTasks + agent.failedTasks;
@@ -215,22 +230,11 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
       };
     });
 
-  const totals = agents.reduce((summary, agent) => {
-    for (const key of [
-      "totalTasks", "completedTasks", "failedTasks", "queuedTasks",
-      "processingTasks", "retriedTasks", "staleTasks", "resolvedTasks"
-    ]) summary[key] += agent[key];
-    return summary;
-  }, {
-    totalTasks: 0, completedTasks: 0, failedTasks: 0, queuedTasks: 0,
-    processingTasks: 0, retriedTasks: 0, staleTasks: 0, resolvedTasks: 0
-  });
-
   return {
     taskSummary,
     performanceSummary: {
       generatedAt: new Date().toISOString(),
-      agentCount: agents.length,
+      agentCount: allAgents.length,\n      returnedAgentCount: agents.length,
       thresholds: {
         queuedHours: QUEUED_STALE_AFTER_HOURS,
         processingMinutes: PROCESSING_STALE_AFTER_MINUTES
