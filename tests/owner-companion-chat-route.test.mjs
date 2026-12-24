@@ -471,6 +471,24 @@ test("agents intent reads only the in-memory agent registry", async () => {
   assert.equal(sections.deadLetter.status, "not_requested");
 });
 
+test("authenticated agents route works without a D1 binding", async () => {
+  const response = await handleOwnerCompanionChatRoute(
+    makeRequest(PATH, "POST", { message: "فهرست ایجنت‌ها" }),
+    { OWNER_ACCESS_EMAIL: OWNER_EMAIL },
+    makeAccess()
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.intent, "agents");
+  assert.equal(body.evidence.length, 1);
+  assert.equal(body.evidence[0].sourceId, "system_observer.agent_registry");
+  assert.equal(body.evidence[0].status, "available");
+  assert.match(body.answer, /Registered:|تعداد ثبت‌شده/);
+  assert.equal(body.safety.readOnly, true);
+  assert.equal(body.safety.databaseWrites, false);
+});
+
 test("health answer cites only the Observer report it requested", () => {
   const observedAt = "2026-12-24T08:00:00.000Z";
   const result = buildAnswer("health", {
