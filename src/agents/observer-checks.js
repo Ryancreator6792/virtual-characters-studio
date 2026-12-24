@@ -106,7 +106,10 @@ function buildAgentOverview() {
   };
 }
 
-function buildTaskQueueOverview(taskSummary, staleTaskDetails = []) {
+function buildTaskQueueOverview(taskSummary, staleTaskDetailReport = {}) {
+  const staleTaskDetails = Array.isArray(staleTaskDetailReport?.items)
+    ? staleTaskDetailReport.items
+    : [];
   const statuses = Array.isArray(taskSummary?.statuses)
     ? taskSummary.statuses
     : [];
@@ -115,9 +118,13 @@ function buildTaskQueueOverview(taskSummary, staleTaskDetails = []) {
     totalTasks: Number(taskSummary?.totalTasks || 0),
     retriedTasks: Number(taskSummary?.retriedTasks || 0),
     staleTasks: Number(taskSummary?.staleTasks || 0),
-    staleTaskDetails: Array.isArray(staleTaskDetails)
-      ? staleTaskDetails
-      : [],
+    staleTaskDetails,
+    staleTaskDetailsCoverage: {
+      totalCount: Number(staleTaskDetailReport?.totalCount || 0),
+      returnedCount: Number(staleTaskDetailReport?.returnedCount || 0),
+      hasMore: staleTaskDetailReport?.hasMore === true,
+      limit: Number(staleTaskDetailReport?.limit || 50)
+    },
     thresholds: {
       queuedHours: Number(
         taskSummary?.thresholds?.queuedHours || 24
@@ -237,7 +244,13 @@ export async function runObserverChecks({ env } = {}) {
 
   let taskQueueStatus = "unknown";
   let taskSummary = null;
-  let staleTaskDetails = [];
+  let staleTaskDetails = {
+    items: [],
+    totalCount: 0,
+    returnedCount: 0,
+    hasMore: false,
+    limit: 50
+  };
   let performanceSummary = null;
   let performanceStatus = "unknown";
   let agentEvaluation = null;
@@ -300,6 +313,22 @@ export async function runObserverChecks({ env } = {}) {
           staleTaskDetails = await getStaleAgentTaskDetails({
             db: env.DB
           });
+
+          if (staleTaskDetails.hasMore) {
+            findings.push({
+              severity: "info",
+              source: "agent_task_details_coverage",
+              title: "Stale task detail list is bounded",
+              description:
+                String(staleTaskDetails.returnedCount) + " of " +
+                String(staleTaskDetails.totalCount) +
+                " stale task detail record(s) are included; the detail limit is " +
+                String(staleTaskDetails.limit) +
+                ". The aggregate stale task count remains complete.",
+              detectedAt: generatedAt,
+              requiresHumanReview: false
+            });
+          }
         } catch {
           findings.push({
             severity: "warning",
