@@ -1,4 +1,7 @@
 import { verifyAgentTaskRecoveryEvidence } from "./agent-task-recovery-evidence-integrity.js";
+import { getAgent, AGENT_REGISTRY_VERSION } from "./agent-registry.js";
+import { DURABLE_AGENT_TASK_ALLOWLIST } from "./agent-task-durable-allowlist.js";
+import { DURABLE_TASK_RESUME_POLICIES, DURABLE_TASK_RESUME_POLICY_VERSION } from "./agent-task-resume-policy-registry.js";
 
 function positiveTaskId(value) {
   if (!Number.isSafeInteger(value) || value < 1) throw new Error("taskId must be a positive integer.");
@@ -16,6 +19,59 @@ function rows(result) {
   return Array.isArray(result?.results) ? result.results : [];
 }
 
+async function inspectCheckpointMetadata(task, cryptoProvider) {
+  const raw = task.checkpoint_json ?? null;
+  const stageKey = task.stage_key ?? null;
+  const stageVersion = task.stage_version ?? null;
+  if (raw === null) {
+    return {
+      present: false,
+      valid: stageKey === null && stageVersion === null,
+      stageKey,
+      stageVersion,
+      digest: null
+    };
+  }
+  if (typeof raw !== "string" || !raw.length || raw.length > 16000 ||
+      typeof stageKey !== "string" || !stageKey.trim() ||
+      typeof stageVersion !== "string" || !stageVersion.trim()) {
+    return { present: true, valid: false, stageKey, stageVersion, digest: null };
+  }
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch {
+    return { present: true, valid: false, stageKey, stageVersion, digest: null };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { present: true, valid: false, stageKey, stageVersion, digest: null };
+  }
+  if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
+    return { present: true, valid: false, stageKey, stageVersion, digest: null };
+  }
+  const digest = await cryptoProvider.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  return {
+    present: true,
+    valid: true,
+    stageKey,
+    stageVersion,
+    digest: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")
+  };
+}
+
+function executionPolicySnapshot(task) {
+  const agent = getAgent(task.agent_role);
+  const taskPolicy = DURABLE_TASK_RESUME_POLICIES[task.task_type];
+  return {
+    registryVersion: AGENT_REGISTRY_VERSION,
+    resumePolicyVersion: DURABLE_TASK_RESUME_POLICY_VERSION,
+    agentEnabled: agent?.enabled === true,
+    agentMaxRetries: Number.isSafeInteger(agent?.maxRetries) ? agent.maxRetries : null,
+    maxAttempts: Number.isSafeInteger(agent?.maxRetries) ? agent.maxRetries + 1 : null,
+    durableExecutorAllowed: DURABLE_AGENT_TASK_ALLOWLIST[task.task_type] === task.agent_role,
+    restartSafeWithoutCheckpoint: taskPolicy?.restartSafeWithoutCheckpoint === true,
+    checkpointResumeEnabled: taskPolicy?.checkpointResumeEnabled === true
+  };
+}
+
 /**
  * Bounded, read-only recovery inspection.
  *
@@ -30,8 +86,11 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
   const observedAt = normalizeNow(now);
 
   const task = await db.prepare(`
-    SELECT id, agent_role, status, recovery_state, attempts, next_attempt_at,
-           lease_generation, lease_expires_at, recovery_transition_id, created_at, updated_at
+    SELECT id, agent_role, task_type, status, recovery_state, attempts, next_attempt_at,
+           lease_generation, lease_expires_at,
+           CASE WHEN lease_token IS NOT NULL THEN 1 ELSE 0 END AS has_lease_token,
+           recovery_transition_id, stage_key, stage_version, checkpoint_json,
+           created_at, updated_at
     FROM agent_tasks WHERE id = ? LIMIT 1
   `).bind(id).first();
 
@@ -48,7 +107,7 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
     };
   }
 
-  const [evidence, effectsResult, lease, approvalsResult, commitsResult] = await Promise.all([
+  const [evidence, effectsResult, lease, approvalsResult, commitsResult, checkpoint] = await Promise.all([
     verifyAgentTaskRecoveryEvidence({ db, taskId: id }),
     db.prepare(`
       SELECT id, state, operation_type, attempt_generation, last_lease_generation,
@@ -66,7 +125,8 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
     db.prepare(`
       SELECT effect_id, resolution, lease_generation, committed_at
       FROM owner_reconciliation_resolution_commits WHERE task_id = ? ORDER BY committed_at ASC
-    `).bind(id).all()
+    `).bind(id).all(),
+    inspectCheckpointMetadata(task, globalThis.crypto)
   ]);
 
   const effects = rows(effectsResult);
@@ -97,11 +157,18 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
     executionInvoked: false,
     task: {
       agentRole: task.agent_role,
+      taskType: task.task_type,
       status: task.status,
       recoveryState: task.recovery_state,
       leaseGeneration: task.lease_generation,
       recoveryTransitionId: task.recovery_transition_id,
       attempts: task.attempts,
+      lease: {
+        hasToken: Number(task.has_lease_token) === 1,
+        active: Boolean(task.lease_expires_at && Date.parse(task.lease_expires_at) > Date.parse(observedAt)),
+        expiresAt: task.lease_expires_at ?? null
+      },
+      checkpoint,
       nextAttemptAt: task.next_attempt_at,
       createdAt: task.created_at,
       updatedAt: task.updated_at
@@ -124,6 +191,7 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
       issues: evidence.issues,
       fingerprintInput: evidence.fingerprintInput
     },
+    executionPolicy: executionPolicySnapshot(task),
     reconciliationLease: {
       present: Boolean(lease),
       active: activeLease,
