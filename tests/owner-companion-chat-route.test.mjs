@@ -328,3 +328,96 @@ test("non-operational intent does not read any operational database source", asy
   assert.equal(sections.budget.status, "not_requested");
   assert.equal(sections.deadLetter.status, "not_requested");
 });
+
+
+test("authenticated dead-letter route returns bounded read-only evidence without unrelated reads", async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return {
+        bind(limit) {
+          assert.equal(limit, 20);
+          return {
+            async all() {
+              return { results: [{
+                event_id: "evt_route_safe_01",
+                task_id: 73,
+                event_type: "agent_task.created",
+                attempt_count: 8,
+                available_at: "2026-12-24T08:00:00.000Z",
+                created_at: "2026-12-24T07:00:00.000Z",
+                agent_role: "scriptwriter",
+                task_type: "draft",
+                status: "failed",
+                recovery_state: "dead_letter"
+              }] };
+            }
+          };
+        }
+      };
+    }
+  };
+
+  const response = await handleOwnerCompanionChatRoute(
+    makeRequest(PATH, "POST", { message: "گزارش dead letter" }),
+    { OWNER_ACCESS_EMAIL: OWNER_EMAIL, DB: db },
+    makeAccess()
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.intent, "dead_letter");
+  assert.match(body.answer, /evt_route_safe_01/);
+  assert.equal(body.evidence.length, 1);
+  assert.equal(body.evidence[0].sourceId, "agent_task_outbox + agent_tasks");
+  assert.equal(body.evidence[0].status, "available");
+  assert.equal(body.evidence[0].recordCount, 1);
+  assert.equal(body.safety.ownerAuthenticated, true);
+  assert.equal(body.safety.readOnly, true);
+  assert.equal(body.safety.databaseWrites, false);
+  assert.equal(body.safety.taskExecution, false);
+  assert.equal(body.safety.queuePublication, false);
+  assert.equal(body.safety.providerCalls, false);
+  assert.equal(statements.length, 1);
+  assert.doesNotMatch(statements[0], /payload_json|dedupe_key|lease_token|error_text/i);
+});
+
+test("unauthorized dead-letter requests do not access the operational database", async () => {
+  let prepareCalls = 0;
+  const response = await handleOwnerCompanionChatRoute(
+    makeRequest(PATH, "POST", { message: "گزارش dead letter" }),
+    {
+      OWNER_ACCESS_EMAIL: OWNER_EMAIL,
+      DB: { prepare() { prepareCalls += 1; throw new Error("must not be reached"); } }
+    },
+    makeAccess("not-owner@example.com")
+  );
+
+  assert.equal(response.status, 403);
+  assert.equal(prepareCalls, 0);
+});
+
+test("dead-letter route fails closed and omits operational details when its source is unavailable", async () => {
+  const response = await handleOwnerCompanionChatRoute(
+    makeRequest(PATH, "POST", { message: "گزارش dead letter" }),
+    {
+      OWNER_ACCESS_EMAIL: OWNER_EMAIL,
+      DB: { prepare() { throw new Error("private database failure detail"); } }
+    },
+    makeAccess()
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.intent, "dead_letter");
+  assert.match(body.answer, /در دسترس نیست/);
+  assert.equal(body.evidence.length, 1);
+  assert.equal(body.evidence[0].status, "unavailable");
+  assert.equal(body.evidence[0].observedAt, null);
+  assert.equal(body.evidence[0].recordCount, null);
+  assert.doesNotMatch(JSON.stringify(body), /private database failure detail/);
+  assert.equal(body.safety.readOnly, true);
+  assert.equal(body.safety.databaseWrites, false);
+  assert.equal(body.safety.taskExecution, false);
+});
