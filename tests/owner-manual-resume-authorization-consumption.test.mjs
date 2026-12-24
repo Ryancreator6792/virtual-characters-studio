@@ -8,9 +8,11 @@ import { consumeFreshOwnerManualResumeAuthorization } from "../src/agents/owner-
 const now = new Date("2026-12-22T16:00:30.000Z");
 const principal = Object.freeze({ authenticated: true, type: "owner", id: "owner" });
 const task = {
-  id: 73, agent_role: "scriptwriter", status: "queued", recovery_state: "none",
+  id: 73, agent_role: "scriptwriter", task_type: "episode_outline_draft",
+  status: "queued", recovery_state: "none",
   attempts: 0, next_attempt_at: null, lease_generation: 4,
-  lease_expires_at: null, recovery_transition_id: null,
+  lease_expires_at: null, lease_token: null, stage_key: null, stage_version: null,
+  checkpoint_json: null, recovery_transition_id: null,
   created_at: "2026-12-22T15:00:00.000Z",
   updated_at: "2026-12-22T16:00:00.000Z"
 };
@@ -38,6 +40,9 @@ function makeDb({ taskOverrides = {}, expiresAt = "2026-12-22T16:10:00.000Z", re
                   issued_at: "2026-12-22T16:00:00.000Z", expires_at: expiresAt,
                   revoked_at: revokedAt, consumed_at: consumedAt
                 };
+              }
+              if (sql.includes("SELECT id, agent_role, task_type")) {
+                return { ...currentTask, has_lease_token: currentTask.lease_token ? 1 : 0 };
               }
               if (sql.includes("SELECT id, status, recovery_state, lease_generation, updated_at")) {
                 return { id: currentTask.id, status: currentTask.status,

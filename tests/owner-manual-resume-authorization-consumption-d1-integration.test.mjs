@@ -47,12 +47,17 @@ async function createDatabase(name, { expiresAt = EXPIRES } = {}) {
     CREATE TABLE agent_tasks (
       id INTEGER PRIMARY KEY,
       agent_role TEXT NOT NULL,
+      task_type TEXT NOT NULL,
       status TEXT NOT NULL,
       recovery_state TEXT NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 0,
       next_attempt_at TEXT,
       lease_generation INTEGER NOT NULL DEFAULT 0,
+      lease_token TEXT,
       lease_expires_at TEXT,
+      stage_key TEXT,
+      stage_version TEXT,
+      checkpoint_json TEXT,
       recovery_transition_id TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -101,9 +106,9 @@ async function createDatabase(name, { expiresAt = EXPIRES } = {}) {
   await DB.batch(splitSqlStatements(migration).map(statement => DB.prepare(statement)));
   await DB.prepare(`
     INSERT INTO agent_tasks (
-      id, agent_role, status, recovery_state, attempts, lease_generation,
+      id, agent_role, task_type, status, recovery_state, attempts, lease_generation,
       created_at, updated_at
-    ) VALUES (73, 'scriptwriter', 'queued', 'none', 0, 4, ?, ?)
+    ) VALUES (73, 'scriptwriter', 'episode_outline_draft', 'queued', 'none', 0, 4, ?, ?)
   `).bind("2026-12-22T15:00:00.000Z", "2026-12-22T16:00:00.000Z").run();
   const inspection = await inspectDurableTaskRecovery({ db: DB, taskId: 73, now: NOW });
   assert.equal(inspection.evidence.verified, true);

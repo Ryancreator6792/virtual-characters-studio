@@ -6,9 +6,10 @@ const now = "2026-12-22T14:00:00.000Z";
 const taskId = 9;
 const auditId = "a".repeat(32);
 const baseTask = {
-  id: taskId, agent_role: "system_observer", status: "failed",
-  recovery_state: "awaiting_reconciliation", attempts: 2, next_attempt_at: null,
-  lease_generation: 2, lease_expires_at: null, recovery_transition_id: auditId,
+  id: taskId, agent_role: "system_observer", task_type: "system_health_check", status: "failed",
+  recovery_state: "awaiting_reconciliation", attempts: 1, next_attempt_at: null,
+  lease_generation: 2, lease_expires_at: null, lease_token: null, has_lease_token: 0,
+  recovery_transition_id: auditId, stage_key: null, stage_version: null, checkpoint_json: null,
   created_at: "2026-12-22T13:00:00.000Z", updated_at: "2026-12-22T13:02:00.000Z"
 };
 const effect = {
@@ -86,7 +87,7 @@ test("reports an unknown effect requiring owner review and never exposes lease c
   assert.equal(result.reconciliationLease.active, true);
   assert.equal(JSON.stringify(result).includes("secret-should-never-be-selected"), false);
   assert.equal(h.calls.every(sql => /^SELECT\b/i.test(sql)), true);
-  assert.equal(h.calls.some(sql => /lease_token/i.test(sql)), false);
+  assert.equal(h.calls.some(sql => /,\s*lease_token\s*,/i.test(sql)), false);
 });
 
 test("expired or absent reconciliation lease leaves the task awaiting owner review", async () => {
@@ -139,3 +140,39 @@ test("rejects invalid task identifiers and timestamps before querying", async ()
 });
 
 console.log("Durable recovery inspection tests passed.");
+
+
+test("reports checkpoint identity and digest without returning checkpoint contents", async () => {
+  const secretBody = JSON.stringify({ internalCursor: "must-not-be-exposed" });
+  const h = harness({
+    task: {
+      ...baseTask,
+      stage_key: "observer-snapshot",
+      stage_version: "1",
+      checkpoint_json: secretBody
+    }
+  });
+  const result = await inspectDurableTaskRecovery({ db: h.db, taskId, now });
+  assert.equal(result.task.checkpoint.present, true);
+  assert.equal(result.task.checkpoint.valid, true);
+  assert.equal(result.task.checkpoint.stageKey, "observer-snapshot");
+  assert.equal(result.task.checkpoint.stageVersion, "1");
+  assert.match(result.task.checkpoint.digest, /^[0-9a-f]{64}$/);
+  assert.equal(JSON.stringify(result).includes("must-not-be-exposed"), false);
+  assert.equal(result.task.lease.hasToken, false);
+});
+
+test("marks malformed checkpoint metadata invalid without exposing its body", async () => {
+  const h = harness({
+    task: {
+      ...baseTask,
+      stage_key: null,
+      stage_version: "1",
+      checkpoint_json: "{invalid"
+    }
+  });
+  const result = await inspectDurableTaskRecovery({ db: h.db, taskId, now });
+  assert.equal(result.task.checkpoint.present, true);
+  assert.equal(result.task.checkpoint.valid, false);
+  assert.equal(result.task.checkpoint.digest, null);
+});
