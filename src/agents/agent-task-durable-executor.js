@@ -133,7 +133,7 @@ export async function runAllowlistedDurableAgentTask({
     return { executed: false, reason: "agent_mismatch", task: existingTask };
   }
 
-  const allowedAgentId = DURABLE_EXECUTOR_ALLOWLIST[existingTask.taskType];
+  const allowedAgentId = DURABLE_AGENT_TASK_ALLOWLIST[existingTask.taskType];
   if (!allowedAgentId || allowedAgentId !== safeAgentId) {
     return { executed: false, reason: "durable_executor_task_not_allowlisted", task: existingTask };
   }
@@ -317,7 +317,7 @@ export async function runAllowlistedDurableAgentTask({
 }
 
 export function getDurableExecutorAllowlist() {
-  return Object.entries(DURABLE_EXECUTOR_ALLOWLIST).map(([taskType, agentId]) => ({
+  return Object.entries(DURABLE_AGENT_TASK_ALLOWLIST).map(([taskType, agentId]) => ({
     taskType,
     agentId
   }));
