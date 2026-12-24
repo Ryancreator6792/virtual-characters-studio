@@ -19,7 +19,7 @@ function canonicalInspectionDigestInput(inspection) {
   // non-deterministic metadata) from silently changing the authorization tuple.
   return JSON.stringify({
     // Version the tuple so future schema changes cannot silently collide.
-    schema: "owner-manual-resume-inspection:v1",
+    schema: "owner-manual-resume-inspection:v2",
     taskId: inspection.taskId,
     // observedAt, classification, lease.active, approvals.pendingCount and
     // report section timestamps are time-derived observations, not identity.
@@ -37,6 +37,7 @@ function canonicalInspectionDigestInput(inspection) {
       effectCount: inspection.evidence.effectCount,
       auditCount: inspection.evidence.auditCount,
       unknownEffectCount: inspection.evidence.unknownEffectCount,
+      effects: inspection.evidence.effects,
       issues: inspection.evidence.issues,
       fingerprintInput: inspection.evidence.fingerprintInput
     },
