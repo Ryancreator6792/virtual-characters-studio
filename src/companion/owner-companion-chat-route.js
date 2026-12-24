@@ -404,7 +404,7 @@ export async function handleOwnerCompanionChatRoute(request, env, access) {
     });
   }
 
-  if (!env?.DB || typeof env.DB.prepare !== "function") {
+  if (intent !== "agents" && (!env?.DB || typeof env.DB.prepare !== "function")) {
     return jsonResponse({ error: "Operations database is unavailable." }, 503);
   }
 
