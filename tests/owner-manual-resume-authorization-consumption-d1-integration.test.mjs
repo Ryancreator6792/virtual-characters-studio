@@ -89,8 +89,8 @@ async function createDatabase(name, { expiresAt = EXPIRES } = {}) {
       expires_at TEXT NOT NULL, consumed_at TEXT, revoked_at TEXT, created_at TEXT NOT NULL
     );
     CREATE TABLE owner_reconciliation_resolution_commits (
-      approval_id TEXT PRIMARY KEY, task_id INTEGER NOT NULL, resolution TEXT NOT NULL,
-      lease_generation INTEGER NOT NULL, committed_at TEXT NOT NULL
+      approval_id TEXT PRIMARY KEY, task_id INTEGER NOT NULL, effect_id INTEGER NOT NULL,
+      resolution TEXT NOT NULL, lease_generation INTEGER NOT NULL, committed_at TEXT NOT NULL
     );
   `;
   await DB.batch(splitSqlStatements(schema).map(statement => DB.prepare(statement)));
