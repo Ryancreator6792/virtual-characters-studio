@@ -99,6 +99,32 @@ test("identity mismatch is skipped before any mutation", async () => {
   assert.equal(h.calls.execute.length, 0);
 });
 
+test("a preflight read failure prevents every recovery and execution mutation", async () => {
+  const calls = { recover: 0, execute: 0 };
+  let loads = 0;
+  const loadTask = async ({ taskId }) => {
+    loads += 1;
+    if (taskId === 2) throw new Error("simulated task read failure");
+    return task({ id: taskId, status: "processing" });
+  };
+
+  await assert.rejects(coordinateDurableTaskRecoveryBatch({
+    db,
+    candidates: [
+      { taskId: 1, agentId: "system_observer" },
+      { taskId: 2, agentId: "system_observer" }
+    ],
+    loadTask,
+    recoverExpired: async () => { calls.recover += 1; return { recovered: true }; },
+    executeTask: async () => { calls.execute += 1; return { executed: true }; },
+    now
+  }), /simulated task read failure/);
+
+  assert.equal(loads, 2);
+  assert.equal(calls.recover, 0);
+  assert.equal(calls.execute, 0);
+});
+
 test("duplicate IDs and oversized batches are rejected before task loading", async () => {
   let loads = 0;
   const loadTask = async () => { loads += 1; return task(); };
