@@ -5,9 +5,11 @@ import { issueFreshOwnerManualResumeAuthorization } from "../src/agents/owner-ma
 
 const now = new Date("2026-12-22T16:00:30.000Z");
 const task = {
-  id: 73, agent_role: "scriptwriter", status: "queued", recovery_state: "none",
+  id: 73, agent_role: "scriptwriter", task_type: "episode_outline_draft",
+  status: "queued", recovery_state: "none",
   attempts: 0, next_attempt_at: null, lease_generation: 4,
-  lease_expires_at: null, recovery_transition_id: null,
+  lease_expires_at: null, lease_token: null, stage_key: null, stage_version: null,
+  checkpoint_json: null, recovery_transition_id: null,
   created_at: "2026-12-22T15:00:00.000Z",
   updated_at: "2026-12-22T16:00:00.000Z"
 };
