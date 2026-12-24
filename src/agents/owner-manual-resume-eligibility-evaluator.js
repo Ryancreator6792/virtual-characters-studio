@@ -160,6 +160,9 @@ export function evaluateOwnerManualResumeEligibility({ inspection, now = Date.no
       inspection.approvals.pendingCount !== 0) {
     return deny("approval_unresolved");
   }
+  if (inspection.approvals.records.some(item => !item?.consumedAt && !item?.revokedAt)) {
+    return deny("approval_unresolved");
+  }
   for (const item of inspection.approvals.records) {
     if (!item || typeof item.approvalId !== "string" || !item.approvalId ||
         !validTimestamp(item.expiresAt) ||
