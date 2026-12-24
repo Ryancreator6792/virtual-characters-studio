@@ -1,4 +1,5 @@
 import { runObserverChecks } from "../agents/observer-checks.js";
+import { listAgents } from "../agents/agent-registry.js";
 import { getPrioritizedAgentTaskQueue } from "../agents/agent-task-queue-store.js";
 import { getAIBudgetReport } from "../ai/budget-report.js";
 import { getDeadLetterAgentTaskOutboxReport } from "../agents/agent-task-outbox-dispatch-store.js";
@@ -174,8 +175,6 @@ export function buildAnswer(intent, sections, locale) {
 
   if (intent === "health") {
     evidence.push(buildEvidenceRecord({ label: "System Observer", sourceId: "system_observer", section: observer, sourceType: "runtime_observer", recordCount: Array.isArray(observer?.data?.findings) ? observer.data.findings.length : null }));
-    evidence.push(buildEvidenceRecord({ label: "Agent queue", sourceId: "agent_task_queue", section: queue, sourceType: "database_read", recordCount: Array.isArray(queue?.data?.tasks) ? queue.data.tasks.length : null }));
-    evidence.push(buildEvidenceRecord({ label: "AI budgets", sourceId: "ai_budget_report", section: budget, sourceType: "database_read", recordCount: Array.isArray(budget?.data?.budgets) ? budget.data.budgets.length : null }));
     if (!observer?.data) {
       return { answer: fa
         ? "اطلاعات سلامت از Observer در دسترس نیست؛ بنابراین نمی‌توانم وضعیت کلی را تأیید کنم. لطفاً بعداً دوباره بررسی کن."
@@ -290,9 +289,14 @@ const NOT_REQUESTED_EVIDENCE = Object.freeze({
 export async function loadOwnerCompanionEvidence(intent, env) {
   const db = env?.DB;
   const [observer, queue, budget, deadLetter] = await Promise.all([
-    intent === "health" || intent === "agents"
+    intent === "health"
       ? readEvidenceSection(() => runObserverChecks({ env }))
-      : Promise.resolve(NOT_REQUESTED_EVIDENCE),
+      : intent === "agents"
+        ? readEvidenceSection(() => ({
+            generatedAt: new Date().toISOString(),
+            operations: { agentRegistry: { agents: listAgents() } }
+          }))
+        : Promise.resolve(NOT_REQUESTED_EVIDENCE),
     intent === "queue"
       ? readEvidenceSection(() => getPrioritizedAgentTaskQueue({ db, limit: 20 }))
       : Promise.resolve(NOT_REQUESTED_EVIDENCE),
