@@ -678,7 +678,7 @@ test("Worker Queue adapter retries an interrupted inbox reservation and reclaims
         async run() {
           if (
             failNextTaskClaim &&
-            /UPDATE\\s+agent_tasks\\s+SET\\s+status\\s*=\\s*'processing'/i.test(sql)
+            sql.trimStart().startsWith("UPDATE agent_tasks") && sql.includes("status = 'processing'")
           ) {
             failNextTaskClaim = false;
             throw new Error("simulated Worker interruption during durable task claim");
