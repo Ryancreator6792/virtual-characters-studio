@@ -847,3 +847,91 @@ test("recovers a completed durable task when Inbox completion persistence fails"
   assert.equal(finalInbox.outcome, "task_not_queued");
   native.close();
 });
+
+
+test("acknowledges Queue redelivery when Inbox completion committed but its response was lost", async () => {
+  const { native, db } = setup();
+  const envelope = seedDispatch(native, {
+    taskType: "agent_registry_snapshot"
+  });
+  let loseInboxCompletionResponse = true;
+  const ambiguousDb = {
+    prepare(sql) {
+      const statement = db.prepare(sql);
+      return {
+        bind(...values) {
+          statement.bind(...values);
+          return this;
+        },
+        first() {
+          return statement.first();
+        },
+        async run() {
+          const isInboxCompletion =
+            /UPDATE\s+agent_task_queue_inbox\s+SET\s+state\s*=\s*'processed'/i.test(sql);
+          const result = await statement.run();
+          if (loseInboxCompletionResponse && isInboxCompletion) {
+            loseInboxCompletionResponse = false;
+            throw new Error("simulated lost D1 response after Inbox completion commit");
+          }
+          return result;
+        }
+      };
+    }
+  };
+  const handleQueueBatch = createTrustedDurableQueueWorkerEventHandler({
+    env: { DB: ambiguousDb },
+    clock: () => fixedNow,
+    now: () => fixedNow,
+    retryDelaySeconds: 43
+  });
+
+  const firstDelivery = queueMessage(envelope);
+  const firstResult = await handleQueueBatch({ messages: [firstDelivery] });
+  assert.deepEqual(firstResult, {
+    received: 1,
+    acknowledged: 0,
+    retried: 1
+  });
+  assert.deepEqual(firstDelivery.calls, [["retry", { delaySeconds: 43 }]]);
+
+  const committedInbox = native.prepare(
+    "SELECT state, attempt_count, lease_token, outcome FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(envelope.eventId);
+  assert.equal(committedInbox.state, "processed");
+  assert.equal(committedInbox.attempt_count, 1);
+  assert.equal(committedInbox.lease_token, null);
+  assert.equal(committedInbox.outcome, "executed");
+
+  const completedTask = native.prepare(
+    "SELECT status, attempts, output_data FROM agent_tasks WHERE id = ?"
+  ).get(envelope.taskId);
+  assert.equal(completedTask.status, "completed");
+  assert.equal(completedTask.attempts, 1);
+  assert.ok(JSON.parse(completedTask.output_data).totalAgents > 0);
+
+  const redelivery = queueMessage(envelope);
+  const recoveredResult = await handleQueueBatch({ messages: [redelivery] });
+  assert.deepEqual(recoveredResult, {
+    received: 1,
+    acknowledged: 1,
+    retried: 0
+  });
+  assert.deepEqual(redelivery.calls, ["ack"]);
+
+  const finalTask = native.prepare(
+    "SELECT status, attempts, output_data FROM agent_tasks WHERE id = ?"
+  ).get(envelope.taskId);
+  assert.equal(finalTask.status, "completed");
+  assert.equal(finalTask.attempts, 1);
+  assert.deepEqual(finalTask.output_data, completedTask.output_data);
+
+  const finalInbox = native.prepare(
+    "SELECT state, attempt_count, lease_token, outcome FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(envelope.eventId);
+  assert.equal(finalInbox.state, "processed");
+  assert.equal(finalInbox.attempt_count, 1);
+  assert.equal(finalInbox.lease_token, null);
+  assert.equal(finalInbox.outcome, "executed");
+  native.close();
+});
