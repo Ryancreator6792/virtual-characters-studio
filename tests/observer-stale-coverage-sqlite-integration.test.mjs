@@ -426,3 +426,47 @@ test("System Observer marks task summary unavailable when the SQLite aggregate q
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+test("System Observer distinguishes a genuinely empty SQLite task queue from an unavailable summary", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+
+  let aiCalls = 0;
+  const report = await runObserverChecks({
+    env: {
+      DB: db,
+      AI: {
+        async run() {
+          aiCalls += 1;
+          throw new Error("System Observer must not invoke AI.");
+        }
+      }
+    }
+  });
+
+  const queue = report.operations.taskQueue;
+  assert.equal(report.systemStatus, "healthy");
+  assert.equal(report.mode, "read_only");
+  assert.equal(report.checks.find(item => item.name === "D1 database connectivity").status, "healthy");
+  assert.equal(report.checks.find(item => item.name === "Agent task queue").status, "healthy");
+  assert.equal(queue.summaryAvailable, true);
+  assert.equal(queue.totalTasks, 0);
+  assert.equal(queue.retriedTasks, 0);
+  assert.equal(queue.staleTasks, 0);
+  assert.deepEqual(queue.byStatus, []);
+  assert.deepEqual(queue.staleTaskDetails, []);
+  assert.deepEqual(queue.staleTaskDetailsCoverage, {
+    totalCount: 0,
+    returnedCount: 0,
+    hasMore: false,
+    limit: 50
+  });
+  assert.equal(
+    report.findings.some(item =>
+      item.source === "agent_tasks" || item.source === "agent_performance"
+    ),
+    false
+  );
+  assert.equal(aiCalls, 0);
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
