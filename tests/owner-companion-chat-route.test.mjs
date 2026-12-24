@@ -450,6 +450,67 @@ test("queue intent reads only the bounded prioritized task queue", async () => {
   assert.equal(sections.deadLetter.status, "not_requested");
 });
 
+test("agents intent reads only the in-memory agent registry", async () => {
+  let prepareCalls = 0;
+  const sections = await loadOwnerCompanionEvidence("agents", {
+    DB: {
+      prepare() {
+        prepareCalls += 1;
+        throw new Error("agent registry reads must not query D1");
+      }
+    }
+  });
+
+  const agents = sections.observer.data.operations.agentRegistry.agents;
+  assert.equal(prepareCalls, 0);
+  assert.equal(sections.observer.status, "available");
+  assert.ok(Array.isArray(agents));
+  assert.ok(agents.length > 0);
+  assert.equal(sections.queue.status, "not_requested");
+  assert.equal(sections.budget.status, "not_requested");
+  assert.equal(sections.deadLetter.status, "not_requested");
+});
+
+test("authenticated agents route works without a D1 binding", async () => {
+  const response = await handleOwnerCompanionChatRoute(
+    makeRequest(PATH, "POST", { message: "فهرست ایجنت‌ها" }),
+    { OWNER_ACCESS_EMAIL: OWNER_EMAIL },
+    makeAccess()
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.intent, "agents");
+  assert.equal(body.evidence.length, 1);
+  assert.equal(body.evidence[0].sourceId, "system_observer.agent_registry");
+  assert.equal(body.evidence[0].status, "available");
+  assert.match(body.answer, /Registered:|تعداد ثبت‌شده/);
+  assert.equal(body.safety.readOnly, true);
+  assert.equal(body.safety.databaseWrites, false);
+});
+
+test("health answer cites only the Observer report it requested", () => {
+  const observedAt = "2026-12-24T08:00:00.000Z";
+  const result = buildAnswer("health", {
+    observer: {
+      status: "available",
+      observedAt,
+      data: {
+        systemStatus: "healthy",
+        generatedAt: observedAt,
+        checks: [],
+        findings: []
+      }
+    },
+    queue: { status: "not_requested", data: null, observedAt: null },
+    budget: { status: "not_requested", data: null, observedAt: null }
+  }, "fa");
+
+  assert.equal(result.evidence.length, 1);
+  assert.equal(result.evidence[0].sourceId, "system_observer");
+  assert.equal(result.evidence[0].status, "available");
+});
+
 test("budget intent reads only the AI budget report", async () => {
   const statements = [];
   const db = {
