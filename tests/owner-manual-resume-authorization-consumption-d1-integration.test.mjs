@@ -343,3 +343,56 @@ test("real local D1 owner route consumes once, rejects replay, and never resumes
     await mf.dispose();
   }
 });
+
+
+test("real local D1 owner route revokes once, rejects replay, and never changes task execution state", async () => {
+  const { mf, DB } = await createDatabase("manual-resume-local-d1-owner-revoke-route", {
+    expiresAt: new Date(Date.now() + 5 * 60_000).toISOString()
+  });
+  try {
+    const { default: worker } = await import("../src/entry.js");
+    const makeRequest = () => new Request(
+      "https://vcs.example.workers.dev/api/companion/owner/manual-resume-authorizations/revoke",
+      {
+        method: "POST",
+        headers: {
+          Origin: "https://vcs.example.workers.dev",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        body: JSON.stringify({ authorizationId: AUTH_ID, taskId: 73 })
+      }
+    );
+    const env = { DB, OWNER_ACCESS_EMAIL: "owner@example.com" };
+    const context = { access: { async getIdentity() { return { email: "owner@example.com" }; } } };
+    const before = await state(DB);
+
+    const first = await worker.fetch(makeRequest(), env, context);
+    const firstBody = await first.json();
+    assert.equal(first.status, 200);
+    assert.equal(firstBody.success, true);
+    assert.equal(firstBody.auditRecorded, true);
+    assert.equal(firstBody.authorization.authorizationId, AUTH_ID);
+    assert.deepEqual(firstBody.safety, {
+      ownerAuthenticated: true,
+      authorizationRevoked: true,
+      taskChanged: false,
+      taskExecution: false
+    });
+
+    const replay = await worker.fetch(makeRequest(), env, context);
+    const replayBody = await replay.json();
+    assert.equal(replay.status, 409);
+    assert.equal(replayBody.reason, "authorization_not_current");
+    assert.equal(replayBody.safety.authorizationRevoked, false);
+    assert.equal(replayBody.safety.taskExecution, false);
+
+    const after = await state(DB);
+    assert.equal(after.revokedEvents, 1);
+    assert.equal(after.consumedEvents, 0);
+    assert.ok(after.authorization.revoked_at);
+    assert.equal(after.authorization.consumed_at, null);
+    assert.deepEqual(after.task, before.task);
+  } finally {
+    await mf.dispose();
+  }
+});
