@@ -774,7 +774,7 @@ test("recovers a completed durable task when Inbox completion persistence fails"
         async run() {
           if (
             failInboxCompletion &&
-            /UPDATE\\s+agent_task_queue_inbox\\s+SET\\s+state\\s*=\\s*'processed'/i.test(sql)
+            /UPDATE\s+agent_task_queue_inbox\s+SET\s+state\s*=\s*'processed'/i.test(sql)
           ) {
             failInboxCompletion = false;
             throw new Error("simulated interruption after durable task completion");
