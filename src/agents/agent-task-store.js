@@ -40,6 +40,7 @@ const TASK_SUMMARY_SQL = `
 const STALE_TASK_DETAILS_SQL = `
   SELECT
     id,
+    COUNT(*) OVER() AS total_count,
     agent_role AS agent_id,
     task_type,
     status,
@@ -267,7 +268,7 @@ export async function getStaleAgentTaskDetails({ db } = {}) {
     throw new Error("Invalid stale agent task query result.");
   }
 
-  return result.results.map(row => ({
+  const items = result.results.map(row => ({
     taskId: normalizeCount(row.id),
     agentId: normalizeSafeText(row.agent_id, 128),
     taskType: normalizeSafeText(row.task_type, 128),
@@ -279,4 +280,15 @@ export async function getStaleAgentTaskDetails({ db } = {}) {
     task.taskId > 0 &&
     (task.status === "queued" || task.status === "processing")
   );
+  const totalCount = result.results.length > 0
+    ? normalizeCount(result.results[0].total_count ?? result.results.length)
+    : 0;
+
+  return {
+    items,
+    totalCount,
+    returnedCount: items.length,
+    hasMore: totalCount > items.length,
+    limit: STALE_TASK_DETAILS_LIMIT
+  };
 }
