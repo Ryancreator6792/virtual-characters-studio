@@ -210,9 +210,11 @@ test("filters invalid IDs and unsupported task statuses", async () => {
 
   const details = await getStaleAgentTaskDetails({ db });
 
-  assert.equal(details.length, 1);
-  assert.equal(details[0].taskId, 14);
-  assert.equal(details[0].status, "processing");
+  assert.equal(details.items.length, 1);
+  assert.equal(details.totalCount, 3);
+  assert.equal(details.returnedCount, 1);
+  assert.equal(details.items[0].taskId, 14);
+  assert.equal(details.items[0].status, "processing");
 });
 
 test("normalizes and limits safe text fields", async () => {
@@ -230,9 +232,9 @@ test("normalizes and limits safe text fields", async () => {
 
   const details = await getStaleAgentTaskDetails({ db });
 
-  assert.equal(details[0].agentId.length, 128);
-  assert.equal(details[0].taskType.length, 128);
-  assert.equal(details[0].agentId.startsWith(" "), false);
+  assert.equal(details.items[0].agentId.length, 128);
+  assert.equal(details.items[0].taskType.length, 128);
+  assert.equal(details.items[0].agentId.startsWith(" "), false);
 });
 
 test("rejects missing database and hides database errors", async () => {
