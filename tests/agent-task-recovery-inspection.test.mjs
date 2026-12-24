@@ -52,7 +52,7 @@ function harness(overrides = {}) {
             },
             async all() {
               if (normalized.includes("FROM agent_task_effects") && normalized.includes("SELECT id,task_id")) return { results: data.effects };
-              if (normalized.includes("FROM agent_task_effects")) return { results: data.effects.map(({id,state}) => ({id,state})) };
+              if (normalized.includes("FROM agent_task_effects")) return { results: data.effects.map(({id,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at}) => ({id,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at})) };
               if (normalized.includes("FROM agent_task_recovery_audit")) return { results: data.audits };
               if (normalized.includes("FROM agent_task_effect_events")) return { results: data.events };
               if (normalized.includes("FROM owner_reconciliation_approvals")) return { results: data.approvals };
@@ -78,6 +78,9 @@ test("reports an unknown effect requiring owner review and never exposes lease c
   assert.equal(result.executionInvoked, false);
   assert.equal(result.evidence.verified, true);
   assert.equal(result.evidence.unknownEffectCount, 1);
+  assert.deepEqual(result.evidence.effects.map(item => ({ effectId: item.effectId, state: item.state })), [
+    { effectId: 3, state: "unknown" }
+  ]);
   assert.equal(result.task.leaseGeneration, baseTask.lease_generation);
   assert.equal(result.task.recoveryTransitionId, auditId);
   assert.equal(result.reconciliationLease.active, true);
@@ -109,10 +112,13 @@ test("invalid evidence fails closed even when an approval is pending", async () 
 
 test("a durable resolution receipt is reported as committed but never resumed", async () => {
   const h = harness({ task: { ...baseTask, status: "failed", recovery_state: "awaiting_reconciliation" },
-    commits: [{ resolution: "applied", lease_generation: 4, committed_at: now }] });
+    commits: [{ effect_id: 3, resolution: "applied", lease_generation: 4, committed_at: now }] });
   const result = await inspectDurableTaskRecovery({ db: h.db, taskId, now });
   assert.equal(result.classification, "reconciliation_committed_task_not_resumed");
   assert.equal(result.commits.count, 1);
+  assert.deepEqual(result.commits.outcomes[0], {
+    effectId: 3, resolution: "applied", leaseGeneration: 4, committedAt: now
+  });
   assert.equal(result.safeToResume, false);
   assert.equal(result.executionInvoked, false);
 });
