@@ -139,7 +139,7 @@ export async function getPrioritizedAgentTaskQueue({
     limit: safeLimit,
     totalQueuedTasks,
     unattributedQueuedTasks,
-    routableQueuedTasks: Math.max(0, totalQueuedTasks - unattributedQueuedTasks),
+    queuedTasksWithNonemptyRole: Math.max(0, totalQueuedTasks - unattributedQueuedTasks),
     returnedTasks: tasks.length,
     tasks
   };
