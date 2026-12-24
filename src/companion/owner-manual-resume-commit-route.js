@@ -49,7 +49,7 @@ export async function handleOwnerManualResumeCommitRoute(request, env, access) {
   }
 
   const contentType = request.headers.get("Content-Type") || "";
-  if (!/^application\\/json(?:\\s*;\\s*charset=utf-8)?$/i.test(contentType)) {
+  if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
     return jsonResponse({ error: "Content-Type must be application/json." }, 415);
   }
 
