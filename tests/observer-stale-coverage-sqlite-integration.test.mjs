@@ -580,7 +580,7 @@ test("System Observer treats non-canonical task status casing as unrecognized", 
   assert.deepEqual(queue.byStatus.map(item => item.status), ["QUEUED"]);
   assert.ok(finding);
   assert.equal(finding.requiresHumanReview, true);
-  assert.match(finding.description, /1 task\\(s\\).*unrecognized status/i);
+  assert.match(finding.description, /1 task\(s\).*unrecognized status/i);
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
