@@ -64,7 +64,8 @@ function receiptResult(row, replayed) {
     eventId: row.event_id,
     outboxDedupeKey: row.dedupe_key,
     committedAt: row.committed_at,
-    taskResumed: true,
+    taskQueued: true,
+    taskResumed: false,
     queuePublished: false,
     taskExecution: false,
     providerInvocation: false
@@ -83,6 +84,10 @@ async function findReceipt(db, authorizationId) {
       ON outbox.event_id = event.event_id
      AND outbox.task_id = event.task_id
      AND outbox.event_type = 'agent_task_dispatch'
+    JOIN owner_manual_resume_authorization_audit audit
+      ON audit.authorization_id = authorization.authorization_id
+     AND audit.event_type = 'consumed'
+     AND audit.event_at = authorization.consumed_at
     WHERE authorization.authorization_id = ?
       AND authorization.owner_id = 'owner'
       AND authorization.scope = 'manual_resume'
