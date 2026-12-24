@@ -65,7 +65,6 @@ test("rejects malformed decision records", () => {
     null,
     {},
     { taskId: 0, taskType: "episode_outline_draft" },
-    { taskId: 1, taskType: "" },
     { taskId: "invalid", taskType: "episode_outline_draft" }
   ];
 
@@ -77,6 +76,28 @@ test("rejects malformed decision records", () => {
       /Invalid allocation decision/
     );
   }
+});
+
+test("preserves and blocks decisions with a missing task type", () => {
+  const report = evaluateAgentTaskAllocationReadiness({
+    decisions: [
+      createDecision({
+        taskType: "",
+        recommendedAgentId: "",
+        requiredCapability: "",
+        requiredTool: "",
+        requiredPermission: "",
+        eligible: false,
+        decision: "unsupported"
+      })
+    ]
+  });
+
+  assert.equal(report.summary.totalTasks, 1);
+  assert.equal(report.summary.blockedTasks, 1);
+  assert.equal(report.decisions[0].readiness, "blocked");
+  assert.equal(report.decisions[0].readyForAssignment, false);
+  assert.equal(report.decisions[0].reason, "missing_task_type");
 });
 
 test("marks an eligible Scriptwriter decision ready for manual review", () => {

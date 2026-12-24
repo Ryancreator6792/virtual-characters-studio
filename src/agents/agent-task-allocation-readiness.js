@@ -27,8 +27,7 @@ function normalizeDecision(item) {
 
   if (
     !Number.isSafeInteger(taskId) ||
-    taskId < 1 ||
-    !taskType
+    taskId < 1
   ) {
     return null;
   }
@@ -59,6 +58,15 @@ function normalizeDecision(item) {
 }
 
 function evaluateDecision(decision, rulesMap) {
+  if (!decision.taskType) {
+    return {
+      ...decision,
+      readiness: "blocked",
+      readyForAssignment: false,
+      reason: "missing_task_type"
+    };
+  }
+
   const rule = rulesMap.get(decision.taskType);
 
   if (!rule) {
