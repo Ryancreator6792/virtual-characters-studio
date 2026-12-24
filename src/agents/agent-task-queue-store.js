@@ -10,7 +10,14 @@ const PRIORITIZED_QUEUE_SQL = `
     status,
     priority,
     attempts,
-    created_at
+    created_at,
+    COUNT(*) OVER() AS total_queued_tasks,
+    SUM(
+      CASE
+        WHEN TRIM(COALESCE(agent_role, '')) = '' THEN 1
+        ELSE 0
+      END
+    ) OVER() AS unattributed_queued_tasks
   FROM agent_tasks
   WHERE status = 'queued'
   ORDER BY
@@ -99,6 +106,12 @@ export async function getPrioritizedAgentTaskQueue({
     throw new Error("Invalid prioritized agent task queue result.");
   }
 
+  const totalQueuedTasks = result.results.length > 0
+    ? normalizeCount(result.results[0].total_queued_tasks)
+    : 0;
+  const unattributedQueuedTasks = result.results.length > 0
+    ? normalizeCount(result.results[0].unattributed_queued_tasks)
+    : 0;
   const tasks = result.results.map(row => ({
     taskId: normalizeCount(row.id),
     agentId: normalizeText(row.agent_id),
@@ -124,6 +137,9 @@ export async function getPrioritizedAgentTaskQueue({
       automaticPriorityChanges: false
     },
     limit: safeLimit,
+    totalQueuedTasks,
+    unattributedQueuedTasks,
+    routableQueuedTasks: Math.max(0, totalQueuedTasks - unattributedQueuedTasks),
     returnedTasks: tasks.length,
     tasks
   };
