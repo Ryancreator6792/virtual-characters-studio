@@ -349,6 +349,22 @@ export async function runObserverChecks({ env } = {}) {
 
       evaluationStatus = "healthy";
 
+      if (agentEvaluation.summary.notEvaluatedAgents > 0) {
+        findings.push({
+          severity: "info",
+          source: "agent_performance_coverage",
+          title: "Agent performance evaluation coverage is bounded",
+          description:
+            String(agentEvaluation.summary.notEvaluatedAgents) +
+            " of " + String(agentEvaluation.summary.totalAgents) +
+            " agent(s) were not evaluated because the detailed evaluation set is capped at " +
+            String(agentEvaluation.summary.returnedAgentCount) +
+            ". Aggregate task totals remain complete; omitted agents are not ranked.",
+          detectedAt: generatedAt,
+          requiresHumanReview: false
+        });
+      }
+
       if (agentEvaluation.summary.agentsNeedingReview > 0) {
         findings.push({
           severity: "warning",
