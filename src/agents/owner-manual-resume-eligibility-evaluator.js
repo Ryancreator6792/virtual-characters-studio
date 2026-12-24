@@ -57,12 +57,16 @@ export function evaluateOwnerManualResumeEligibility({ inspection, now = Date.no
       (task.lease.expiresAt !== null && Date.parse(task.lease.expiresAt) > currentTime)) {
     return deny("execution_lease_present_or_active");
   }
-  if (inspection.reconciliationLease.active !== false ||
-      typeof inspection.reconciliationLease.present !== "boolean" ||
-      (inspection.reconciliationLease.present &&
-        (!validTimestamp(inspection.reconciliationLease.expiresAt) ||
-         Date.parse(inspection.reconciliationLease.expiresAt) > currentTime)) ||
-      (!inspection.reconciliationLease.present && inspection.reconciliationLease.expiresAt !== null)) {
+  const reconciliationLease = inspection.reconciliationLease;
+  if (reconciliationLease.active !== false ||
+      typeof reconciliationLease.present !== "boolean" ||
+      (reconciliationLease.actorId !== null &&
+        (typeof reconciliationLease.actorId !== "string" || !reconciliationLease.actorId)) ||
+      (reconciliationLease.expiresAt !== null && !validTimestamp(reconciliationLease.expiresAt)) ||
+      (reconciliationLease.expiresAt !== null && Date.parse(reconciliationLease.expiresAt) > currentTime) ||
+      (reconciliationLease.actorId !== null && reconciliationLease.expiresAt === null) ||
+      (!reconciliationLease.present &&
+        (reconciliationLease.actorId !== null || reconciliationLease.expiresAt !== null))) {
     return deny("reconciliation_lease_active_or_inconsistent");
   }
 
@@ -98,6 +102,7 @@ export function evaluateOwnerManualResumeEligibility({ inspection, now = Date.no
       ? "checkpoint_contract_requires_separate_validation"
       : "checkpoint_resume_not_registered");
   }
+  if (checkpoint.present !== false) return deny("checkpoint_metadata_inconsistent");
   if (checkpoint.stageKey !== null || checkpoint.stageVersion !== null ||
       checkpoint.digest !== null) {
     return deny("checkpoint_metadata_inconsistent");
