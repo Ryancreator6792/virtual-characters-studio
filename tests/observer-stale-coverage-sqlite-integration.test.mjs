@@ -127,3 +127,79 @@ test("System Observer preserves complete stale totals when SQLite detail output 
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+
+test("System Observer counts queued and processing stale tasks independently in real SQLite", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  const insert = sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (let id = 1; id <= 73; id += 1) {
+    const queued = id <= 37;
+    const createdAt = queued
+      ? "2020-01-01 00:00:00"
+      : "2026-12-24 00:00:00";
+    const startedAt = queued ? null : "2020-01-01 00:00:00";
+    insert.run(
+      id,
+      id % 2 === 0 ? "scriptwriter" : "production_manager",
+      queued ? "story_draft" : "production_plan",
+      queued ? "queued" : "processing",
+      1,
+      createdAt,
+      startedAt,
+      null
+    );
+  }
+
+  insert.run(
+    74,
+    "scriptwriter",
+    "fresh_queued",
+    "queued",
+    1,
+    "2099-01-01 00:00:00",
+    null,
+    null
+  );
+  insert.run(
+    75,
+    "production_manager",
+    "fresh_processing",
+    "processing",
+    1,
+    "2026-12-24 00:00:00",
+    "2099-01-01 00:00:00",
+    null
+  );
+
+  const report = await runObserverChecks({
+    env: {
+      DB: db,
+      AI: { async run() { throw new Error("AI must remain unused."); } }
+    }
+  });
+
+  const queue = report.operations.taskQueue;
+  assert.equal(queue.totalTasks, 75);
+  assert.equal(queue.staleTasks, 73);
+  assert.equal(queue.staleTaskDetailsCoverage.totalCount, 73);
+  assert.equal(queue.staleTaskDetails.length, 50);
+
+  const queued = queue.byStatus.find(item => item.status === "queued");
+  const processing = queue.byStatus.find(item => item.status === "processing");
+  assert.equal(queued.taskCount, 38);
+  assert.equal(queued.staleTasks, 37);
+  assert.equal(processing.taskCount, 37);
+  assert.equal(processing.staleTasks, 36);
+
+  assert.equal(
+    queue.staleTaskDetails.some(item => item.taskId === 74 || item.taskId === 75),
+    false
+  );
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});
