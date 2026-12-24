@@ -261,6 +261,33 @@ test("does not claim a task type outside the durable allowlist", async () => {
   native.close();
 });
 
+test("missing durable handler is rejected without claiming or consuming an attempt", async () => {
+  const { native, db, loadTask } = setup();
+
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {},
+    now: fixedNow
+  });
+
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "durable_executor_handler_unavailable");
+
+  const row = native.prepare(
+    "SELECT status, attempts, lease_token, lease_generation FROM agent_tasks WHERE id = 1"
+  ).get();
+
+  assert.equal(row.status, "queued");
+  assert.equal(row.attempts, 0);
+  assert.equal(row.lease_token, null);
+  assert.equal(row.lease_generation, 0);
+
+  native.close();
+});
+
 test("agent mismatch is rejected before a durable lease is claimed", async () => {
   const { native, db, loadTask } = setup();
   const result = await runAllowlistedDurableAgentTask({
