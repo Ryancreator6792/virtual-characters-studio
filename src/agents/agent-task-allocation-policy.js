@@ -116,7 +116,7 @@ function normalizeTask(task) {
     128
   );
 
-  if (!taskId || !taskType) {
+  if (!taskId) {
     return null;
   }
 
@@ -133,6 +133,20 @@ function normalizeTask(task) {
 }
 
 function evaluateTask(task) {
+  if (!task.taskType) {
+    return {
+      ...task,
+      recommendedAgentId: null,
+      requiredCapability: null,
+      requiredTool: null,
+      requiredPermission: null,
+      decision: "unsupported",
+      eligible: false,
+      requiresOwnerApproval: false,
+      reason: "missing_task_type"
+    };
+  }
+
   const rule = TASK_ALLOCATION_RULES[task.taskType];
 
   if (!rule) {
