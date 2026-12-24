@@ -50,7 +50,7 @@ function candidate(overrides = {}) {
         resolvedAt: timestamp
       }]
     },
-    reconciliationLease: { present: false, active: false, expiresAt: null },
+    reconciliationLease: { present: false, active: false, actorId: null, generation: null, expiresAt: null },
     approvals: { pendingCount: 0, records: [] },
     commits: { count: 0, outcomes: [] },
     ...overrides
@@ -218,3 +218,13 @@ test("rejects unresolved or contradictory approvals", () => {
 });
 
 console.log("Owner manual resume eligibility evaluator tests passed.");
+
+
+test("accepts a released reconciliation lease record with no live holder", () => {
+  const inspection = candidate({
+    reconciliationLease: {
+      present: true, active: false, actorId: null, generation: 4, expiresAt: null
+    }
+  });
+  assert.equal(evaluateOwnerManualResumeEligibility({ inspection, now }).policyEligible, true);
+});
