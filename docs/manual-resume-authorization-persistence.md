@@ -14,6 +14,8 @@ Each record binds the verified owner principal, one task ID, the fixed manual_re
 - This authorization cannot replace an owner reconciliation approval.
 
 ## Explicit non-capabilities
-Consuming an authorization only records that the one-time manual authorization was used. It does not resume or retry a task, change task state, acquire or release a lease, enqueue Queue/Cron work, invoke a provider, or deploy anything. No route, Worker entrypoint, Owner Companion permission, or execution allowlist is added.
+Consuming an authorization only records that the one-time manual authorization was used. Revocation only records a terminal revoked state. Neither operation resumes or retries a task, changes task state, acquires or releases a task lease, enqueues Queue/Cron work, invokes a provider, or deploys anything. Owner-only same-origin issue, consume, and revoke routes are exposed through the existing Worker entrypoint; no task-execution route, Owner Companion permission grant, or execution allowlist is added.
+
+The revocation route is `POST /api/companion/owner/manual-resume-authorizations/revoke` with an exact JSON body containing `authorizationId` and `taskId`. It resolves the persisted inspection digest server-side, requires the verified Cloudflare Access owner identity, and records the revocation plus append-only audit receipt atomically. Unknown, expired, consumed, or already revoked authorizations fail closed.
 
 Migration 0016_manual_resume_authorization.sql is repository-only. Applying it to any remote D1 database requires separate explicit approval and migration review.
