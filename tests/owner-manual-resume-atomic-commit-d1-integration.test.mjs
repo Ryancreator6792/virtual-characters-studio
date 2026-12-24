@@ -400,8 +400,9 @@ test("routes the real owner manual-resume atomic commit through the existing out
     });
 
     const dispatched = await dispatcher();
-    assert.equal(dispatched.processed, 1);
+    assert.equal(dispatched.processed, 2);
     assert.equal(dispatched.outcomes[0].reason, "delivered");
+    assert.equal(dispatched.outcomes[1].reason, "no_due_event");
     assert.equal(sent.length, 1);
     assert.deepEqual(sent[0], {
       eventId: committed.eventId,
