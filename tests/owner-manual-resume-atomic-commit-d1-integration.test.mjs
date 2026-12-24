@@ -384,26 +384,48 @@ test("routes the real owner manual-resume atomic commit through the existing out
     assert.equal(beforeDispatch.attempt_count, 0);
 
     const sent = [];
+    let currentTime = NOW;
+    let expireFirstDeliveryLease = true;
     const dispatcher = createNonprodAgentQueueOutboxDispatcher({
       env: {
         DB,
         AGENT_TASK_QUEUE: {
-          async send(envelope) { sent.push(envelope); }
+          async send(envelope) {
+            sent.push(envelope);
+            if (expireFirstDeliveryLease) {
+              expireFirstDeliveryLease = false;
+              currentTime = new Date(Date.parse(NOW) + 30_001).toISOString();
+            }
+          }
         }
       },
       dispatch: args => dispatchNextAgentTaskOutbox({
         ...args,
         cryptoProvider: webcrypto
       }),
-      clock: () => NOW,
+      clock: () => currentTime,
       retryRandom: () => 0.5
     });
 
-    const dispatched = await dispatcher();
-    assert.equal(dispatched.processed, 2);
-    assert.equal(dispatched.outcomes[0].reason, "delivered");
-    assert.equal(dispatched.outcomes[1].reason, "no_due_event");
+    const firstDispatch = await dispatcher();
+    assert.equal(firstDispatch.processed, 1);
+    assert.equal(firstDispatch.outcomes[0].reason, "published_ack_lost");
     assert.equal(sent.length, 1);
+
+    const afterLostAck = await DB.prepare(
+      "SELECT delivery_state, attempt_count, lease_token, lease_expires_at FROM agent_task_outbox WHERE event_id = ?"
+    ).bind(committed.eventId).first();
+    assert.equal(afterLostAck.delivery_state, "delivering");
+    assert.equal(afterLostAck.attempt_count, 1);
+    assert.ok(afterLostAck.lease_token);
+    assert.equal(afterLostAck.lease_expires_at, new Date(Date.parse(NOW) + 30_000).toISOString());
+
+    const secondDispatch = await dispatcher();
+    assert.equal(secondDispatch.processed, 2);
+    assert.equal(secondDispatch.outcomes[0].reason, "delivered");
+    assert.equal(secondDispatch.outcomes[1].reason, "no_due_event");
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1], sent[0]);
     assert.deepEqual(sent[0], {
       eventId: committed.eventId,
       taskId: TASK_ID,
@@ -420,7 +442,7 @@ test("routes the real owner manual-resume atomic commit through the existing out
       "SELECT delivery_state, attempt_count, lease_token, lease_expires_at FROM agent_task_outbox WHERE event_id = ?"
     ).bind(committed.eventId).first();
     assert.equal(afterDispatch.delivery_state, "delivered");
-    assert.equal(afterDispatch.attempt_count, 1);
+    assert.equal(afterDispatch.attempt_count, 2);
     assert.equal(afterDispatch.lease_token, null);
     assert.equal(afterDispatch.lease_expires_at, null);
 
@@ -436,21 +458,21 @@ test("routes the real owner manual-resume atomic commit through the existing out
     assert.equal(authorization.consumed_at, NOW);
     assert.equal(authorization.consumed_by, "owner");
 
-    const delivery = {
-      body: sent[0],
+    const deliveries = sent.map(envelope => ({
+      body: envelope,
       calls: [],
       async ack() { this.calls.push("ack"); },
       async retry(options) { this.calls.push(["retry", options]); }
-    };
+    }));
     const consumeQueue = createTrustedDurableQueueWorkerEventHandler({
       env: { DB },
       clock: () => NOW,
       now: () => NOW,
       retryDelaySeconds: 41
     });
-    const consumed = await consumeQueue({ messages: [delivery] });
-    assert.deepEqual(consumed, { received: 1, acknowledged: 1, retried: 0 });
-    assert.deepEqual(delivery.calls, ["ack"]);
+    const consumed = await consumeQueue({ messages: deliveries });
+    assert.deepEqual(consumed, { received: 2, acknowledged: 2, retried: 0 });
+    assert.deepEqual(deliveries.map(delivery => delivery.calls), [["ack"], ["ack"]]);
 
     const resumedTask = await DB.prepare(
       "SELECT status, recovery_state, attempts, lease_generation, output_data, lease_token, lease_expires_at FROM agent_tasks WHERE id = ?"
