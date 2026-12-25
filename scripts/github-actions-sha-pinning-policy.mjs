@@ -6,7 +6,7 @@ export const WORKFLOW_DIRECTORY = ".github/workflows";
 export function findUnpinnedActions(source, file = "<memory>") {
   const failures = [];
   for (const [index, line] of source.split(/\r?\n/).entries()) {
-    const match = line.match(/^\s*uses:\s*([^\s#]+)\s*(?:#\s*(.*))?$/);
+    const match = line.match(/^\s*(?:-\s*)?uses:\s*([^\s#]+)\s*(?:#\s*(.*))?$/);
     if (!match) continue;
     if (match[1].startsWith("./") || match[1].startsWith("docker://")) continue;
     const reference = match[1].split("@")[1] ?? "";
