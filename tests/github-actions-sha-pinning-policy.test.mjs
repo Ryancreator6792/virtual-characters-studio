@@ -32,6 +32,13 @@ test("rejects mutable version tags and reports the source line", () => {
   assert.equal(failures[0].line, 3);
 });
 
+test("rejects compact step action references", () => {
+  assert.deepEqual(
+    findUnpinnedActions("- uses: actions/checkout@v4", "workflow.yml"),
+    [{ file: "workflow.yml", line: 1, reference: "actions/checkout@v4" }],
+  );
+});
+
 test("ignores local reusable workflow and Docker action references", () => {
   assert.deepEqual(
     findUnpinnedActions([
