@@ -65,9 +65,9 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           BUNDLE="VCS-${ARCHIVE_TAG}.bundle"
-          git -C vcs.git bundle create "dist/$BUNDLE" --all
-          git -C vcs.git bundle verify "dist/$BUNDLE" | tee dist/BUNDLE-VERIFY.txt
-          git -C vcs.git bundle list-heads "dist/$BUNDLE" | sort > dist/BUNDLE-HEADS.txt
+          git -C vcs.git bundle create "$GITHUB_WORKSPACE/dist/$BUNDLE" --all
+          git -C vcs.git bundle verify "$GITHUB_WORKSPACE/dist/$BUNDLE" | tee dist/BUNDLE-VERIFY.txt
+          git -C vcs.git bundle list-heads "$GITHUB_WORKSPACE/dist/$BUNDLE" | sort > dist/BUNDLE-HEADS.txt
           git -C vcs.git show -s --format=fuller "$SNAPSHOT_SHA" > dist/SNAPSHOT-COMMIT.txt
           {
             printf 'archive_tag=%s\n' "$ARCHIVE_TAG"
