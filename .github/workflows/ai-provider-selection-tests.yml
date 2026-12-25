@@ -1,4 +1,4 @@
-
+ 
 name: AI Provider Selection Tests
 
 on:
@@ -8,7 +8,9 @@ on:
     paths:
       - "src/ai/provider-registry.js"
       - "src/ai/model-router.js"
+      - "src/ai/adapter-registry.js"
       - "tests/ai-model-router.test.mjs"
+      - "tests/ai-adapter-registry.test.mjs"
       - ".github/workflows/ai-provider-selection-tests.yml"
 
   pull_request:
@@ -17,7 +19,9 @@ on:
     paths:
       - "src/ai/provider-registry.js"
       - "src/ai/model-router.js"
+      - "src/ai/adapter-registry.js"
       - "tests/ai-model-router.test.mjs"
+      - "tests/ai-adapter-registry.test.mjs"
       - ".github/workflows/ai-provider-selection-tests.yml"
 
   workflow_dispatch:
@@ -27,7 +31,7 @@ permissions:
 
 jobs:
   provider-selection:
-    name: Validate AI Provider Selection
+    name: Validate AI Provider Selection and Adapter Registry
     runs-on: ubuntu-latest
 
     steps:
@@ -41,3 +45,6 @@ jobs:
 
       - name: Run AI Provider Selection Tests
         run: node --experimental-default-type=module tests/ai-model-router.test.mjs
+
+      - name: Run AI Adapter Registry Tests
+        run: node --experimental-default-type=module tests/ai-adapter-registry.test.mjs
