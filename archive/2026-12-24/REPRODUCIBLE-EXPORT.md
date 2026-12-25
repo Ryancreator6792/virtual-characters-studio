@@ -71,3 +71,16 @@ A source restore does not restore the running ecosystem. These are separate reco
 - External provider accounts, OAuth grants, billing, and customer data.
 
 Restore each domain only through an approved, least-privilege, auditable runbook. Validate with non-production drills before any production cutover.
+
+
+## 6. Signed archive checkpoint and automated Git bundle
+
+For a signed, dated archive tag, automated full-history Git bundle, SHA-256 manifest, and controlled release procedure, follow the Phase 2 runbook:
+
+- [Signed Tag and Release Procedure](../2026-12-25/SIGNED-TAG-AND-RELEASE-PROCEDURE.md)
+- [Archive Phase 2 Overview](../2026-12-25/README.md)
+- Workflow: `.github/workflows/vcs-signed-tag-git-bundle-archive.yml`
+
+The Phase 2 workflow is read-only and tag-triggered. It rejects lightweight tags, resolves the annotated tag to a commit, creates and verifies a Git bundle, records available refs and snapshot metadata, calculates SHA-256 checksums, and uploads a 90-day Actions artifact. It does not sign tags, create GitHub Releases, deploy Cloudflare Workers, or export external platform state.
+
+Do not describe a signed tag, Git bundle, checksum receipt, or GitHub Release as completed until the owner has pushed a verified signed tag, the workflow has succeeded, and an independent restore verification has been recorded.
