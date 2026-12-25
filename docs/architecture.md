@@ -147,3 +147,63 @@ No long-running or revenue-critical capability is commercially ready until its i
 
 ### 10. Operational Principle
 **Assume every network connection can disappear, every process can restart, every provider can time out, and every message can be delivered more than once. Preserve durable state, make recovery deterministic, and never turn uncertainty into duplicate work, lost data, or unapproved spending.**
+
+### 11. Ownership-First Strategic Direction
+
+Virtual Characters Studio (VCS) is intended to become a scalable international AI ecosystem, not merely a website containing a collection of third-party AI tools.
+
+The platform must own and control the product systems it creates: its application code, agent definitions and orchestration, workflows, content pipelines, user experience, data models, permission model, evaluation processes, and business logic.
+
+The governing strategy is **Ownership-First and Provider-Independent**:
+- Maximize ownership and control of VCS-created intellectual property and platform capabilities.
+- Minimize dependence on external AI providers and proprietary third-party services.
+- Use external providers as replaceable infrastructure adapters where they provide a justified capability, quality, or cost advantage.
+- Preserve the ability to change providers, self-host eligible models, or use open-weight models where technically, legally, and economically appropriate.
+- Never confuse using a third-party model or tool with owning that model or tool.
+
+### 12. VCS Ownership Boundaries
+
+VCS should own and maintain:
+- Application source code, product interfaces, and platform-specific business logic.
+- Original agent specifications, role definitions, VCS-authored prompts, orchestration logic, tool contracts, and permission boundaries.
+- Original workflows, content-production pipelines, evaluation criteria, and quality-control processes.
+- Original characters, personas, brand assets, and platform-created content, subject to applicable contributor, customer, and third-party rights.
+- Platform data schemas, metadata, customer records, audit records, and export/backup mechanisms, subject to privacy and data-protection obligations.
+- Marketplace rules, subscription logic, service packaging, and platform operating policies.
+
+External dependencies must not become the sole owner or permanent gatekeeper of VCS workflows, agent identity, content assets, user relationships, or core business logic.
+
+Ownership does not mean claiming rights over third-party models, APIs, libraries, datasets, or tools. Their licenses, terms, attribution requirements, and usage restrictions must be reviewed and respected.
+
+### 13. Provider Independence and Model Routing
+
+Every external AI capability must be integrated through a documented, versioned adapter contract. Adapter categories may include language and reasoning, image, video, audio and speech, research and retrieval, embedding, ranking, and moderation services.
+
+Requirements:
+- The core platform must not depend on one provider-specific API shape.
+- Provider-specific code must remain behind adapters.
+- Model routing must account for task capability, quality, latency, availability, privacy, and cost policies.
+- Provider switching must not require rewriting VCS agents or product workflows.
+- Provider failures must have defined fallback or graceful-degradation behavior.
+- A fallback must preserve the task's constraints, data-handling rules, quality requirements, and budget limits.
+- Self-hosted and open-weight models may be evaluated where licensing, infrastructure, security, quality, and total cost make them viable.
+- No paid provider, model, or usage tier may be activated without the required owner approval and enforceable budget controls.
+
+### 14. Data, Content, and Portability
+
+- VCS-owned records must use documented, versioned schemas.
+- Content and assets should be stored in formats that support export and migration where practical.
+- Keep source assets, generated outputs, metadata, provenance, and rights information distinguishable.
+- Provide backup, restore, and export strategies before platform dependence becomes difficult to reverse.
+- Avoid storing the only copy of critical content or operational state inside a third-party provider.
+- Define retention, deletion, privacy, and customer data portability policies as the product matures.
+
+### 15. Ownership-First Delivery Sequence
+
+1. **Foundation and Infrastructure:** identity, security, database integrity, deployment controls, observability, cost controls, backups, and provider-independent contracts.
+2. **Core Platform:** shared services, user and tenant boundaries, agent runtime, orchestration, workflow engine, permissions, and data/asset portability.
+3. **Product Ecosystem:** character creation, owned content pipelines, story and video production, voice and localization, and user-facing AI experiences.
+4. **Business Ecosystem:** marketplace, subscriptions, billing, creator and business services, and distribution.
+5. **Scale and Internationalization:** capacity validation, resilience, multilingual experience, compliance, and staged international launch.
+
+The platform must not rush into broad product development while critical foundation risks remain unresolved. Infrastructure must remain proportional to validated needs: build for scalable growth without speculative overengineering.
