@@ -76,7 +76,7 @@ Provider failures, timeouts, rate limits, and temporary outages must be handled 
 - Cloudflare R2
 - Cloudflare Queues (planned)
 - Durable Objects or equivalent coordination primitives when justified by workload
-- GitHub private repository
+- Public GitHub source repository (owner-controlled; never store credentials or secrets in repository content)
 
 ### 8. Resilience and Fault-Tolerance Requirements
 
