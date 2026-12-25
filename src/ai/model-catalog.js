@@ -22,12 +22,21 @@ export const MODEL_CATALOG = Object.freeze(
   }))
 );
 
-function normalizeIdentifier(value, label) {
+function normalizeProviderIdentifier(value) {
   if (typeof value !== "string" || value.trim() === "") {
-    throw new Error(`A valid ${label} is required`);
+    throw new Error("A valid provider ID is required");
   }
 
   return value.trim().toLowerCase();
+}
+
+function normalizeModelIdentifier(value) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error("A valid model ID is required");
+  }
+
+  // Model identifiers are provider-defined opaque values. Preserve case.
+  return value.trim();
 }
 
 function normalizeCapabilities(capabilities) {
@@ -52,17 +61,17 @@ export function getModel(modelId) {
     return null;
   }
 
-  const normalized = modelId.trim().toLowerCase();
+  const normalized = modelId.trim();
 
   return MODEL_CATALOG.find(
-    (model) => model.id.toLowerCase() === normalized
+    (model) => model.id === normalized
   ) ?? null;
 }
 
 export function listModels({ provider = null, enabledOnly = false } = {}) {
   const normalizedProvider = provider === null
     ? null
-    : normalizeIdentifier(provider, "provider ID");
+    : normalizeProviderIdentifier(provider);
 
   return MODEL_CATALOG.filter((model) =>
     (normalizedProvider === null || model.provider === normalizedProvider) &&
@@ -75,7 +84,7 @@ export function selectModel({
   model = null,
   requiredCapabilities = []
 } = {}, providerLookup) {
-  const providerId = normalizeIdentifier(provider, "provider ID");
+  const providerId = normalizeProviderIdentifier(provider);
 
   if (typeof providerLookup !== "function") {
     throw new Error("A provider eligibility lookup is required");
@@ -89,7 +98,7 @@ export function selectModel({
 
   const normalizedModel = model === null
     ? null
-    : normalizeIdentifier(model, "model ID");
+    : normalizeModelIdentifier(model);
   const capabilities = normalizeCapabilities(requiredCapabilities);
 
   const candidates = listModels({
@@ -98,7 +107,7 @@ export function selectModel({
   }).filter((entry) =>
     (normalizedModel === null
       ? entry.default === true
-      : entry.id.toLowerCase() === normalizedModel) &&
+      : entry.id === normalizedModel) &&
     capabilities.every((capability) => entry.capabilities.includes(capability))
   );
 

@@ -102,9 +102,17 @@ test("routes an explicit registered model and rejects unknown or unsupported mod
   assert.equal(
     selectModelForProvider({
       provider: "mock",
-      model: "MOCK-MODEL-V1"
+      model: "mock-model-v1"
     }).id,
     "mock-model-v1"
+  );
+
+  assert.throws(
+    () => selectModelForProvider({
+      provider: "mock",
+      model: "MOCK-MODEL-V1"
+    }),
+    /No enabled model satisfies/
   );
 
   assert.throws(
