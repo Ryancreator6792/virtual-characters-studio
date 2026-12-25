@@ -68,5 +68,35 @@ export async function executeAIRequest(request, context = {}) {
     );
   }
 
-  return validateAIResponse(response);
+  const validated = validateAIResponse(response);
+
+  if (
+    typeof validated.provider !== "string" ||
+    validated.provider.trim().toLowerCase() !== providerId
+  ) {
+    throw new Error(
+      `AI adapter response provider does not match the selected provider: ${providerId}`
+    );
+  }
+
+  if (
+    typeof validated.model !== "string" ||
+    validated.model.trim() === ""
+  ) {
+    throw new Error(
+      "AI adapter response must include the resolved model identifier"
+    );
+  }
+
+  if (validated.status !== "completed") {
+    throw new Error(
+      "AI adapter response must have completed status"
+    );
+  }
+
+  return {
+    ...validated,
+    provider: providerId,
+    model: validated.model.trim()
+  };
 }
