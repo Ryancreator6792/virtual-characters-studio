@@ -16,3 +16,8 @@ The coordinator is a bounded, explicit orchestration function. It accepts caller
 ## Activation boundary
 
 This module is not wired to HTTP, Queue, cron, scheduled triggers, or the Worker entrypoint. No production resources, migrations, secrets, feature flags, provider calls, or deployments are changed by this change. Any future trigger integration requires separate tests and owner approval.
+
+
+## Recovery evidence integrity gate
+
+Before the coordinator classifies an expired processing lease or executes a due `retry_wait` task, it runs the read-only `verifyAgentTaskRecoveryEvidence` check against the task, side-effect journal/event chain, and recovery audit. A missing, inconsistent, or unavailable evidence result causes the candidate to be skipped without recovery mutation or handler execution. The coordinator returns only a stable reason code; it does not expose the evidence fingerprint input, operation keys, payloads, or lease credentials. Operators must use the dedicated read-only recovery inspection and owner reconciliation process to investigate skipped candidates. This gate does not convert ambiguous effects into retryable outcomes and does not activate any automatic trigger.
