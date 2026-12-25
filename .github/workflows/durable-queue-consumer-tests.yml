@@ -22,6 +22,8 @@ on:
       - "tests/agent-task-queue-consumer.test.mjs"
       - "tests/agent-task-queue-inbox-store.test.mjs"
       - "migrations/0007_durable_agent_task_queue_inbox.sql"
+      - "src/agents/agent-task-durable-executor.js"
+      - "tests/agent-task-queue-coordinated-lease.test.mjs"
       - ".github/workflows/durable-queue-consumer-tests.yml"
 
 permissions:
