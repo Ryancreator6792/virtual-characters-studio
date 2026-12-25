@@ -8,6 +8,8 @@ on:
       - ".github/dependabot.yml"
       - "scripts/github-actions-security-policy.mjs"
       - "tests/github-actions-security-policy.test.mjs"
+      - "scripts/github-actions-sha-pinning-policy.mjs"
+      - "tests/github-actions-sha-pinning-policy.test.mjs"
   push:
     branches: [main]
     paths:
