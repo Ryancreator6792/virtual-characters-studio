@@ -1,5 +1,6 @@
 import { recoverExpiredAgentTaskLeaseWithAtomicAudit } from "./agent-task-recovery-atomic-integration.js";
 import { runAllowlistedDurableAgentTask } from "./agent-task-durable-executor.js";
+import { verifyAgentTaskRecoveryEvidence } from "./agent-task-recovery-evidence-integrity.js";
 
 const DEFAULT_MAX_BATCH_SIZE = 10;
 const HARD_MAX_BATCH_SIZE = 25;
@@ -26,6 +27,18 @@ function normalizeNow(value) {
   return date.toISOString();
 }
 
+
+async function inspectRecoveryEvidence({ verifyEvidence, db, taskId }) {
+  try {
+    const evidence = await verifyEvidence({ db, taskId });
+    return evidence?.verified === true
+      ? { verified: true }
+      : { verified: false, reason: "recovery_evidence_invalid" };
+  } catch {
+    return { verified: false, reason: "recovery_evidence_unavailable" };
+  }
+}
+
 function dueAtOrBefore(value, nowIso) {
   if (typeof value !== "string" || !value.trim()) return false;
   const due = Date.parse(value);
@@ -37,7 +50,9 @@ function dueAtOrBefore(value, nowIso) {
  *
  * This coordinator is intentionally not wired to a Queue, HTTP route, cron,
  * or Worker entrypoint. It never scans the database and never schedules itself.
- * Expired processing leases are classified and atomically fenced with a
+ * Before classification or retry execution, durable task/effect/audit evidence
+ * is verified read-only. Invalid or unavailable evidence fails closed. Expired
+ * processing leases are then classified and atomically fenced with a
  * privacy-minimized recovery audit record. A retry_wait task is passed to the
  * existing allowlisted executor only after next_attempt_at is due; the executor
  * performs the atomic claim itself.
@@ -52,7 +67,8 @@ export async function coordinateDurableTaskRecoveryBatch({
   clock = () => Date.now(),
   maxBatchSize = DEFAULT_MAX_BATCH_SIZE,
   recoverExpired = recoverExpiredAgentTaskLeaseWithAtomicAudit,
-  executeTask = runAllowlistedDurableAgentTask
+  executeTask = runAllowlistedDurableAgentTask,
+  verifyEvidence = verifyAgentTaskRecoveryEvidence
 } = {}) {
   if (!db || typeof db.prepare !== "function") {
     throw new Error("A valid D1 database is required.");
@@ -67,8 +83,8 @@ export async function coordinateDurableTaskRecoveryBatch({
     throw new Error("Recovery batch exceeds maxBatchSize.");
   }
   if (typeof loadTask !== "function" || typeof recoverExpired !== "function" ||
-      typeof executeTask !== "function") {
-    throw new Error("Trusted loadTask, recoverExpired, and executeTask functions are required.");
+      typeof executeTask !== "function" || typeof verifyEvidence !== "function") {
+    throw new Error("Trusted loadTask, recovery, execution, and evidence verification functions are required.");
   }
 
   const nowIso = normalizeNow(now);
@@ -118,6 +134,16 @@ export async function coordinateDurableTaskRecoveryBatch({
 
     const task = snapshot.task;
     if (task.status === "processing") {
+      const evidence = await inspectRecoveryEvidence({ verifyEvidence, db, taskId: snapshot.taskId });
+      if (!evidence.verified) {
+        results.push({
+          taskId: snapshot.taskId,
+          agentId: snapshot.agentId,
+          action: "skipped",
+          reason: evidence.reason
+        });
+        continue;
+      }
       try {
         const recovery = await recoverExpired({
           db,
@@ -149,6 +175,17 @@ export async function coordinateDurableTaskRecoveryBatch({
           agentId: snapshot.agentId,
           action: "deferred",
           reason: "retry_not_due"
+        });
+        continue;
+      }
+
+      const evidence = await inspectRecoveryEvidence({ verifyEvidence, db, taskId: snapshot.taskId });
+      if (!evidence.verified) {
+        results.push({
+          taskId: snapshot.taskId,
+          agentId: snapshot.agentId,
+          action: "skipped",
+          reason: evidence.reason
         });
         continue;
       }
