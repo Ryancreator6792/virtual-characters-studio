@@ -47,7 +47,8 @@ if (mode === "preflight") {
   const rows = await query(`
     SELECT id, agent_role, task_type, input_data, output_data, status, priority,
            attempts, error_message, created_at, started_at, completed_at,
-           recovery_state, lease_generation, idempotency_key, next_attempt_at
+           recovery_state, lease_generation, idempotency_key, next_attempt_at,
+           recovery_transition_id
     FROM agent_tasks ORDER BY id
   `);
   assert.equal(rows.length, 4, "Expected exactly four synthetic baseline task rows");
@@ -57,6 +58,7 @@ if (mode === "preflight") {
   assert.deepEqual(rows.map(row => row.lease_generation), [0, 0, 0, 0]);
   assert.deepEqual(rows.map(row => row.idempotency_key), [null, null, null, null]);
   assert.deepEqual(rows.map(row => row.next_attempt_at), [null, null, null, null]);
+  assert.deepEqual(rows.map(row => row.recovery_transition_id), [null, null, null, null]);
   assert.equal(rows[2].output_data, '{"ok":true}');
   assert.equal(rows[3].error_message, "synthetic legacy failure");
 
@@ -69,6 +71,7 @@ if (mode === "preflight") {
     "idx_agent_task_outbox_task_created", "idx_agent_task_queue_inbox_task",
     "idx_agent_task_effects_task_state", "idx_agent_task_effect_events_task_created",
     "idx_agent_task_recovery_audit_task_created", "idx_agent_task_recovery_audit_created",
+    "idx_agent_tasks_recovery_transition_id",
     "agent_task_events_block_update", "agent_task_events_block_delete",
     "agent_task_effects_identity_immutable", "agent_task_effects_valid_transition",
     "agent_task_effects_append_insert_event", "agent_task_effects_append_transition_event",
@@ -78,6 +81,11 @@ if (mode === "preflight") {
   const objects = await query(`SELECT type, name FROM sqlite_schema WHERE name IN (${expected.map(name => `'${name}'`).join(",")})`);
   const names = new Set(objects.map(row => row.name));
   for (const name of expected) assert.ok(names.has(name), `Missing schema object: ${name}`);
+
+  const transitionIndex = await query("SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = 'idx_agent_tasks_recovery_transition_id'");
+  assert.equal(transitionIndex.length, 1, "Expected the recovery transition unique index");
+  assert.match(transitionIndex[0].sql, /CREATE UNIQUE INDEX/i);
+  assert.match(transitionIndex[0].sql, /WHERE recovery_transition_id IS NOT NULL/i);
 
   const auditColumns = await query("PRAGMA table_info(agent_task_recovery_audit)");
   assert.deepEqual(auditColumns.map(column => column.name).sort(), [
@@ -94,10 +102,11 @@ if (mode === "preflight") {
     "0006_durable_agent_task_recovery.sql",
     "0007_durable_agent_task_queue_inbox.sql",
     "0008_durable_agent_task_effect_journal.sql",
-    "0009_durable_task_recovery_audit.sql"
+    "0009_durable_task_recovery_audit.sql",
+    "0010_atomic_recovery_audit_transition.sql"
   ]);
 
   const fk = await query("PRAGMA foreign_key_check");
   assert.equal(fk.length, 0, "Foreign-key check failed");
-  console.log("Remote verification passed: migration ledger 0000/0006-0009, four baseline rows preserved, all expected objects/columns present, audit table empty, foreign keys clean.");
+  console.log("Remote verification passed: migration ledger 0000/0006-0010, four baseline rows preserved, all expected objects/columns present, audit table empty, foreign keys clean.");
 }

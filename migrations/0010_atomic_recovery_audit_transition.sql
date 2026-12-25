@@ -1,5 +1,5 @@
 -- Stage B4: transaction marker for atomic task-state + recovery-audit commits.
--- Additive only. This migration is not applied to remote or Production D1 by this change.
+-- Additive only. This migration is not applied to Production D1 by this change.
 
 ALTER TABLE agent_tasks ADD COLUMN recovery_transition_id TEXT
   CHECK (

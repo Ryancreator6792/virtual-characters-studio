@@ -19,10 +19,11 @@ The isolated migration directory contains:
 3. `0007_durable_agent_task_queue_inbox.sql`
 4. `0008_durable_agent_task_effect_journal.sql`
 5. `0009_durable_task_recovery_audit.sql`
+6. `0010_atomic_recovery_audit_transition.sql` — adds the nullable recovery transaction marker and its unique partial index.
 
-Migrations 0006–0009 are copied byte-for-byte from the canonical migration files. Local SQLite tests enforce byte equality and exercise the complete migration chain, defaults, expected schema objects, foreign keys, and append-only audit triggers.
+Migrations 0006–0010 are copied byte-for-byte from the canonical migration files. Local SQLite tests enforce byte equality and exercise the complete migration chain, defaults, expected schema objects, foreign keys, and append-only audit triggers.
 
-The remote postflight checks the exact database identity, migration ledger, four synthetic task rows, expected tables/indexes/triggers/columns, empty recovery-audit table, and foreign-key integrity.
+The remote postflight checks the exact database identity, migration ledger through 0010, four synthetic task rows, expected tables/indexes/triggers/columns including `recovery_transition_id`, preserved NULL markers on all four legacy fixtures, empty recovery-audit table, and foreign-key integrity.
 
 ## Required one-time GitHub setup
 
