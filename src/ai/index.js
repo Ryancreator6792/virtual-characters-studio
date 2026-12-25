@@ -10,8 +10,16 @@ export {
 
 export {
   getAvailableProviders,
-  selectProvider
+  selectProvider,
+  selectModelForProvider
 } from "./model-router.js";
+
+export {
+  MODEL_CATALOG,
+  getModel,
+  listModels,
+  selectModel
+} from "./model-catalog.js";
 
 export {
   createAIRequest,

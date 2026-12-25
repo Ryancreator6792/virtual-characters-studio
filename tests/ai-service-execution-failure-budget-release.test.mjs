@@ -29,6 +29,16 @@ const cloudflareContractAdapter = {
       };
     }
 
+    if (request.task === "model_identity_mismatch") {
+      return {
+        provider: "cloudflare",
+        model: "mock-model-v1",
+        output: { text: "wrong model identity" },
+        usage: { neurons: 0 },
+        status: "completed"
+      };
+    }
+
     if (request.task === "missing_model_identifier") {
       return {
         provider: "cloudflare",
@@ -398,6 +408,10 @@ for (const scenario of [
   {
     task: "missing_model_identifier",
     expected: /must include the resolved model identifier/
+  },
+  {
+    task: "model_identity_mismatch",
+    expected: /response model does not match the selected model/
   },
   {
     task: "non_completed_adapter_status",

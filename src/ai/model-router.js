@@ -4,6 +4,7 @@ import {
   listProviders,
   normalizeProviderId
 } from "./provider-registry.js";
+import { selectModel as selectCatalogModel } from "./model-catalog.js";
 
 export function selectProvider(providerId) {
   const normalizedProviderId = normalizeProviderId(providerId);
@@ -33,4 +34,19 @@ export function getAvailableProviders() {
   return listProviders().filter(
     provider => provider.enabled
   );
+}
+
+
+export function selectModelForProvider({
+  provider,
+  model = null,
+  requiredCapabilities = ["text-generation"]
+} = {}) {
+  const selectedProvider = selectProvider(provider);
+
+  return selectCatalogModel({
+    provider: selectedProvider.id,
+    model,
+    requiredCapabilities
+  }, getProvider);
 }

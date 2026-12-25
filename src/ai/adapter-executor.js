@@ -88,6 +88,16 @@ export async function executeAIRequest(request, context = {}) {
     );
   }
 
+  if (
+    typeof request.model === "string" &&
+    request.model.trim() !== "" &&
+    validated.model.trim() !== request.model.trim()
+  ) {
+    throw new Error(
+      "AI adapter response model does not match the selected model"
+    );
+  }
+
   if (validated.status !== "completed") {
     throw new Error(
       "AI adapter response must have completed status"
