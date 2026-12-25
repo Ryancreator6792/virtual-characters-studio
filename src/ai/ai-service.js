@@ -1,5 +1,8 @@
 
-import { selectProvider } from "./model-router.js";
+import {
+  selectProvider,
+  selectModelForProvider
+} from "./model-router.js";
 import { createAIRequest } from "./ai-contract.js";
 import { executeAIRequest } from "./adapter-executor.js";
 
@@ -115,6 +118,11 @@ export async function generateWithAI(
   context = {}
 ) {
   const selectedProvider = selectProvider(provider);
+  const selectedModel = selectModelForProvider({
+    provider: selectedProvider.id,
+    model,
+    requiredCapabilities: ["text-generation"]
+  });
 
   const {
     maxCostUsd = null,
@@ -124,7 +132,7 @@ export async function generateWithAI(
   const request = createAIRequest({
     task,
     provider: selectedProvider.id,
-    model,
+    model: selectedModel.id,
     input,
     options: aiOptions
   });
@@ -225,7 +233,7 @@ export async function generateWithAI(
     const failureRecord = await logAIUsageFailure({
       db,
       provider: selectedProvider.id,
-      model: model ?? "unknown",
+      model: selectedModel.id,
       error,
       taskId,
       projectId,
