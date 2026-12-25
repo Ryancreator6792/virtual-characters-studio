@@ -1,0 +1,44 @@
+name: VCS GitHub Actions Security Policy
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+      - "scripts/github-actions-security-policy.mjs"
+      - "tests/github-actions-security-policy.test.mjs"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+      - "scripts/github-actions-security-policy.mjs"
+      - "tests/github-actions-security-policy.test.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-github-actions-security-policy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workflow-security-policy:
+    name: Validate workflow least-privilege baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run GitHub Actions security policy tests
+        run: node --test tests/github-actions-security-policy.test.mjs
+
+      - name: Run repository-wide workflow policy audit
+        run: node scripts/github-actions-security-policy.mjs
