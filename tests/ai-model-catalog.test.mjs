@@ -9,11 +9,12 @@ import {
 } from "../src/ai/model-catalog.js";
 import { getProvider } from "../src/ai/provider-registry.js";
 
-test("model catalog records are immutable and resolve case-insensitively", () => {
+test("model catalog records are immutable and preserve exact model identifier case", () => {
   assert.equal(Object.isFrozen(MODEL_CATALOG), true);
   assert.equal(Object.isFrozen(MODEL_CATALOG[0]), true);
   assert.equal(Object.isFrozen(MODEL_CATALOG[0].capabilities), true);
-  assert.equal(getModel("  MOCK-MODEL-V1 ").id, "mock-model-v1");
+  assert.equal(getModel("  mock-model-v1 ").id, "mock-model-v1");
+  assert.equal(getModel("MOCK-MODEL-V1"), null);
   assert.equal(getModel("__proto__"), null);
   assert.equal(getModel("constructor"), null);
 });
@@ -43,8 +44,12 @@ test("selects the explicitly registered default model for an enabled provider", 
 
 test("requires exact model identity when a model is supplied", () => {
   assert.equal(
-    selectModel({ provider: "mock", model: "MOCK-MODEL-V1" }, getProvider).id,
+    selectModel({ provider: "mock", model: "mock-model-v1" }, getProvider).id,
     "mock-model-v1"
+  );
+  assert.throws(
+    () => selectModel({ provider: "mock", model: "MOCK-MODEL-V1" }, getProvider),
+    /No enabled model satisfies/
   );
   assert.throws(
     () => selectModel({ provider: "mock", model: "not-registered" }, getProvider),

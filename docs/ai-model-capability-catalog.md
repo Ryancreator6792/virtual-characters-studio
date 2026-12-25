@@ -10,7 +10,7 @@ VCS maintains an explicit, provider-independent catalog of model identities and 
 - Catalog entries and capability arrays are immutable snapshots.
 - Provider eligibility is checked against the canonical provider registry at selection time. A model entry cannot make a disabled provider available.
 - An omitted model ID resolves only to the explicitly marked default model for the requested provider.
-- An explicit model ID must match a registered enabled model exactly after case normalization.
+- An explicit model ID must match the registered model ID exactly, preserving case. Provider IDs and capability identifiers are normalized separately; model IDs are opaque provider-defined identifiers and are never case-folded.
 - Required capabilities are matched by exact normalized identifiers. Unsupported capabilities fail closed.
 - Ambiguous default selection fails closed and requires an exact model ID.
 
