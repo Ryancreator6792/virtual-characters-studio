@@ -50,7 +50,7 @@ test("migrations 0006-0017 apply in order and preserve the legacy task baseline"
 
     const recoveryStates = sqlite.prepare(
       "SELECT id, recovery_state FROM agent_tasks ORDER BY id"
-    ).all();
+    ).all().map(row => ({ id: row.id, recovery_state: row.recovery_state }));
     assert.deepEqual(
       recoveryStates,
       [101, 102, 103, 104].map(id => ({ id, recovery_state: "legacy" })),
