@@ -8,10 +8,17 @@ on:
       - "src/ai/provider-registry.js"
       - "src/ai/model-router.js"
       - "src/ai/model-catalog.js"
+      - "src/ai/ai-service.js"
+      - "src/ai/adapter-executor.js"
+      - "src/ai/index.js"
       - "src/ai/adapter-registry.js"
       - "tests/ai-model-router.test.mjs"
       - "tests/ai-model-catalog.test.mjs"
       - "tests/ai-adapter-registry.test.mjs"
+      - "tests/ai-service-budget-settlement.test.mjs"
+      - "tests/ai-service-execution-failure-budget-release.test.mjs"
+      - "tests/ai-service-budget-settlement.test.mjs"
+      - "tests/ai-service-execution-failure-budget-release.test.mjs"
       - ".github/workflows/ai-provider-selection-tests.yml"
 
   pull_request:
@@ -21,6 +28,9 @@ on:
       - "src/ai/provider-registry.js"
       - "src/ai/model-router.js"
       - "src/ai/model-catalog.js"
+      - "src/ai/ai-service.js"
+      - "src/ai/adapter-executor.js"
+      - "src/ai/index.js"
       - "src/ai/adapter-registry.js"
       - "tests/ai-model-router.test.mjs"
       - "tests/ai-model-catalog.test.mjs"
@@ -54,3 +64,9 @@ jobs:
 
       - name: Run AI Model Capability Catalog Tests
         run: node --experimental-default-type=module tests/ai-model-catalog.test.mjs
+
+      - name: Run AI Service Budget Settlement Tests
+        run: node --experimental-default-type=module tests/ai-service-budget-settlement.test.mjs
+
+      - name: Run AI Service Execution Failure and Budget Release Tests
+        run: node --experimental-default-type=module tests/ai-service-execution-failure-budget-release.test.mjs

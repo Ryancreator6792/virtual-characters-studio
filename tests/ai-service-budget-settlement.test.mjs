@@ -109,8 +109,11 @@ function createDatabase({
   return db;
 }
 
+let lastMockRequest = null;
+
 const mockAdapter = {
-  async generate() {
+  async generate(request) {
+    lastMockRequest = request;
     return {
       provider: "mock",
       model: "mock-model-v1",
@@ -177,7 +180,7 @@ async function runAIRequest(
   db,
   characterId = null,
   provider = "mock",
-  model = "mock-model-v1"
+  model = null
 ) {
   return generateWithAI(
     {
@@ -407,3 +410,30 @@ test.after(() => {
 console.log(
   "AI service budget settlement safety tests completed."
 );
+
+
+test("resolves the catalog default before adapter execution", async () => {
+  const db = createDatabase({
+    budgets: twoBudgets(),
+    settlementChanges: 2
+  });
+
+  const result = await runAIRequest(db);
+
+  assert.equal(lastMockRequest.model, "mock-model-v1");
+  assert.equal(result.model, "mock-model-v1");
+});
+
+test("rejects an unregistered model before database or budget activity", async () => {
+  const db = createDatabase({
+    budgets: twoBudgets(),
+    settlementChanges: 2
+  });
+
+  await assert.rejects(
+    () => runAIRequest(db, null, "mock", "unregistered-model"),
+    /No enabled model satisfies/
+  );
+
+  assert.equal(db.calls.length, 0);
+});
