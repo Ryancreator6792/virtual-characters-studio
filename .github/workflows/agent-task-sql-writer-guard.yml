@@ -1,0 +1,43 @@
+name: VCS Agent Task SQL Writer Boundary
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "scripts/check-agent-task-sql-writers.mjs"
+      - "tests/agent-task-sql-writer-guard.test.mjs"
+      - "docs/agent-task-sql-writer-boundary.md"
+      - ".github/workflows/agent-task-sql-writer-guard.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "scripts/check-agent-task-sql-writers.mjs"
+      - "tests/agent-task-sql-writer-guard.test.mjs"
+      - "docs/agent-task-sql-writer-boundary.md"
+      - ".github/workflows/agent-task-sql-writer-guard.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-agent-task-sql-writer-boundary
+  cancel-in-progress: false
+
+jobs:
+  agent-task-sql-writer-guard:
+    name: Validate approved agent_tasks SQL writers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Scan runtime SQL writer boundaries
+        run: node scripts/check-agent-task-sql-writers.mjs
+      - name: Test SQL writer guard
+        run: node --test tests/agent-task-sql-writer-guard.test.mjs
