@@ -12,6 +12,7 @@ export function findUnpinnedActions(source, file = "<memory>") {
   for (const [index, line] of source.split(/\\r?\\n/).entries()) {
     const match = line.match(/^\\s*uses:\\s*([^\\s#]+)\\s*(?:#\\s*(.*))?$/);
     if (!match) continue;
+    if (match[1].startsWith("./") || match[1].startsWith("docker://")) continue;
     const reference = match[1].split("@")[1] ?? "";
     if (!/^[0-9a-f]{40}$/i.test(reference)) {
       failures.push({ file, line: index + 1, reference: match[1] });
