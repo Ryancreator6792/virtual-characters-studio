@@ -310,3 +310,6 @@ jobs:
 
       - name: Run Durable Task SQLite backup and restore proof
         run: node --test tests/durable-reconciliation-backup-restore.test.mjs
+
+      - name: Run Non-Production D1 SQL export validator tests
+        run: node --test tests/d1-sql-export-validator.test.mjs
