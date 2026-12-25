@@ -1,5 +1,5 @@
 
-export const PROVIDERS = {
+const providerDefinitions = {
   openai: {
     name: "OpenAI",
     adapter: "openai",
@@ -36,8 +36,35 @@ export const PROVIDERS = {
   }
 };
 
+export const PROVIDERS = Object.freeze(
+  Object.fromEntries(
+    Object.entries(providerDefinitions).map(
+      ([id, provider]) => [
+        id,
+        Object.freeze({ ...provider })
+      ]
+    )
+  )
+);
+
+export function normalizeProviderId(providerId) {
+  if (typeof providerId !== "string") {
+    return null;
+  }
+
+  const normalized = providerId.trim().toLowerCase();
+
+  return normalized === "" ? null : normalized;
+}
+
 export function getProvider(providerId) {
-  return PROVIDERS[providerId] ?? null;
+  const id = normalizeProviderId(providerId);
+
+  if (!id || !Object.hasOwn(PROVIDERS, id)) {
+    return null;
+  }
+
+  return PROVIDERS[id];
 }
 
 export function listProviders() {
