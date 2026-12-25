@@ -1,4 +1,3 @@
-
 const adapters = new Map();
 
 function validateProviderId(providerId) {
@@ -31,7 +30,10 @@ export function registerAdapter(providerId, adapter) {
     );
   }
 
-  adapters.set(id, adapter);
+  // Capture the validated callable and preserve its original receiver.
+  // Callers receive only this immutable contract, not the mutable source object.
+  const generate = adapter.generate.bind(adapter);
+  adapters.set(id, Object.freeze({ generate }));
 
   return true;
 }
