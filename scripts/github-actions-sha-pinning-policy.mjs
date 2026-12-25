@@ -1,11 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const CRITICAL_WORKFLOWS = [
-  ".github/workflows/codeql.yml",
-  ".github/workflows/github-actions-security-policy.yml",
-  ".github/workflows/vcs-signed-tag-git-bundle-archive.yml",
-];
+export const WORKFLOW_DIRECTORY = ".github/workflows";
 
 export function findUnpinnedActions(source, file = "<memory>") {
   const failures = [];
@@ -21,9 +17,16 @@ export function findUnpinnedActions(source, file = "<memory>") {
   return failures;
 }
 
-export function auditCriticalWorkflowPins(root = process.cwd()) {
+export function listWorkflowFiles(root = process.cwd()) {
+  return readdirSync(join(root, WORKFLOW_DIRECTORY), { withFileTypes: true })
+    .filter(entry => entry.isFile() && /\.ya?ml$/i.test(entry.name))
+    .map(entry => join(WORKFLOW_DIRECTORY, entry.name))
+    .sort();
+}
+
+export function auditWorkflowActionPins(root = process.cwd()) {
   const failures = [];
-  for (const relativePath of CRITICAL_WORKFLOWS) {
+  for (const relativePath of listWorkflowFiles(root)) {
     const source = readFileSync(join(root, relativePath), "utf8");
     failures.push(...findUnpinnedActions(source, relativePath));
   }
@@ -31,13 +34,19 @@ export function auditCriticalWorkflowPins(root = process.cwd()) {
 }
 
 if (process.argv[1] && import.meta.url === new URL("file://" + process.argv[1]).href) {
-  const failures = auditCriticalWorkflowPins();
+  const workflowFiles = listWorkflowFiles();
+  const failures = auditWorkflowActionPins();
   if (failures.length) {
     for (const failure of failures) {
-      process.stderr.write(failure.file + ":" + failure.line + ": unpinned action " + failure.reference + "\n");
+      process.stderr.write(
+        failure.file + ":" + failure.line + ": unpinned action " + failure.reference + "\n"
+      );
     }
     process.exitCode = 1;
   } else {
-    process.stdout.write("Verified immutable action references in " + CRITICAL_WORKFLOWS.length + " critical workflows.\n");
+    process.stdout.write(
+      "Verified immutable external action references across " +
+      workflowFiles.length + " workflow files.\n"
+    );
   }
 }
