@@ -17,7 +17,44 @@ const mockAdapter = {
   }
 };
 
+const cloudflareContractAdapter = {
+  async generate(request) {
+    if (request.task === "provider_identity_mismatch") {
+      return {
+        provider: "mock",
+        model: "mock-model-v1",
+        output: { text: "must not be attributed to mock" },
+        usage: { neurons: 0 },
+        status: "completed"
+      };
+    }
+
+    if (request.task === "missing_model_identifier") {
+      return {
+        provider: "cloudflare",
+        model: " ",
+        output: { text: "missing model" },
+        usage: { neurons: 0 },
+        status: "completed"
+      };
+    }
+
+    if (request.task === "non_completed_adapter_status") {
+      return {
+        provider: "cloudflare",
+        model: "@cf/zai-org/glm-4.7-flash",
+        output: { text: "not a completed response" },
+        usage: { neurons: 0 },
+        status: "failed"
+      };
+    }
+
+    throw new Error("Unexpected Cloudflare contract test task");
+  }
+};
+
 registerAdapter("mock", mockAdapter);
+registerAdapter("cloudflare", cloudflareContractAdapter);
 
 function createDatabase({
   failUsageLog = false,
@@ -337,8 +374,78 @@ test(
   }
 );
 
+function createCloudflareContractRequest(db, task) {
+  return generateWithAI(
+    {
+      provider: "cloudflare",
+      model: "@cf/zai-org/glm-4.7-flash",
+      task,
+      input: { prompt: "Validate adapter response contract" },
+      options: { maxCostUsd: 0.05 }
+    },
+    {
+      env: { DB: db },
+      projectId: 10
+    }
+  );
+}
+
+for (const scenario of [
+  {
+    task: "provider_identity_mismatch",
+    expected: /response provider does not match the selected provider/
+  },
+  {
+    task: "missing_model_identifier",
+    expected: /must include the resolved model identifier/
+  },
+  {
+    task: "non_completed_adapter_status",
+    expected: /must have completed status/
+  }
+]) {
+  test(
+    `rejects ${scenario.task} and records failure against the selected provider`,
+    async () => {
+      const db = createDatabase();
+
+      await assert.rejects(
+        () => createCloudflareContractRequest(db, scenario.task),
+        error => {
+          assert.match(error.message, /AI execution failed/);
+          assert.match(error.message, scenario.expected);
+          assert.match(error.message, /Budget reservation: released/);
+          return true;
+        }
+      );
+
+      const failureLog = db.calls.find(
+        call =>
+          call.type === "run" &&
+          call.sql.includes("INSERT INTO ai_usage")
+      );
+      assert.ok(failureLog);
+      assert.equal(failureLog.values[3], "cloudflare");
+      assert.equal(failureLog.values[4], "@cf/zai-org/glm-4.7-flash");
+      assert.equal(failureLog.values[10], "failed");
+
+      const releaseCall = findReleaseCall(db);
+      assert.ok(releaseCall);
+      assert.equal(releaseCall.result.meta.changes, 2);
+
+      const successfulUsageSettlement = db.calls.find(
+        call =>
+          call.type === "run" &&
+          call.sql.includes("status = 'completed'")
+      );
+      assert.equal(successfulUsageSettlement, undefined);
+    }
+  );
+}
+
 test.after(() => {
   removeAdapter("mock");
+  removeAdapter("cloudflare");
 });
 
 console.log(
