@@ -82,6 +82,11 @@ if (mode === "preflight") {
   const names = new Set(objects.map(row => row.name));
   for (const name of expected) assert.ok(names.has(name), `Missing schema object: ${name}`);
 
+  const transitionIndex = await query("SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = 'idx_agent_tasks_recovery_transition_id'");
+  assert.equal(transitionIndex.length, 1, "Expected the recovery transition unique index");
+  assert.match(transitionIndex[0].sql, /CREATE UNIQUE INDEX/i);
+  assert.match(transitionIndex[0].sql, /WHERE recovery_transition_id IS NOT NULL/i);
+
   const auditColumns = await query("PRAGMA table_info(agent_task_recovery_audit)");
   assert.deepEqual(auditColumns.map(column => column.name).sort(), [
     "agent_id", "created_at", "decision", "event_id", "observed_at",
