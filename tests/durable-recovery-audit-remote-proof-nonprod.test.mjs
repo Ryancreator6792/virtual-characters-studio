@@ -35,7 +35,7 @@ test("fresh isolated D1 baseline upgrades through migrations 0006-0010", () => {
 
   const rows = db.prepare(`
     SELECT id, status, output_data, error_message, recovery_state, lease_generation,
-           idempotency_key, next_attempt_at
+           idempotency_key, next_attempt_at, recovery_transition_id
     FROM agent_tasks ORDER BY id
   `).all();
   assert.equal(rows.length, 4);
@@ -45,6 +45,7 @@ test("fresh isolated D1 baseline upgrades through migrations 0006-0010", () => {
   assert.deepEqual(rows.map(row => row.lease_generation), [0, 0, 0, 0]);
   assert.deepEqual(rows.map(row => row.idempotency_key), [null, null, null, null]);
   assert.deepEqual(rows.map(row => row.next_attempt_at), [null, null, null, null]);
+  assert.deepEqual(rows.map(row => row.recovery_transition_id), [null, null, null, null]);
   assert.equal(rows[2].output_data, '{"ok":true}');
   assert.equal(rows[3].error_message, "synthetic legacy failure");
 
@@ -68,6 +69,9 @@ test("fresh isolated D1 baseline upgrades through migrations 0006-0010", () => {
 
   const taskColumns = new Set(db.prepare("PRAGMA table_info(agent_tasks)").all().map(row => row.name));
   assert.ok(taskColumns.has("recovery_transition_id"));
+  const transitionIndex = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = ?").get("idx_agent_tasks_recovery_transition_id");
+  assert.match(transitionIndex.sql, /CREATE UNIQUE INDEX/i);
+  assert.match(transitionIndex.sql, /WHERE recovery_transition_id IS NOT NULL/i);
   const auditColumns = new Set(db.prepare("PRAGMA table_info(agent_task_recovery_audit)").all().map(row => row.name));
   assert.deepEqual([...auditColumns].sort(), [
     "agent_id", "created_at", "decision", "event_id", "observed_at",
