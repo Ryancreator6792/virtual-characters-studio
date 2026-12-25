@@ -7,9 +7,9 @@ on:
       - main
     paths:
       - "src/ai/provider-registry.js"
-      - "src/ai/model-router.js"
+      - "src/ai/model-router.js"\n      - "src/ai/model-catalog.js"
       - "src/ai/adapter-registry.js"
-      - "tests/ai-model-router.test.mjs"
+      - "tests/ai-model-router.test.mjs"\n      - "tests/ai-model-catalog.test.mjs"
       - "tests/ai-adapter-registry.test.mjs"
       - ".github/workflows/ai-provider-selection-tests.yml"
 
