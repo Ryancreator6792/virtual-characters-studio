@@ -1,0 +1,94 @@
+name: VCS Signed Tag Git Bundle Archive
+
+on:
+  push:
+    tags:
+      - "vcs-archive-*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-archive-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-git-bundle:
+    name: Build and verify Git bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate archive tag
+        id: tag
+        shell: bash
+        env:
+          ARCHIVE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$ARCHIVE_TAG" =~ ^vcs-archive-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "Invalid archive tag format: $ARCHIVE_TAG" >&2
+            exit 1
+          fi
+          echo "archive_tag=$ARCHIVE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Clone complete public Git history
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --mirror "https://github.com/${GITHUB_REPOSITORY}.git" vcs.git
+          git -C vcs.git fetch --force --tags origin
+
+      - name: Verify annotated tag and resolve snapshot
+        id: snapshot
+        shell: bash
+        env:
+          ARCHIVE_TAG: ${{ steps.tag.outputs.archive_tag }}
+        run: |
+          set -euo pipefail
+          cd vcs.git
+          TAG_REF="refs/tags/$ARCHIVE_TAG"
+          if [[ "$(git cat-file -t "$TAG_REF")" != "tag" ]]; then
+            echo "Archive ref must be an annotated tag, not a lightweight tag." >&2
+            exit 1
+          fi
+          SNAPSHOT_SHA="$(git rev-parse "$TAG_REF^{commit}")"
+          git cat-file -e "$SNAPSHOT_SHA^{commit}"
+          printf 'archive_tag=%s\n' "$ARCHIVE_TAG" >> "$GITHUB_OUTPUT"
+          printf 'snapshot_sha=%s\n' "$SNAPSHOT_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Create and verify full-history bundle
+        shell: bash
+        env:
+          ARCHIVE_TAG: ${{ steps.snapshot.outputs.archive_tag }}
+          SNAPSHOT_SHA: ${{ steps.snapshot.outputs.snapshot_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          BUNDLE="VCS-${ARCHIVE_TAG}.bundle"
+          git -C vcs.git bundle create "$GITHUB_WORKSPACE/dist/$BUNDLE" --all
+          git -C vcs.git bundle verify "$GITHUB_WORKSPACE/dist/$BUNDLE" | tee dist/BUNDLE-VERIFY.txt
+          git -C vcs.git bundle list-heads "$GITHUB_WORKSPACE/dist/$BUNDLE" | sort > dist/BUNDLE-HEADS.txt
+          git -C vcs.git show -s --format=fuller "$SNAPSHOT_SHA" > dist/SNAPSHOT-COMMIT.txt
+          {
+            printf 'archive_tag=%s\n' "$ARCHIVE_TAG"
+            printf 'snapshot_commit=%s\n' "$SNAPSHOT_SHA"
+            printf 'repository=%s\n' "$GITHUB_REPOSITORY"
+            printf 'workflow_run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'workflow_run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'created_at_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            printf 'bundle_file=%s\n' "$BUNDLE"
+            printf 'bundle_bytes=%s\n' "$(stat -c '%s' "dist/$BUNDLE")"
+          } > dist/ARCHIVE-RECEIPT.txt
+          (
+            cd dist
+            sha256sum "$BUNDLE" BUNDLE-VERIFY.txt BUNDLE-HEADS.txt SNAPSHOT-COMMIT.txt ARCHIVE-RECEIPT.txt > SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+
+      - name: Upload verified archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vcs-git-bundle-${{ steps.snapshot.outputs.archive_tag }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 90
