@@ -307,3 +307,6 @@ jobs:
 
       - name: Run Durable Recovery Evidence Integrity SQLite tests
         run: node --test tests/agent-task-recovery-evidence-integrity.test.mjs
+
+      - name: Run Durable Task SQLite backup and restore proof
+        run: node --test tests/durable-reconciliation-backup-restore.test.mjs
