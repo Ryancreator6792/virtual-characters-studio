@@ -10,18 +10,20 @@ const migration6 = await read(root + "0006_durable_agent_task_recovery.sql");
 const migration7 = await read(root + "0007_durable_agent_task_queue_inbox.sql");
 const migration8 = await read(root + "0008_durable_agent_task_effect_journal.sql");
 const migration9 = await read(root + "0009_durable_task_recovery_audit.sql");
+const migration10 = await read(root + "0010_atomic_recovery_audit_transition.sql");
 const canonical = await Promise.all([
   read("./../migrations/0006_durable_agent_task_recovery.sql"),
   read("./../migrations/0007_durable_agent_task_queue_inbox.sql"),
   read("./../migrations/0008_durable_agent_task_effect_journal.sql"),
-  read("./../migrations/0009_durable_task_recovery_audit.sql")
+  read("./../migrations/0009_durable_task_recovery_audit.sql"),
+  read("./../migrations/0010_atomic_recovery_audit_transition.sql")
 ]);
 
-test("isolated proof migrations are byte-identical to canonical migrations 0006-0009", () => {
-  assert.deepEqual([migration6, migration7, migration8, migration9], canonical);
+test("isolated proof migrations are byte-identical to canonical migrations 0006-0010", () => {
+  assert.deepEqual([migration6, migration7, migration8, migration9, migration10], canonical);
 });
 
-test("fresh isolated D1 baseline upgrades through migrations 0006-0009", () => {
+test("fresh isolated D1 baseline upgrades through migrations 0006-0010", () => {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(baseline);
@@ -29,6 +31,7 @@ test("fresh isolated D1 baseline upgrades through migrations 0006-0009", () => {
   db.exec(migration7);
   db.exec(migration8);
   db.exec(migration9);
+  db.exec(migration10);
 
   const rows = db.prepare(`
     SELECT id, status, output_data, error_message, recovery_state, lease_generation,
@@ -55,6 +58,7 @@ test("fresh isolated D1 baseline upgrades through migrations 0006-0009", () => {
     "idx_agent_task_outbox_task_created", "idx_agent_task_queue_inbox_task",
     "idx_agent_task_effects_task_state", "idx_agent_task_effect_events_task_created",
     "idx_agent_task_recovery_audit_task_created", "idx_agent_task_recovery_audit_created",
+    "idx_agent_tasks_recovery_transition_id",
     "agent_task_events_block_update", "agent_task_events_block_delete",
     "agent_task_effects_identity_immutable", "agent_task_effects_valid_transition",
     "agent_task_effects_append_insert_event", "agent_task_effects_append_transition_event",
@@ -62,6 +66,8 @@ test("fresh isolated D1 baseline upgrades through migrations 0006-0009", () => {
     "agent_task_recovery_audit_block_update", "agent_task_recovery_audit_block_delete"
   ]) assert.ok(names.has(name), `Missing schema object: ${name}`);
 
+  const taskColumns = new Set(db.prepare("PRAGMA table_info(agent_tasks)").all().map(row => row.name));
+  assert.ok(taskColumns.has("recovery_transition_id"));
   const auditColumns = new Set(db.prepare("PRAGMA table_info(agent_task_recovery_audit)").all().map(row => row.name));
   assert.deepEqual([...auditColumns].sort(), [
     "agent_id", "created_at", "decision", "event_id", "observed_at",
