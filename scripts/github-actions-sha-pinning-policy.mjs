@@ -9,8 +9,8 @@ export const CRITICAL_WORKFLOWS = [
 
 export function findUnpinnedActions(source, file = "<memory>") {
   const failures = [];
-  for (const [index, line] of source.split(/\\r?\\n/).entries()) {
-    const match = line.match(/^\\s*uses:\\s*([^\\s#]+)\\s*(?:#\\s*(.*))?$/);
+  for (const [index, line] of source.split(/\r?\n/).entries()) {
+    const match = line.match(/^\s*uses:\s*([^\s#]+)\s*(?:#\s*(.*))?$/);
     if (!match) continue;
     if (match[1].startsWith("./") || match[1].startsWith("docker://")) continue;
     const reference = match[1].split("@")[1] ?? "";
@@ -30,14 +30,14 @@ export function auditCriticalWorkflowPins(root = process.cwd()) {
   return failures;
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && import.meta.url === new URL(\`file://\${process.argv[1]}\`).href) {
   const failures = auditCriticalWorkflowPins();
   if (failures.length) {
     for (const failure of failures) {
-      process.stderr.write(`${failure.file}:${failure.line}: unpinned action ${failure.reference}\\n`);
+      process.stderr.write(\`\${failure.file}:\${failure.line}: unpinned action \${failure.reference}\n\`);
     }
     process.exitCode = 1;
   } else {
-    process.stdout.write(`Verified immutable action references in ${CRITICAL_WORKFLOWS.length} critical workflows.\\n`);
+    process.stdout.write(\`Verified immutable action references in \${CRITICAL_WORKFLOWS.length} critical workflows.\n\`);
   }
 }
