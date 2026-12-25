@@ -9,7 +9,7 @@ import {
 } from "../src/ai/model-catalog.js";
 import { getProvider } from "../src/ai/provider-registry.js";
 
-test("model catalog records are immutable and resolve case-insensitively", () => {
+test("model catalog records are immutable and preserve exact model identifier case", () => {
   assert.equal(Object.isFrozen(MODEL_CATALOG), true);
   assert.equal(Object.isFrozen(MODEL_CATALOG[0]), true);
   assert.equal(Object.isFrozen(MODEL_CATALOG[0].capabilities), true);
