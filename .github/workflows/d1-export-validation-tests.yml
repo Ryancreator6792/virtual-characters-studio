@@ -1,0 +1,39 @@
+name: VCS D1 SQL Export Local Validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/validate-d1-sqlite-export.mjs"
+      - "tests/d1-sql-export-validator.test.mjs"
+      - "docs/d1-sql-export-local-validation.md"
+      - ".github/workflows/d1-export-validation-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/validate-d1-sqlite-export.mjs"
+      - "tests/d1-sql-export-validator.test.mjs"
+      - "docs/d1-sql-export-local-validation.md"
+      - ".github/workflows/d1-export-validation-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-d1-sql-export-local-validation
+  cancel-in-progress: false
+
+jobs:
+  d1-export-validation:
+    name: Validate local D1 SQL export restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Run local D1 SQL export validator tests
+        run: node --test tests/d1-sql-export-validator.test.mjs
