@@ -53,8 +53,8 @@ jobs:
           fi
           SNAPSHOT_SHA="$(git rev-parse "$TAG_REF^{commit}")"
           git cat-file -e "$SNAPSHOT_SHA^{commit}"
-          printf 'archive_tag=%s\n' "$ARCHIVE_TAG" >> "$GITHUB_OUTPUT"
-          printf 'snapshot_sha=%s\n' "$SNAPSHOT_SHA" >> "$GITHUB_OUTPUT"
+          printf 'archive_tag=%s\\n' "$ARCHIVE_TAG" >> "$GITHUB_OUTPUT"
+          printf 'snapshot_sha=%s\\n' "$SNAPSHOT_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Create and verify full-history bundle
         shell: bash
@@ -70,14 +70,14 @@ jobs:
           git -C vcs.git bundle list-heads "$GITHUB_WORKSPACE/dist/$BUNDLE" | sort > dist/BUNDLE-HEADS.txt
           git -C vcs.git show -s --format=fuller "$SNAPSHOT_SHA" > dist/SNAPSHOT-COMMIT.txt
           {
-            printf 'archive_tag=%s\n' "$ARCHIVE_TAG"
-            printf 'snapshot_commit=%s\n' "$SNAPSHOT_SHA"
-            printf 'repository=%s\n' "$GITHUB_REPOSITORY"
-            printf 'workflow_run_id=%s\n' "$GITHUB_RUN_ID"
-            printf 'workflow_run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
-            printf 'created_at_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            printf 'bundle_file=%s\n' "$BUNDLE"
-            printf 'bundle_bytes=%s\n' "$(stat -c '%s' "dist/$BUNDLE")"
+            printf 'archive_tag=%s\\n' "$ARCHIVE_TAG"
+            printf 'snapshot_commit=%s\\n' "$SNAPSHOT_SHA"
+            printf 'repository=%s\\n' "$GITHUB_REPOSITORY"
+            printf 'workflow_run_id=%s\\n' "$GITHUB_RUN_ID"
+            printf 'workflow_run_attempt=%s\\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'created_at_utc=%s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            printf 'bundle_file=%s\\n' "$BUNDLE"
+            printf 'bundle_bytes=%s\\n' "$(stat -c '%s' "dist/$BUNDLE")"
           } > dist/ARCHIVE-RECEIPT.txt
           (
             cd dist
@@ -86,7 +86,7 @@ jobs:
           )
 
       - name: Upload verified archive artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: vcs-git-bundle-${{ steps.snapshot.outputs.archive_tag }}
           path: dist/
