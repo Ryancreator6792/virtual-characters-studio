@@ -4,6 +4,11 @@
 
 Validate a Cloudflare D1 SQL export artifact locally before it is considered evidence for a later Non-Production restore rehearsal. The validator imports the SQL into a temporary SQLite database and checks structural and referential integrity without contacting Cloudflare.
 
+## Validation profiles
+
+- `durable-task` (default) requires the complete VCS durable-task schema and migration ledger.
+- `backup-restore-probe` validates the isolated synthetic `vcs_backup_restore_probe` table, its exact column contract, primary key, and unique test-key constraint. It reports row counts only and never copies probe values into the evidence manifest. This profile is for small disposable restore rehearsals, not a substitute for full durable-task validation.
+
 ## Run
 
 Use a SQL export artifact that was obtained through the separately approved Cloudflare D1 export procedure. Confirm the source database name and UUID in Cloudflare before supplying them; the validator does not authenticate those values.
