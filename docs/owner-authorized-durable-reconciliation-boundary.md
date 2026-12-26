@@ -2,7 +2,7 @@
 
 ## Status
 
-Stages 1–5 below are implemented as isolated primitives and local SQLite proofs. A read-only owner reconciliation preflight is implemented as an isolated service; it is not exposed through a route or runtime entrypoint. No owner-facing mutation service is active.
+Stages 1–7 below are implemented as isolated primitives and local proofs. A read-only owner reconciliation preflight and an owner-authenticated manual commit coordinator are implemented as isolated services; neither is exposed through a new mutation route or runtime entrypoint. The coordinator requires a pre-existing exact approval and performs only the approved effect reconciliation.
 
 ## Trusted identity and authorization
 
@@ -21,6 +21,8 @@ Authorization is separate from authentication. The task, effect, and approval mu
 These are storage, authorization, and read-only preflight primitives only. The migrations are repository-only and have not been applied to remote D1 or Production.
 
 6. **Read-only owner preflight:** `inspectOwnerReconciliationPreflight` resolves identity from the trusted Access execution context, verifies the current recovery evidence chain, computes its SHA-256 digest, loads the exact task/effect/approval records from D1, and applies the fail-closed authorization policy. It accepts no caller-supplied actor, operation key, request fingerprint, or evidence digest. A positive result is informational only (`commitAllowed: false`); it does not consume approval, acquire a lease, resolve an effect, or resume execution.
+
+7. **Owner-authenticated manual commit coordinator:** `commitOwnerReconciliationForOwner` resolves identity only from the trusted Cloudflare Access context, verifies the current recovery evidence chain, reloads the exact task/effect/approval tuple, checks the fail-closed policy, and claims a short-lived owner reconciliation lease. It then delegates all mutations to the existing atomic commit primitive. A response-loss retry is resolved from the immutable commit receipt before policy re-evaluation; failed or denied attempts release only the exact lease they claimed. The coordinator is not mounted in a route, does not accept a caller-supplied principal or lease token, and never resumes a task, schedules a retry, publishes Queue work, or invokes a provider. Coordinator-level tests cover owner identity denials, no-storage-access on denial, dependency isolation, a successful manual commit, replay from the original evidence receipt, and recovery after a durable commit response is lost. Separate SQLite suites cover the underlying atomic commit, lease lifecycle, concurrency, and replay primitives.
 
 ## Lease, resolution, and execution remain separate
 
@@ -49,10 +51,12 @@ Tests use synthetic identities and local SQLite fixtures only.
 3. **Approval persistence:** isolated migration and SQLite atomic-consumption proof.
 4. **Composed boundary:** policy evaluation followed by atomic approval consumption; local integration tests only.
 5. **Atomic commit protocol:** approval consumption, effect transition, audit receipts, durable cross-link, and lease release in one transaction; process-restart recovery proof.
-7. **Future manual-only mutation service:** requires a separate review and explicit owner approval; not part of the current implementation.
-8. **Controlled Non-Production proof:** requires separate explicit approval before any remote D1 migration or operation.
-9. **Production decision:** separate explicit owner approval required.
+6. **Read-only owner preflight:** isolated service and denial/read-only tests; no mutation authority.
+7. **Owner-authenticated manual commit coordinator:** isolated orchestration and coordinator-level integration tests; no route or runtime exposure.
+8. **Future manual-only mutation surface:** requires a separate review and explicit owner approval; not part of the current implementation.
+9. **Controlled Non-Production proof:** requires separate explicit approval before any remote D1 migration or operation.
+10. **Production decision:** separate explicit owner approval required.
 
 ## Explicit non-goals
 
-No route, Owner Companion permission, agent autonomy change, approval issuer, lease claim through the preflight service, task resume/retry, provider lookup/resubmission, Queue/Cron trigger, Worker entrypoint integration, remote D1 migration, credential change, or Production deployment is included. The atomic commit module remains an isolated callable primitive pending separate review and explicit owner approval for a future mutation service.
+No mutation route, Owner Companion permission, agent autonomy change, approval issuer, task resume/retry, provider lookup/resubmission, Queue/Cron trigger, Worker entrypoint integration, remote D1 migration, credential change, or Production deployment is included. The coordinator is an isolated server-side callable primitive; exposing it to an HTTP or Owner Companion surface remains a separate owner-controlled decision.

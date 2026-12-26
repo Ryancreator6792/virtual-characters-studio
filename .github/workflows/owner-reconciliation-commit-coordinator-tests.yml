@@ -1,0 +1,55 @@
+name: VCS Owner Reconciliation Commit Coordinator Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/agents/owner-reconciliation-commit-coordinator.js"
+      - "src/agents/owner-reconciliation-atomic-commit.js"
+      - "src/agents/owner-reconciliation-authorization-policy.js"
+      - "src/agents/agent-task-reconciliation-lease-store.js"
+      - "src/agents/agent-task-recovery-evidence-integrity.js"
+      - "src/companion/owner-access-identity.js"
+      - "tests/owner-reconciliation-commit-coordinator.test.mjs"
+      - "tests/owner-reconciliation-atomic-commit-sqlite.test.mjs"
+      - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
+      - ".github/workflows/owner-reconciliation-commit-coordinator-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/agents/owner-reconciliation-commit-coordinator.js"
+      - "src/agents/owner-reconciliation-atomic-commit.js"
+      - "src/agents/owner-reconciliation-authorization-policy.js"
+      - "src/agents/agent-task-reconciliation-lease-store.js"
+      - "src/agents/agent-task-recovery-evidence-integrity.js"
+      - "src/companion/owner-access-identity.js"
+      - "tests/owner-reconciliation-commit-coordinator.test.mjs"
+      - "tests/owner-reconciliation-atomic-commit-sqlite.test.mjs"
+      - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
+      - ".github/workflows/owner-reconciliation-commit-coordinator-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-owner-reconciliation-commit-coordinator
+  cancel-in-progress: false
+
+jobs:
+  owner-reconciliation-commit-coordinator:
+    name: Validate owner reconciliation commit coordinator
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Run coordinator trust and isolation tests
+        run: node --test tests/owner-reconciliation-commit-coordinator.test.mjs
+      - name: Run atomic reconciliation commit SQLite tests
+        run: node --test tests/owner-reconciliation-atomic-commit-sqlite.test.mjs
+      - name: Run reconciliation lease SQLite tests
+        run: node --test tests/agent-task-reconciliation-lease-sqlite.test.mjs
