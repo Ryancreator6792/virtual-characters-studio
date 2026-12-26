@@ -11,10 +11,10 @@ import {
 } from "./budget-manager.js";
 
 function safeCost(value) {
-  if (value === null || value === undefined || value === "") {
+  if (typeof value !== "number") {
     throw new Error("A valid non-negative actual AI cost is required.");
   }
-  const amount = Number(value);
+  const amount = value;
   if (!Number.isFinite(amount) || amount < 0) {
     throw new Error("A valid non-negative actual AI cost is required.");
   }
