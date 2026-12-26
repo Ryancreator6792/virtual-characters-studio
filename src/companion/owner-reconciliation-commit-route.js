@@ -24,7 +24,7 @@ function validInput(body) {
     Number.isSafeInteger(body.taskId) && body.taskId > 0 &&
     Number.isSafeInteger(body.effectId) && body.effectId > 0 &&
     typeof body.approvalId === "string" &&
-    /^[A-Za-z0-9_-]{1,128}$/.test(body.approvalId) &&
+    body.approvalId.trim().length > 0 && body.approvalId.length <= 128 &&
     ["applied", "not_applied"].includes(body.resolution));
 }
 
