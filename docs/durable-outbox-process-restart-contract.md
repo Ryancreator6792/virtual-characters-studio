@@ -1,0 +1,23 @@
+# Durable Outbox Process-Restart Contract
+
+## Delivery guarantee
+
+The durable outbox provides **at-least-once delivery**, not exactly-once external side effects. A publisher can successfully hand an event to a receiver and then lose its lease or process before the delivery acknowledgement is committed. After the lease expires, another dispatcher may publish the same logical event again.
+
+The stable `dedupe_key` is therefore part of the receiver-facing contract. A transport adapter must forward it unchanged as the downstream idempotency key, and the receiver must durably deduplicate repeated requests for the same logical operation.
+
+## Restart and redelivery invariants
+
+- The outbox row and its stable event and deduplication identities survive process termination.
+- A delivery lease is temporary ownership, not proof that the receiver did or did not accept the event.
+- A new dispatcher may reclaim an expired delivery lease and increment the attempt count.
+- Redelivery preserves the original event ID, payload, event type, and deduplication key.
+- A stale publisher cannot acknowledge or release a lease after ownership has moved to a later attempt.
+- A successful acknowledgement clears the lease and records the delivery timestamp.
+- An ambiguous publish outcome must not be described as a confirmed failure; duplicate delivery is handled by downstream idempotency.
+
+## Validation boundary
+
+`tests/agent-task-outbox-process-restart-sqlite.test.mjs` uses a file-backed local SQLite database, closes and reopens the database between attempts, and injects a synthetic transport. It proves persisted lease recovery, stable redelivery identity, stale-ack rejection, and terminal delivery state.
+
+This is a local repository test. It does not contact a live Queue or external receiver, prove a provider's idempotency implementation, activate a scheduled dispatcher, alter Cloudflare resources, or authorize deployment.

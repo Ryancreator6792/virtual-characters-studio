@@ -8,6 +8,8 @@ on:
       - "src/agents/agent-task-outbox-dispatch-store.js"
       - "tests/agent-task-outbox-dispatcher.test.mjs"
       - "tests/agent-task-outbox-dispatch-store.test.mjs"
+      - "tests/agent-task-outbox-process-restart-sqlite.test.mjs"
+      - "docs/durable-outbox-process-restart-contract.md"
       - ".github/workflows/durable-task-outbox-dispatcher-tests.yml"
   push:
     branches: [main]
