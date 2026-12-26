@@ -199,7 +199,7 @@ test("reports deterministic effect-linked budget reservations without exposing r
   assert.equal(JSON.stringify(result).includes(requestKey), false);
   assert.equal(JSON.stringify(result).includes("legacy-task-request"), false);
   assert.equal(result.sections.budgetReservations.status, "available");
-  assert.equal(h.calls.every(sql => /^SELECT\\b/i.test(sql)), true);
+  assert.equal(h.calls.every(sql => sql.startsWith("SELECT")), true);
 });
 
 test("reports budget reservation inspection as unavailable without failing the recovery report", async () => {
