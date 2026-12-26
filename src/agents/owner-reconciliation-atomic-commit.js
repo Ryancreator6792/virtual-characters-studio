@@ -50,7 +50,7 @@ function replayResult(prior, resolution) {
   };
 }
 
-async function findCommittedReceipt({ db, principal, task, effect, approval, action }) {
+export async function findOwnerReconciliationCommitReceipt({ db, principal, task, effect, approval, action }) {
   if (!verifiedOwner(principal) || !task || !effect || !approval || !action ||
       !Number.isSafeInteger(task.id) || !Number.isSafeInteger(effect.id) ||
       typeof approval.approvalId !== "string" ||
@@ -126,7 +126,7 @@ export async function commitOwnerReconciliationResolution({
 
   // A retry after a committed batch (for example, response lost on process
   // shutdown) returns the durable receipt, but only to the verified owner.
-  const prior = await findCommittedReceipt({ db, principal, task, effect, approval, action });
+  const prior = await findOwnerReconciliationCommitReceipt({ db, principal, task, effect, approval, action });
   if (prior) return replayResult(prior, action.resolution);
 
   const lease = leaseCredentials(leaseToken, leaseGeneration);
@@ -290,7 +290,7 @@ export async function commitOwnerReconciliationResolution({
     // Another concurrent invocation may have committed after the initial
     // read. Re-read the durable receipt so a lost response is distinguishable
     // from a stale lease or approval denial.
-    const completed = await findCommittedReceipt({ db, principal, task, effect, approval, action });
+    const completed = await findOwnerReconciliationCommitReceipt({ db, principal, task, effect, approval, action });
     if (completed) return replayResult(completed, action.resolution);
     return { committed: false, replayed: false, reason: "approval_or_lease_not_current" };
   }
