@@ -2,7 +2,7 @@
 
 ## Status
 
-Stages 1–6 below are implemented as isolated primitives and local proofs. A read-only owner reconciliation preflight and an owner-authenticated manual commit coordinator are implemented as isolated services; neither is exposed through a new mutation route or runtime entrypoint. The coordinator requires a pre-existing exact approval and performs only the approved effect reconciliation.
+Stages 1–7 below are implemented as isolated primitives and local proofs. A read-only owner reconciliation preflight and an owner-authenticated manual commit coordinator are implemented as isolated services; neither is exposed through a new mutation route or runtime entrypoint. The coordinator requires a pre-existing exact approval and performs only the approved effect reconciliation.
 
 ## Trusted identity and authorization
 
@@ -22,7 +22,7 @@ These are storage, authorization, and read-only preflight primitives only. The m
 
 6. **Read-only owner preflight:** `inspectOwnerReconciliationPreflight` resolves identity from the trusted Access execution context, verifies the current recovery evidence chain, computes its SHA-256 digest, loads the exact task/effect/approval records from D1, and applies the fail-closed authorization policy. It accepts no caller-supplied actor, operation key, request fingerprint, or evidence digest. A positive result is informational only (`commitAllowed: false`); it does not consume approval, acquire a lease, resolve an effect, or resume execution.
 
-6. **Owner-authenticated manual commit coordinator:** `commitOwnerReconciliationForOwner` resolves identity only from the trusted Cloudflare Access context, verifies the current recovery evidence chain, reloads the exact task/effect/approval tuple, checks the fail-closed policy, and claims a short-lived owner reconciliation lease. It then delegates all mutations to the existing atomic commit primitive. A response-loss retry is resolved from the immutable commit receipt before policy re-evaluation; failed or denied attempts release only the exact lease they claimed. The coordinator is not mounted in a route, does not accept a caller-supplied principal or lease token, and never resumes a task, schedules a retry, publishes Queue work, or invokes a provider. Tests cover owner identity denials, no-storage-access on denial, exact dependency isolation, and the underlying SQLite atomic/concurrency/replay invariants.
+7. **Owner-authenticated manual commit coordinator:** `commitOwnerReconciliationForOwner` resolves identity only from the trusted Cloudflare Access context, verifies the current recovery evidence chain, reloads the exact task/effect/approval tuple, checks the fail-closed policy, and claims a short-lived owner reconciliation lease. It then delegates all mutations to the existing atomic commit primitive. A response-loss retry is resolved from the immutable commit receipt before policy re-evaluation; failed or denied attempts release only the exact lease they claimed. The coordinator is not mounted in a route, does not accept a caller-supplied principal or lease token, and never resumes a task, schedules a retry, publishes Queue work, or invokes a provider. Tests cover owner identity denials, no-storage-access on denial, exact dependency isolation, and the underlying SQLite atomic/concurrency/replay invariants.
 
 ## Lease, resolution, and execution remain separate
 
@@ -52,8 +52,8 @@ Tests use synthetic identities and local SQLite fixtures only.
 4. **Composed boundary:** policy evaluation followed by atomic approval consumption; local integration tests only.
 5. **Atomic commit protocol:** approval consumption, effect transition, audit receipts, durable cross-link, and lease release in one transaction; process-restart recovery proof.
 7. **Future manual-only mutation service:** requires a separate review and explicit owner approval; not part of the current implementation.
-8. **Controlled Non-Production proof:** requires separate explicit approval before any remote D1 migration or operation.
-9. **Production decision:** separate explicit owner approval required.
+9. **Controlled Non-Production proof:** requires separate explicit approval before any remote D1 migration or operation.
+10. **Production decision:** separate explicit owner approval required.
 
 ## Explicit non-goals
 
