@@ -4,55 +4,106 @@ import { handleOwnerReconciliationPreflightRoute as handle } from "../src/compan
 
 const path = "https://vcs.example/api/companion/owner/reconciliation/preflight";
 const access = { async getIdentity() { return { email: "owner@example.com" }; } };
-const env = { OWNER_ACCESS_EMAIL: "owner@example.com", DB: {
-  calls: [],
-  prepare(sql) {
-    this.calls.push(sql.trim().replace(/\\s+/g, " "));
-    return {
-      bind() {
-        return {
-          async first() { return null; },
-          async all() { return { results: [] }; }
-        };
-      }
-    };
-  },
-  async batch() { throw new Error("preflight route must not batch writes"); }
-} };
+const attackerAccess = { async getIdentity() { return { email: "attacker@example.com" }; } };
 const validBody = { taskId: 42, effectId: 7, approvalId: "approval-42", resolution: "applied" };
 
+function createEnv() {
+  return {
+    OWNER_ACCESS_EMAIL: "owner@example.com",
+    DB: {
+      calls: [],
+      prepare(sql) {
+        this.calls.push(sql.trim().replace(/\s+/g, " "));
+        return {
+          bind() {
+            return {
+              async first() { return null; },
+              async all() { return { results: [] }; }
+            };
+          }
+        };
+      },
+      async batch() {
+        throw new Error("preflight route must not batch writes");
+      }
+    }
+  };
+}
+
+function request(body = validBody, overrides = {}) {
+  const headers = new Headers({
+    Origin: "https://vcs.example",
+    "Content-Type": "application/json"
+  });
+  for (const [key, value] of Object.entries(overrides.headers || {})) {
+    headers.set(key, value);
+  }
+  return new Request(path, {
+    method: overrides.method || "POST",
+    headers,
+    body: overrides.rawBody ?? JSON.stringify(body)
+  });
+}
+
 test("route ignores unrelated paths", async () => {
-  assert.equal(await handle(new Request("https://vcs.example/health"), env, access), null);
+  assert.equal(await handle(new Request("https://vcs.example/health"), createEnv(), access), null);
 });
 
-test("route requires POST", async () => {
-  const response = await handle(new Request(path), env, access);
+test("route requires POST and returns no-store headers", async () => {
+  const response = await handle(request(undefined, { method: "GET" }), createEnv(), access);
   assert.equal(response.status, 405);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
-test("route denies unauthenticated callers before reading body or database", async () => {
-  const response = await handle(new Request(path, { method: "POST", body: "not-json" }), env,
-    { async getIdentity() { return { email: "attacker@example.com" }; } });
+test("route denies unauthenticated callers before reading body or querying database", async () => {
+  const env = createEnv();
+  const response = await handle(request(undefined, { rawBody: "not-json" }), env, attackerAccess);
   assert.equal(response.status, 403);
   assert.equal(env.DB.calls.length, 0);
 });
 
-test("route rejects caller-supplied identity and action fingerprint fields", async () => {
-  const response = await handle(new Request(path, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...validBody, ownerId: "owner", evidenceDigest: "forged" })
-  }), env, access);
-  assert.equal(response.status, 400);
+test("route rejects cross-origin requests before querying database", async () => {
+  const env = createEnv();
+  const response = await handle(request(validBody, { headers: { Origin: "https://attacker.example" } }), env, access);
+  assert.equal(response.status, 403);
+  assert.equal(env.DB.calls.length, 0);
+});
+
+test("route requires JSON content type before reading or querying database", async () => {
+  const env = createEnv();
+  const response = await handle(request(validBody, { headers: { "Content-Type": "text/plain" } }), env, access);
+  assert.equal(response.status, 415);
+  assert.equal(env.DB.calls.length, 0);
+});
+
+test("route rejects oversized bodies before querying database", async () => {
+  const env = createEnv();
+  const response = await handle(request(undefined, { rawBody: " ".repeat(1025) }), env, access);
+  assert.equal(response.status, 413);
+  assert.equal(env.DB.calls.length, 0);
+});
+
+test("route rejects malformed JSON and caller-supplied identity or evidence fields", async () => {
+  const env = createEnv();
+  const malformed = await handle(request(undefined, { rawBody: "{" }), env, access);
+  assert.equal(malformed.status, 400);
+  const forged = await handle(request({ ...validBody, ownerId: "owner", evidenceDigest: "forged" }), env, access);
+  assert.equal(forged.status, 400);
+  assert.equal(env.DB.calls.length, 0);
+});
+
+test("route rejects invalid IDs and unsupported resolutions", async () => {
+  const env = createEnv();
+  const badId = await handle(request({ ...validBody, taskId: 0 }), env, access);
+  const badResolution = await handle(request({ ...validBody, resolution: "retry" }), env, access);
+  assert.equal(badId.status, 400);
+  assert.equal(badResolution.status, 400);
   assert.equal(env.DB.calls.length, 0);
 });
 
 test("authorized route returns fail-closed read-only preflight and never writes", async () => {
-  env.DB.calls.length = 0;
-  const response = await handle(new Request(path, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify(validBody)
-  }), env, access);
+  const env = createEnv();
+  const response = await handle(request(), env, access);
   const data = await response.json();
   assert.equal(response.status, 200);
   assert.equal(data.success, true);
@@ -61,5 +112,6 @@ test("authorized route returns fail-closed read-only preflight and never writes"
   assert.equal(data.safety.readOnly, true);
   assert.equal(data.safety.approvalConsumed, false);
   assert.equal(data.safety.providerInvoked, false);
+  assert.equal(env.DB.calls.length > 0, true);
   assert.equal(env.DB.calls.every(sql => sql.startsWith("SELECT")), true);
 });
