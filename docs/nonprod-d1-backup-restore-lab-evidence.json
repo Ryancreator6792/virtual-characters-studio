@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "1.0.0",
+  "rehearsalId": "vcs-d1-lab-rehearsal-2026-12-26",
+  "environment": "non-production",
+  "scope": "same_database_table_recreation",
+  "sourceDatabase": {
+    "name": "vcs-durable-task-backup-restore-lab",
+    "id": "1732c15a-699c-46c7-bb8b-53955dc4a124",
+    "region": "EEUR",
+    "identityAssurance": "wrangler_info_verified"
+  },
+  "targetDatabase": {
+    "name": "vcs-durable-task-backup-restore-lab",
+    "id": "1732c15a-699c-46c7-bb8b-53955dc4a124",
+    "region": "EEUR",
+    "identityAssurance": "wrangler_info_verified"
+  },
+  "artifact": {
+    "sha256": "0cffbe826179d029a622ac0f92ffde089c691645af9f5ca3d2698bda89bb9606",
+    "sizeBytes": 516,
+    "exportMethod": "wrangler_d1_export_remote"
+  },
+  "restore": {
+    "completed": true,
+    "method": "wrangler_d1_execute_remote_sql_file",
+    "queriesProcessed": 5,
+    "rowsRead": 8,
+    "rowsWritten": 7,
+    "bookmarkBefore": "00000001-00000000-0000514c-84867341a3217d97e20f25a201702a7e",
+    "bookmarkAfter": "00000008-00000006-0000514d-e214dfcdce37b3e35ada636a13c8aa77"
+  },
+  "verification": {
+    "readbackCompleted": true,
+    "expectedRowCount": 2,
+    "actualRowCount": 2,
+    "rowsMatched": true
+  },
+  "limitations": [
+    "The rehearsal recreated one synthetic probe table in the same disposable D1 database.",
+    "This evidence does not establish a separate-database restore or full durable-task recovery.",
+    "The evidence record is operator-recorded and is not a cryptographic attestation of Cloudflare activity."
+  ]
+}

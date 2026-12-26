@@ -88,6 +88,21 @@ This snapshot is point-in-time operational evidence, not a live guarantee. It do
 - Obtain explicit owner approval before any production D1 migration, production binding change, queue activation, secret creation, or Worker deployment.
 - Roll out behind fail-closed feature flags; verify health, queue state, task integrity, costs, and audit events before widening access.
 
+## Backup and restore evidence gate
+
+Backup/restore evidence is a prerequisite for broader recovery claims, but evidence must be classified by what was actually exercised.
+
+- Local SQLite backup/restore proves repository fixture portability only.
+- A disposable probe rehearsal proves only the explicitly recorded probe-table scope.
+- A same-database table recreation is not an independent-target disaster-recovery restore.
+- A full durable-task restore requires the `durable-task` export profile, a separately confirmed disposable target, schema and migration-ledger comparison, aggregate row-count comparison, integrity checks, foreign-key checks, and read-only post-restore verification.
+- Evidence records must preserve database identity assurance, artifact SHA-256 and size, restore execution result, before/after bookmarks where available, and read-back counts without copying row values or credentials into manifests.
+- A local evidence-record validator may check structure and internal consistency only. It must not imply that it authenticated Cloudflare or cryptographically proved remote activity.
+
+The 2026-12-26 lab rehearsal is recorded as `same_database_table_recreation` in `docs/nonprod-d1-backup-restore-lab-evidence.json`. It is intentionally not marked as a full restore acceptance or a durable-task recovery capability.
+
+No Production database, Worker deployment, migration, Queue/Cron activation, secret, feature flag, or automatic recovery trigger is authorized by this evidence gate. Those actions remain separate approval-controlled steps.
+
 ## Acceptance criteria
 
 - Duplicate client submission creates one logical task.
