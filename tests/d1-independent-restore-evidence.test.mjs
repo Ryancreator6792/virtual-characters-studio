@@ -14,6 +14,10 @@ const tables = [
   "owner_reconciliation_resolution_commits", "owner_manual_resume_authorizations",
   "owner_manual_resume_authorization_audit"
 ];
+const invariantKeys = [
+  "legacy_processing_rows_not_reclaimed", "lease_metadata_consistent",
+  "effect_event_identity_consistent", "outbox_event_identity_consistent"
+];
 const source = { name: "vcs-durable-task-source-lab", id: "1732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
 const target = { name: "vcs-durable-task-restore-target", id: "2732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
 
@@ -38,9 +42,11 @@ function createEvidence(overrides = {}) {
       sourceMigrationLedger: ["0001_initial.sql", "0006_durable_agent_task_recovery.sql"],
       targetMigrationLedger: ["0001_initial.sql", "0006_durable_agent_task_recovery.sql"],
       sourceTableCounts: { ...counts }, targetTableCounts: { ...counts },
-      integrityCheck: "ok", foreignKeyViolationCount: 0
+      integrityCheck: "ok", foreignKeyViolationCount: 0,
+      sourceExportSha256: "a".repeat(64), targetExportSha256: "c".repeat(64),
+      invariantCounts: Object.fromEntries(invariantKeys.map(key => [key, 0]))
     },
-    verification: { readOnlyCompleted: true, selectedInvariantsMatched: true, checkedInvariantCount: 6 },
+    verification: { readOnlyCompleted: true, selectedInvariantsMatched: true, checkedInvariantCount: 4 },
     limitations: [
       "Evidence is operator-recorded and is not cryptographic attestation.",
       "A successful Non-Production restore does not certify Production recovery."
@@ -126,6 +132,41 @@ test("rejects unverified target identity", () => {
 
 test("rejects missing read-only invariant verification", () => {
   const verification = { readOnlyCompleted: false, selectedInvariantsMatched: false, checkedInvariantCount: 0 };
+  const run = runValidator(createEvidence({ verification }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_verification_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+
+test("rejects source export fingerprint that is not bound to the artifact", () => {
+  const comparison = { ...createEvidence().comparison, sourceExportSha256: "d".repeat(64) };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "export_artifact_fingerprint_mismatch"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a malformed target export fingerprint", () => {
+  const comparison = { ...createEvidence().comparison, targetExportSha256: "not-a-sha256" };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "export_artifact_fingerprint_mismatch"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects missing, extra, or nonzero selected invariant evidence", () => {
+  const comparison = {
+    ...createEvidence().comparison,
+    invariantCounts: {
+      ...createEvidence().comparison.invariantCounts,
+      lease_metadata_consistent: 1
+    }
+  };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_invariant_evidence_invalid"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("requires the exact selected invariant count rather than an arbitrary positive count", () => {
+  const verification = { ...createEvidence().verification, checkedInvariantCount: 3 };
   const run = runValidator(createEvidence({ verification }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_verification_failed"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }

@@ -5,6 +5,12 @@ import { fileURLToPath } from "node:url";
 const MAX_EVIDENCE_BYTES = 1024 * 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
+const REQUIRED_INVARIANTS = Object.freeze([
+  "legacy_processing_rows_not_reclaimed",
+  "lease_metadata_consistent",
+  "effect_event_identity_consistent",
+  "outbox_event_identity_consistent"
+]);
 const REQUIRED_TABLES = Object.freeze([
   "d1_migrations",
   "agent_tasks",
@@ -97,11 +103,21 @@ function validateEvidence(evidence) {
         !Number.isSafeInteger(targetCount) || targetCount !== sourceCount) return "table_count_comparison_failed";
   }
   if (comparison.integrityCheck !== "ok" || comparison.foreignKeyViolationCount !== 0) return "integrity_check_failed";
+  if (!SHA256_PATTERN.test(String(comparison.sourceExportSha256 || "")) ||
+      !SHA256_PATTERN.test(String(comparison.targetExportSha256 || "")) ||
+      comparison.sourceExportSha256 !== artifact.sha256) return "export_artifact_fingerprint_mismatch";
+
+  const invariantCounts = comparison.invariantCounts;
+  if (!isRecord(invariantCounts) || Object.keys(invariantCounts).length !== REQUIRED_INVARIANTS.length ||
+      REQUIRED_INVARIANTS.some(key => !Object.hasOwn(invariantCounts, key) ||
+        !Number.isSafeInteger(invariantCounts[key]) || invariantCounts[key] !== 0)) {
+    return "read_only_invariant_evidence_invalid";
+  }
 
   const verification = evidence.verification;
   if (!isRecord(verification) || verification.readOnlyCompleted !== true ||
       verification.selectedInvariantsMatched !== true ||
-      !Number.isSafeInteger(verification.checkedInvariantCount) || verification.checkedInvariantCount < 1) {
+      verification.checkedInvariantCount !== REQUIRED_INVARIANTS.length) {
     return "read_only_verification_failed";
   }
   if (!Array.isArray(evidence.limitations) || evidence.limitations.length < 1 ||
