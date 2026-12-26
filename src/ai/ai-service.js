@@ -5,6 +5,7 @@ import {
 } from "./model-router.js";
 import { createAIRequest } from "./ai-contract.js";
 import { executeAIRequest } from "./adapter-executor.js";
+import { isProviderNotAppliedError } from "./provider-outcome.js";
 
 import {
   logAIUsage,
@@ -249,7 +250,7 @@ export async function generateWithAI(
     // the local test-only failure path proves no adapter was invoked.
     const definitelyNotApplied =
       context.forceFailure === true ||
-      error?.providerOutcome === "not_applied";
+      isProviderNotAppliedError(error);
 
     const budgetRelease = definitelyNotApplied
       ? await releaseReservationSafely({

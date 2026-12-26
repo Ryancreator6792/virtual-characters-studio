@@ -12,11 +12,13 @@ on:
       - "src/ai/cost-calculator.js"
       - "src/ai/adapter-registry.js"
       - "src/ai/adapter-executor.js"
+      - "src/ai/provider-outcome.js"
       - "src/ai/budgeted-agent-task-effect-dispatch.js"
       - "src/agents/agent-task-effect-dispatch.js"
       - "src/agents/agent-task-effect-identity.js"
       - "tests/ai-service-budget-settlement.test.mjs"
       - "tests/ai-service-execution-failure-budget-release.test.mjs"
+      - "tests/ai-provider-outcome.test.mjs"
       - "tests/budgeted-agent-task-effect-dispatch.test.mjs"
       - ".github/workflows/ai-service-budget-settlement-tests.yml"
 
@@ -30,11 +32,13 @@ on:
       - "src/ai/cost-calculator.js"
       - "src/ai/adapter-registry.js"
       - "src/ai/adapter-executor.js"
+      - "src/ai/provider-outcome.js"
       - "src/ai/budgeted-agent-task-effect-dispatch.js"
       - "src/agents/agent-task-effect-dispatch.js"
       - "src/agents/agent-task-effect-identity.js"
       - "tests/ai-service-budget-settlement.test.mjs"
       - "tests/ai-service-execution-failure-budget-release.test.mjs"
+      - "tests/ai-provider-outcome.test.mjs"
       - "tests/budgeted-agent-task-effect-dispatch.test.mjs"
       - ".github/workflows/ai-service-budget-settlement-tests.yml"
 
@@ -59,6 +63,9 @@ jobs:
 
       - name: Run AI Service Multi-Budget Settlement Tests
         run: node --experimental-default-type=module tests/ai-service-budget-settlement.test.mjs
+
+      - name: Run AI Provider Outcome Classification Tests
+        run: node --experimental-default-type=module tests/ai-provider-outcome.test.mjs
 
       - name: Run AI Execution Failure Budget Release Tests
         run: node --experimental-default-type=module tests/ai-service-execution-failure-budget-release.test.mjs
