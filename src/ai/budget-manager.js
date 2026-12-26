@@ -430,7 +430,9 @@ export async function reserveAIBudgetForEffect({
 
   const readExisting = async () => {
     const result = await db.prepare(`
-      SELECT budget_id, status, reserved_amount_usd, task_id, project_id, character_id
+      SELECT budget_id, status, reserved_amount_usd, task_id, project_id, character_id,
+        (created_at >= date('now')) AS current_day,
+        (created_at >= date('now', 'start of month')) AS current_month
       FROM ai_budget_reservations
       WHERE request_key = ?
       ORDER BY budget_id ASC
@@ -440,7 +442,7 @@ export async function reserveAIBudgetForEffect({
 
   const readApplicableBudgets = async () => {
     const result = await db.prepare(`
-      SELECT id, scope_type, scope_id
+      SELECT id, scope_type, scope_id, daily_limit_usd, monthly_limit_usd
       FROM ai_budgets
       WHERE enabled = 1
         AND (
@@ -471,7 +473,9 @@ export async function reserveAIBudgetForEffect({
         Number(row.reserved_amount_usd) === amount &&
         (row.task_id == null ? null : Number(row.task_id)) === safeTaskId &&
         (row.project_id == null ? null : Number(row.project_id)) === safeProjectId &&
-        (row.character_id == null ? null : Number(row.character_id)) === safeCharacterId
+        (row.character_id == null ? null : Number(row.character_id)) === safeCharacterId &&
+        (budget.daily_limit_usd == null || Number(row.current_day) === 1) &&
+        (budget.monthly_limit_usd == null || Number(row.current_month) === 1)
       );
     });
   };
