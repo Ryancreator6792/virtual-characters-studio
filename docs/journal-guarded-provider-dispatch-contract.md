@@ -2,27 +2,29 @@
 
 ## Purpose
 
-Provide one reusable boundary between trusted durable task handlers and provider adapters. The boundary makes a durable effect record and a successful lease-fenced `beginDispatch` transition prerequisites for every provider invocation performed through this helper.
+Provide one reusable boundary between trusted durable task handlers and provider adapters. The boundary derives deterministic operation identity from the durable task, workflow stage, and logical purpose, then requires a durable effect record and a successful lease-fenced `beginDispatch` transition before every provider invocation performed through this helper.
 
 ## Dispatch protocol
 
-1. The caller supplies a stable logical `operationKey`, operation type, provider name, and canonical lowercase SHA-256 request fingerprint.
-2. The helper calls the executor-owned `effects.prepare` operation before any provider call.
-3. Only a record still in `prepared` may proceed. Existing `applied` or `reconciled_applied` records are returned as already applied. `dispatching`, `unknown`, `not_applied`, and reconciled-not-applied records are never automatically redispatched by this helper.
-4. The helper requires `beginDispatch` to return `transitioned: true`. Otherwise the provider adapter is not invoked.
-5. The provider adapter receives the stable operation key as its idempotency key, together with the request fingerprint and correlation metadata.
-6. A successful provider response is recorded with `markApplied`. If that confirmation cannot be persisted, the operation remains ambiguous and task completion remains blocked.
-7. A provider exception is treated as `unknown` by default. Only an explicit provider-specific classifier that proves the operation was not applied may record `not_applied`.
+1. The caller supplies the durable `taskId`, stable workflow `stage`, logical `purpose`, operation type, provider name, and a non-secret `requestIdentity`.
+2. The helper derives the operation key and SHA-256 request fingerprint through `createAgentTaskProviderEffectIdentity`. Callers cannot inject a random, retry-specific, or lease-specific key.
+3. The helper calls the executor-owned `effects.prepare` operation before any provider call, passing only the derived identity and bounded metadata.
+4. Only a record still in `prepared` may proceed. Existing `applied` or `reconciled_applied` records are returned as already applied. `dispatching`, `unknown`, `not_applied`, and reconciled-not-applied records are never automatically redispatched by this helper.
+5. The helper requires `beginDispatch` to return `transitioned: true`. Otherwise the provider adapter is not invoked.
+6. The provider adapter receives the deterministic operation key as its idempotency key, together with the fingerprint and correlation metadata.
+7. A successful provider response is recorded with `markApplied`. If this confirmation cannot be persisted, the operation remains ambiguous and task completion remains blocked.
+8. A provider exception is treated as `unknown` by default. Only an explicit provider-specific classifier that proves the operation was not applied may record `not_applied`.
 
-## Security and retry rules
+## Request and security rules
 
-- The helper never generates a new operation key on retry and never retries a provider request itself.
+- `requestIdentity` must contain only non-secret fields that materially identify the exact provider request, including model/provider options and resource identifiers.
+- The trusted caller must keep `requestIdentity` aligned with the actual adapter payload. The helper does not infer or inspect credentials, headers, or provider-specific payload transformations.
+- The separate `request` adapter payload is never written to the effect journal. Credentials must remain inside trusted server-side adapter closures and must not be copied into `requestIdentity`.
+- Retries for the same logical operation reuse the same task, stage, and purpose. A distinct logical effect requires a distinct purpose or stage.
 - Provider adapters must actually support and honor the supplied idempotency key before claiming duplicate-call protection. A provider that lacks idempotency support requires a separate, explicitly reviewed reconciliation strategy.
-- The request fingerprint must be computed by the caller from a canonical representation of the exact provider request. This helper validates the digest shape but does not choose canonicalization rules.
-- Provider response bodies and credentials are not written to the effect journal. The optional provider operation ID is bounded and recorded only after a successful response.
-- A caller must check the returned outcome and must not bypass the helper for provider calls governed by this contract.
-- This is an opt-in reusable boundary. It does not wire any existing production task handler, activate a provider, or claim exactly-once external effects.
+- The helper never retries a provider request itself and never treats an ambiguous failure as proof that the provider did not apply the operation.
+- The caller must check the returned outcome and must not bypass this helper for provider calls governed by this contract.
 
 ## Verification boundary
 
-Unit tests use synthetic provider adapters and an in-memory journal double. They prove call ordering, stable idempotency-key forwarding, fail-closed behavior, and ambiguous-outcome handling. They do not contact external providers, verify a provider's idempotency implementation, access remote D1 or live Queue, or deploy a Worker.
+Synthetic tests prove deterministic identity derivation, retry stability, request fingerprint changes, call ordering, fail-closed behavior, payload/journal separation, and ambiguous-outcome handling. They do not contact external providers, verify provider-side idempotency, access remote D1 or live Queue, or deploy a Worker. This is an opt-in reusable boundary; it does not wire an existing production task handler or claim exactly-once external effects.

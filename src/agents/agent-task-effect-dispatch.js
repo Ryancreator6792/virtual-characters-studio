@@ -1,5 +1,8 @@
-const SHA256_PATTERN = /^[a-f0-9]{64}$/;
-const OPERATION_KEY_MAX_LENGTH = 256;
+import {
+  createAgentTaskProviderEffectIdentity
+} from "./agent-task-effect-identity.js";
+
+const OPERATION_TYPE_MAX_LENGTH = 80;
 
 function requiredText(value, field, maxLength) {
   if (typeof value !== "string" || !value.trim()) {
@@ -28,18 +31,20 @@ export class AgentTaskEffectDispatchError extends Error {
 }
 
 /**
- * Dispatches one provider operation only after its stable identity and
+ * Dispatches one provider operation only after its deterministic identity and
  * dispatch intent have been durably recorded by the executor-owned journal.
  *
- * The provider adapter receives operationKey as its idempotency key. This
- * helper never retries a provider call and never treats an ambiguous failure
- * as proof that the provider did not apply the operation.
+ * requestIdentity contains only non-secret fields that materially identify
+ * the exact provider request. request is the adapter payload and may contain
+ * credentials held by the trusted caller; it is never persisted by this helper.
  */
 export async function dispatchJournaledAgentTaskEffect({
   effects,
-  operationKey,
+  taskId,
+  stage,
+  purpose,
   operationType,
-  requestFingerprint,
+  requestIdentity,
   provider,
   correlationId = null,
   request,
@@ -48,12 +53,8 @@ export async function dispatchJournaledAgentTaskEffect({
   isDefinitelyNotApplied = () => false,
   signal
 } = {}) {
-  const key = requiredText(operationKey, "operationKey", OPERATION_KEY_MAX_LENGTH);
-  const type = requiredText(operationType, "operationType", 80);
+  const type = requiredText(operationType, "operationType", OPERATION_TYPE_MAX_LENGTH);
   const providerName = requiredText(provider, "provider", 80);
-  if (typeof requestFingerprint !== "string" || !SHA256_PATTERN.test(requestFingerprint)) {
-    throw new Error("requestFingerprint must be a lowercase SHA-256 hex digest.");
-  }
   if (!effects || typeof effects.prepare !== "function" ||
       typeof effects.beginDispatch !== "function" ||
       typeof effects.markApplied !== "function" ||
@@ -68,6 +69,15 @@ export async function dispatchJournaledAgentTaskEffect({
       typeof isDefinitelyNotApplied !== "function") {
     throw new Error("Provider result classifiers must be functions.");
   }
+
+  const identity = await createAgentTaskProviderEffectIdentity({
+    taskId,
+    stage,
+    purpose,
+    request: requestIdentity
+  });
+  const key = identity.operationKey;
+  const requestFingerprint = identity.requestFingerprint;
 
   const prepared = await effects.prepare({
     operationKey: key,
@@ -87,6 +97,7 @@ export async function dispatchJournaledAgentTaskEffect({
       dispatched: false,
       outcome: "already_applied",
       operationKey: key,
+      requestFingerprint,
       effect
     };
   }
@@ -158,8 +169,6 @@ export async function dispatchJournaledAgentTaskEffect({
       providerOperationId = requiredText(candidate, "providerOperationId", 256);
     }
   } catch {
-    // A malformed optional provider ID must not turn a successful response
-    // into an unsafe retry. The journal still records the authoritative apply.
     providerOperationId = null;
   }
 
@@ -178,6 +187,7 @@ export async function dispatchJournaledAgentTaskEffect({
     dispatched: true,
     outcome: "applied",
     operationKey: key,
+    requestFingerprint,
     providerOperationId,
     response
   };

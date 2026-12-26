@@ -7,12 +7,14 @@ import {
 } from "../src/agents/agent-task-effect-dispatch.js";
 
 const identity = {
-  operationKey: "character:42:image:cover:v1",
+  taskId: 42,
+  stage: "image-generation",
+  purpose: "character-cover",
   operationType: "image.generate",
-  requestFingerprint: "a".repeat(64),
   provider: "synthetic-image-provider",
   correlationId: "dispatch-contract-test",
-  request: { prompt: "A test image" }
+  requestIdentity: { prompt: "A test image", model: "synthetic-v1", size: "1024x1024" },
+  request: { prompt: "A test image", model: "synthetic-v1", size: "1024x1024" }
 };
 
 function createEffects(initialState = "prepared", beginAllowed = true) {
@@ -51,7 +53,7 @@ function createEffects(initialState = "prepared", beginAllowed = true) {
   return { effects, state };
 }
 
-test("dispatches only after durable intent and forwards the stable idempotency identity", async () => {
+test("derives and forwards deterministic journal identity before provider dispatch", async () => {
   const { effects, state } = createEffects();
   let invocation;
   const result = await dispatchJournaledAgentTaskEffect({
@@ -68,9 +70,38 @@ test("dispatches only after durable intent and forwards the stable idempotency i
   assert.equal(result.outcome, "applied");
   assert.equal(result.providerOperationId, "provider-op-42");
   assert.equal(state.value, "applied");
-  assert.equal(invocation.idempotencyKey, identity.operationKey);
-  assert.equal(invocation.requestFingerprint, identity.requestFingerprint);
+  assert.equal(invocation.idempotencyKey, result.operationKey);
+  assert.equal(invocation.requestFingerprint, result.requestFingerprint);
+  assert.equal(state.calls[0][1].operationKey, result.operationKey);
+  assert.equal(state.calls[0][1].requestFingerprint, result.requestFingerprint);
   assert.deepEqual(state.calls.map(call => call[0]), ["prepare", "beginDispatch", "markApplied"]);
+});
+
+test("retries derive the same operation key and fingerprint independent of payload key order", async () => {
+  const first = createEffects();
+  const second = createEffects();
+  const run = effects => dispatchJournaledAgentTaskEffect({
+    ...identity,
+    effects,
+    requestIdentity: { prompt: "A test image", model: "synthetic-v1", size: "1024x1024" },
+    invoke: async () => ({})
+  });
+  const a = await run(first.effects);
+  const b = await run(second.effects);
+  assert.equal(a.operationKey, b.operationKey);
+  assert.equal(a.requestFingerprint, b.requestFingerprint);
+});
+
+test("different request identity under the same logical key changes the fingerprint", async () => {
+  const { effects, state } = createEffects();
+  const result = await dispatchJournaledAgentTaskEffect({
+    ...identity,
+    requestIdentity: { ...identity.requestIdentity, size: "512x512" },
+    effects,
+    invoke: async () => ({})
+  });
+  assert.notEqual(result.requestFingerprint, "a".repeat(64));
+  assert.equal(state.calls[0][1].operationKey, result.operationKey);
 });
 
 test("does not call a provider when beginDispatch is not durably confirmed", async () => {
@@ -145,14 +176,36 @@ test("unknown and dispatching records block another provider invocation", async 
   }
 });
 
-test("validates the fingerprint and required provider adapter before journal writes", async () => {
+test("rejects missing task identity or request identity before journal writes", async () => {
   const { effects, state } = createEffects();
   await assert.rejects(() => dispatchJournaledAgentTaskEffect({
     ...identity,
-    requestFingerprint: "not-a-fingerprint",
+    taskId: undefined,
     effects,
     invoke: async () => ({})
-  }), /SHA-256/);
+  }), /taskId/);
+  await assert.rejects(() => dispatchJournaledAgentTaskEffect({
+    ...identity,
+    requestIdentity: undefined,
+    effects,
+    invoke: async () => ({})
+  }), /JSON-compatible/);
+  assert.deepEqual(state.calls, []);
+});
+
+test("provider payload is not persisted in the journal preparation record", async () => {
+  const { effects, state } = createEffects();
+  await dispatchJournaledAgentTaskEffect({
+    ...identity,
+    request: { ...identity.request, authorization: "secret-token" },
+    effects,
+    invoke: async () => ({})
+  });
+  assert.equal(JSON.stringify(state.calls[0][1]).includes("secret-token"), false);
+});
+
+test("validates the trusted provider adapter before journal writes", async () => {
+  const { effects, state } = createEffects();
   await assert.rejects(() => dispatchJournaledAgentTaskEffect({
     ...identity,
     effects,
