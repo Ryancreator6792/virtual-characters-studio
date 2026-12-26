@@ -619,7 +619,7 @@ test("quarantines an interrupted task after Queue inbox lease loss and prevents 
 
     const interrupted = await interruptedHandler({ messages: [firstDelivery] });
     assert.deepEqual(interrupted, { received: 1, acknowledged: 0, retried: 1 });
-    assert.deepEqual(firstDelivery.calls, [["retry", { delaySeconds: 53 }]);
+    assert.deepEqual(firstDelivery.calls, [["retry", { delaySeconds: 53 }]]);
     assert.ok(renewalCalls >= 1);
     assert.equal(handlerInvocations, 1);
 
