@@ -139,7 +139,7 @@ function createProbeSql(options = {}) {
     "INSERT INTO vcs_backup_restore_probe (id, test_key, test_value, created_at) VALUES",
     "  (1, 'backup-test-001', 'VCS synthetic record alpha', '2026-12-26T00:00:00Z'),",
     "  (2, 'backup-test-002', 'VCS synthetic record beta', '2026-12-26T00:01:00Z');"
-  ].join("\\n") + "\\n";
+  ].join("\n") + "\n";
 }
 
 test("backup/restore probe profile validates the isolated synthetic probe schema and reports counts only", () => {
