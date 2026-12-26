@@ -29,7 +29,7 @@ The command is intentionally limited to the Non-Production environment. It rejec
 - Emits a JSON evidence manifest with a pass/fail status and stable error codes.
 - Removes the temporary database after validation.
 
-The manifest labels source identity as caller_asserted. It does not include row values, SQL contents, credentials, prompts, or provider payloads.
+For a minimal disposable probe export, pass `--profile backup-restore-probe` instead. The manifest labels source identity as caller_asserted. It does not include row values, SQL contents, credentials, prompts, or provider payloads.
 
 ## Safety boundary and limitations
 
