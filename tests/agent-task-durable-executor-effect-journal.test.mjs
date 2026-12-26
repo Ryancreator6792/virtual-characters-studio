@@ -171,7 +171,10 @@ test("durable handler receives fenced journal operations and ambiguous dispatch 
 
     const events = connection.native.prepare(
       "SELECT from_state, to_state FROM agent_task_effect_events WHERE task_id = ? ORDER BY rowid"
-    ).all(taskId);
+    ).all(taskId).map(row => ({
+      from_state: row.from_state,
+      to_state: row.to_state
+    }));
     assert.deepEqual(events, [
       { from_state: null, to_state: "prepared" },
       { from_state: "prepared", to_state: "dispatching" },
