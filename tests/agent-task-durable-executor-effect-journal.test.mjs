@@ -136,7 +136,7 @@ test("durable handler receives fenced journal operations and ambiguous dispatch 
     });
 
     assert.equal(interrupted.executed, false);
-    assert.equal(interrupted.failed, true);
+    assert.equal(interrupted.failed, true, JSON.stringify(interrupted));
     assert.equal(interrupted.reason, "task_requires_reconciliation");
 
     const failedTask = connection.native.prepare(
@@ -230,7 +230,7 @@ test("an unconfirmed dispatch cannot complete and is normalized to unknown", asy
     });
 
     assert.equal(result.executed, false);
-    assert.equal(result.failed, true);
+    assert.equal(result.failed, true, JSON.stringify(result));
     const task = connection.native.prepare(
       "SELECT status, recovery_state FROM agent_tasks WHERE id = ?"
     ).get(taskId);
