@@ -24,7 +24,7 @@ const REQUIRED_TABLES = Object.freeze([
 
 function parseArguments(argv) {
   const values = Object.create(null);
-  const allowed = new Set(["--input", "--output", "--database-name", "--database-id", "--environment"]);
+  const allowed = new Set(["--input", "--output", "--database-name", "--database-id", "--environment", "--profile"]);
   for (let index = 0; index < argv.length; index += 1) {
     const key = argv[index];
     if (!allowed.has(key) || values[key]) throw new Error("invalid_arguments");
@@ -33,7 +33,9 @@ function parseArguments(argv) {
     values[key] = value;
     index += 1;
   }
-  for (const key of allowed) if (!values[key]) throw new Error("missing_arguments");
+  for (const key of ["--input", "--output", "--database-name", "--database-id", "--environment"]) if (!values[key]) throw new Error("missing_arguments");
+  const profile = values["--profile"] || "durable-task";
+  if (!["durable-task", "backup-restore-probe"].includes(profile)) throw new Error("invalid_profile");
   if (values["--environment"] !== "non-production") throw new Error("non_production_only");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(values["--database-id"])) {
     throw new Error("invalid_database_id");
@@ -47,7 +49,8 @@ function parseArguments(argv) {
     outputPath,
     databaseName: values["--database-name"],
     databaseId: values["--database-id"],
-    environment: values["--environment"]
+    environment: values["--environment"],
+    profile
   };
 }
 
@@ -66,7 +69,8 @@ function validateExport(args) {
   let errorCode = null;
   let integrityCheck = [];
   let foreignKeyViolationCount = 0;
-  let missingRequiredTables = [...REQUIRED_TABLES];
+  const requiredTables = args.profile === "durable-task" ? REQUIRED_TABLES : ["vcs_backup_restore_probe"];
+  let missingRequiredTables = [...requiredTables];
   let tableCounts = {};
   let migrationLedgerRows = null;
 
@@ -87,11 +91,26 @@ function validateExport(args) {
       const presentTables = new Set(database.prepare(
         "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
       ).all().map(row => String(row.name)));
-      missingRequiredTables = REQUIRED_TABLES.filter(name => !presentTables.has(name));
-      for (const tableName of REQUIRED_TABLES) {
+      missingRequiredTables = requiredTables.filter(name => !presentTables.has(name));
+      for (const tableName of requiredTables) {
         if (presentTables.has(tableName)) tableCounts[tableName] = countRows(database, tableName);
       }
       if (presentTables.has("d1_migrations")) migrationLedgerRows = tableCounts.d1_migrations;
+      if (args.profile === "backup-restore-probe" && presentTables.has("vcs_backup_restore_probe")) {
+        const columns = database.prepare('PRAGMA table_info("vcs_backup_restore_probe")').all()
+          .map(column => [String(column.name), String(column.type).toUpperCase(), Number(column.notnull), Number(column.pk)]);
+        const expectedColumns = [
+          ["id", "INTEGER", 0, 1],
+          ["test_key", "TEXT", 1, 0],
+          ["test_value", "TEXT", 1, 0],
+          ["created_at", "TEXT", 1, 0]
+        ];
+        const hasUniqueIndex = database.prepare('PRAGMA index_list("vcs_backup_restore_probe")').all()
+          .some(index => Number(index.unique) === 1);
+        if (JSON.stringify(columns) !== JSON.stringify(expectedColumns) || !hasUniqueIndex) {
+          errorCode = "probe_schema_invalid";
+        }
+      }
     } catch {
       if (!errorCode) errorCode = "restored_database_validation_failed";
     }
@@ -105,6 +124,7 @@ function validateExport(args) {
   return {
     schemaVersion: "1.0.0",
     validationType: "cloudflare-d1-sql-export-local-restore",
+    profile: args.profile,
     source: {
       environment: args.environment,
       databaseName: args.databaseName,
