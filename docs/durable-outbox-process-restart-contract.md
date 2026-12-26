@@ -23,3 +23,12 @@ The stable `dedupe_key` is therefore part of the receiver-facing contract. A tra
 `tests/trusted-agent-task-outbox-process-restart-e2e.test.mjs` exercises the complete root-task creation, outbox publisher, process restart, retry, trusted Queue consumer, and inbox deduplication path against the same reopened file-backed SQLite database. It verifies that two accepted deliveries of one logical event produce one completed task execution.
 
 Both tests are local repository proofs using synthetic Queue producers. They do not contact a live Queue or external receiver, prove a provider's idempotency implementation, activate a scheduled dispatcher, alter Cloudflare resources, or authorize deployment.
+
+
+## Consumer process-restart recovery
+
+`tests/trusted-agent-task-outbox-process-restart-e2e.test.mjs` also simulates a consumer process stopping after the durable task completion commits but before the inbox acknowledgement is persisted. The test closes and reopens the same file-backed SQLite database, waits for the inbox lease to expire, and redelivers the same message.
+
+The restarted consumer reclaims the inbox reservation, observes that the durable task is already terminal, and completes the inbox without invoking the task handler a second time. The task attempt count remains one while the inbox reservation attempt count advances to two.
+
+This proves the local executor/inbox crash boundary and its recovery behavior. It does not prove live Queue delivery, provider-side idempotency, external side-effect reconciliation, or remote deployment.
