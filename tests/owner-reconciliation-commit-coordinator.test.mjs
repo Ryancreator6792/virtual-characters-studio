@@ -192,6 +192,12 @@ async function seedCoordinatorApproval({ sqlite, db }) {
       'reconciliation_required', ?)
   `).run("d".repeat(32), "2026-12-26T10:00:03.000Z");
 
+  const taskState = sqlite.prepare("SELECT status, recovery_state FROM agent_tasks WHERE id = 102").get();
+  const effectState = sqlite.prepare("SELECT state, task_id, operation_key, request_fingerprint FROM agent_task_effects WHERE id = ?").get(prepared.effect.id);
+  assert.deepEqual({ ...taskState }, { status: "failed", recovery_state: "awaiting_reconciliation" });
+  assert.deepEqual({ ...effectState }, {
+    state: "unknown", task_id: 102, operation_key: operationKey, request_fingerprint: requestFingerprint
+  });
   const evidence = await verifyAgentTaskRecoveryEvidence({ db, taskId: 102 });
   assert.equal(evidence.verified, true, JSON.stringify(evidence.issues));
   const digest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(evidence.fingerprintInput));
