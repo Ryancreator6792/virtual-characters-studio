@@ -28,3 +28,15 @@ Provide one reusable boundary between trusted durable task handlers and provider
 ## Verification boundary
 
 Synthetic tests prove deterministic identity derivation, retry stability, request fingerprint changes, call ordering, fail-closed behavior, payload/journal separation, and ambiguous-outcome handling. They do not contact external providers, verify provider-side idempotency, access remote D1 or live Queue, or deploy a Worker. This is an opt-in reusable boundary; it does not wire an existing production task handler or claim exactly-once external effects.
+
+
+## Budgeted lifecycle hooks
+
+The reusable dispatcher accepts trusted server-side lifecycle hooks around the durable dispatch boundary:
+
+- `beforeDispatch` runs after effect preparation and before the lease-fenced dispatch transition. It may reserve resources, but must fail closed.
+- `onNotDispatched` runs when the durable dispatch transition is not confirmed; any confirmed pre-dispatch reservation may be released.
+- `onNotApplied` runs only after the journal confirms an authoritative `not_applied` transition.
+- `beforeMarkApplied` runs after a provider response but before the journal is marked applied. Budgeted AI use records usage and settles its reservation here. If finalization fails, the dispatcher attempts to mark the effect unknown and refuses success.
+
+These callbacks are trusted server code, not request-body inputs. The budgeted AI wrapper composes them with idempotent multi-scope reservations. It deliberately leaves the existing `generateWithAI` entrypoint and production task handlers unchanged until a separate allowlisted handler integration is reviewed.
