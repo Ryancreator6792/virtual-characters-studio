@@ -59,7 +59,7 @@ test("rejects missing owner configuration without touching reconciliation storag
 
 test("rejects invalid resolution before any database query", async () => {
   let queries = 0;
-  const db = { prepare() { queries += 1; throw new Error("storage must not be queried"); } };
+  const db = { prepare() { queries += 1; throw new Error("storage must not be queried"); }, batch() { throw new Error("storage must not be batched"); } };
   await assert.rejects(() => commitOwnerReconciliationForOwner({
     access: { async getIdentity() { return { email: "owner@example.invalid" }; } },
     expectedEmail: "owner@example.invalid",
@@ -80,7 +80,7 @@ test("coordinator remains isolated from routes, executors, queues, cron, and pro
   assert.match(source, /claimAgentTaskReconciliationLease/);
   assert.match(source, /commitOwnerReconciliationResolution/);
   assert.match(source, /findOwnerReconciliationCommitReceipt/);
-  const imports = [...source.matchAll(/^import .* from "([^"]+)";$/gm)].map(match => match[1]).sort();
+  const imports = [...source.matchAll(/from "([^"]+)";/g)].map(match => match[1]).sort();
   assert.deepEqual(imports, [
     "../companion/owner-access-identity.js",
     "./agent-task-reconciliation-lease-store.js",
