@@ -1,6 +1,7 @@
 
 import { getAdapter } from "./adapter-registry.js";
 import { validateAIResponse } from "./ai-contract.js";
+import { isProviderNotAppliedError, ProviderNotAppliedError } from "./provider-outcome.js";
 
 export async function executeAIRequest(request, context = {}) {
   if (
@@ -71,8 +72,8 @@ export async function executeAIRequest(request, context = {}) {
     // Only an explicit trusted adapter classification may establish that
     // the provider did not apply the operation. All other failures remain
     // ambiguous and must retain their budget reservation.
-    if (error?.providerOutcome === "not_applied") {
-      wrapped.providerOutcome = "not_applied";
+    if (isProviderNotAppliedError(error)) {
+      throw new ProviderNotAppliedError(wrapped.message, { cause: error });
     }
 
     throw wrapped;
