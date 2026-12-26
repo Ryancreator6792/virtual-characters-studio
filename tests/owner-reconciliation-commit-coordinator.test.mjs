@@ -219,12 +219,12 @@ test("owner coordinator commits a valid approval and recovers replay from the or
       approvalId,
       resolution: "applied",
       now: fixtureNow,
-      clock: () => Date.parse(fixtureNow),
+      clock: () => Date.parse(fixtureNow) + 4000,
       cryptoProvider: webcrypto
     };
 
     const first = await commitOwnerReconciliationForOwner(args);
-    assert.equal(first.committed, true);
+    assert.equal(first.committed, true, JSON.stringify(first));
     assert.equal(first.replayed, false);
     assert.equal(first.state, "reconciled_applied");
     assert.equal(first.taskResumed, false);
