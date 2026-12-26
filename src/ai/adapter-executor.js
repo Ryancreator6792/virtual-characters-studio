@@ -61,11 +61,21 @@ export async function executeAIRequest(request, context = {}) {
       context
     );
   } catch (error) {
-    throw new Error(
+    const wrapped = new Error(
       `AI execution failed for ${providerId}: ${
         error instanceof Error ? error.message : String(error)
-      }`
+      }`,
+      { cause: error }
     );
+
+    // Only an explicit trusted adapter classification may establish that
+    // the provider did not apply the operation. All other failures remain
+    // ambiguous and must retain their budget reservation.
+    if (error?.providerOutcome === "not_applied") {
+      wrapped.providerOutcome = "not_applied";
+    }
+
+    throw wrapped;
   }
 
   const validated = validateAIResponse(response);
