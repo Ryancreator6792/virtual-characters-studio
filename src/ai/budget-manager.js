@@ -406,3 +406,116 @@ export async function releaseAIBudgetReservation({
     success: released > 0
   };
 }
+
+
+/**
+ * Reserves the same logical AI effect idempotently across retries.
+ * Existing reservations are reusable only when every active budget row,
+ * amount, scope identity, and status exactly match the original request.
+ */
+export async function reserveAIBudgetForEffect({
+  db,
+  requestKey,
+  estimatedCostUsd,
+  taskId = null,
+  projectId = null,
+  characterId = null
+} = {}) {
+  validateDatabase(db);
+  const key = validateRequestKey(requestKey);
+  const amount = safeAmount(estimatedCostUsd, "estimatedCostUsd");
+  const safeTaskId = safeId(taskId, "taskId");
+  const safeProjectId = safeId(projectId, "projectId");
+  const safeCharacterId = safeId(characterId, "characterId");
+
+  const readExisting = async () => {
+    const result = await db.prepare(`
+      SELECT budget_id, status, reserved_amount_usd, task_id, project_id, character_id
+      FROM ai_budget_reservations
+      WHERE request_key = ?
+      ORDER BY budget_id ASC
+    `).bind(key).all();
+    return result?.results ?? [];
+  };
+
+  const readApplicableBudgets = async () => {
+    const result = await db.prepare(`
+      SELECT id, scope_type, scope_id
+      FROM ai_budgets
+      WHERE enabled = 1
+        AND (
+          (scope_type = 'global' AND scope_id = 0)
+          OR (? IS NOT NULL AND scope_type = 'project' AND scope_id = ?)
+          OR (? IS NOT NULL AND scope_type = 'character' AND scope_id = ?)
+        )
+      ORDER BY CASE scope_type
+        WHEN 'global' THEN 1 WHEN 'project' THEN 2 WHEN 'character' THEN 3
+      END
+    `).bind(safeProjectId, safeProjectId, safeCharacterId, safeCharacterId).all();
+    return result?.results ?? [];
+  };
+
+  const budgets = await readApplicableBudgets();
+  if (budgets.length === 0) {
+    return { allowed: false, reserved: false, reason: "no_active_budget" };
+  }
+
+  const matchesExisting = rows => {
+    if (rows.length !== budgets.length) return false;
+    const byBudget = new Map(rows.map(row => [Number(row.budget_id), row]));
+    return budgets.every(budget => {
+      const row = byBudget.get(Number(budget.id));
+      return Boolean(
+        row &&
+        row.status === "reserved" &&
+        Number(row.reserved_amount_usd) === amount &&
+        (row.task_id == null ? null : Number(row.task_id)) === safeTaskId &&
+        (row.project_id == null ? null : Number(row.project_id)) === safeProjectId &&
+        (row.character_id == null ? null : Number(row.character_id)) === safeCharacterId
+      );
+    });
+  };
+
+  const existing = await readExisting();
+  if (existing.length > 0) {
+    if (!matchesExisting(existing)) {
+      return { allowed: false, reserved: false, reason: "existing_reservation_conflict" };
+    }
+    return {
+      allowed: true,
+      reserved: true,
+      idempotent: true,
+      requestKey: key,
+      reservedAmountUsd: amount,
+      budgetsReserved: existing.length
+    };
+  }
+
+  const created = await reserveAIBudget({
+    db,
+    requestKey: key,
+    estimatedCostUsd: amount,
+    taskId: safeTaskId,
+    projectId: safeProjectId,
+    characterId: safeCharacterId
+  });
+
+  if (created.allowed) {
+    return { ...created, idempotent: false };
+  }
+  if (created.reason !== "duplicate_request_key") return created;
+
+  // A concurrent attempt may have committed the same complete reservation.
+  const concurrent = await readExisting();
+  if (!matchesExisting(concurrent)) {
+    return { allowed: false, reserved: false, reason: "existing_reservation_conflict" };
+  }
+  return {
+    allowed: true,
+    reserved: true,
+    idempotent: true,
+    requestKey: key,
+    reservedAmountUsd: amount,
+    budgetsReserved: concurrent.length
+  };
+}
