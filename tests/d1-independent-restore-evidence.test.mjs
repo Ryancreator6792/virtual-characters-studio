@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const scriptPath = fileURLToPath(new URL("../scripts/validate-d1-independent-restore-evidence.mjs", import.meta.url));
+const tables = [
+  "d1_migrations", "agent_tasks", "agent_task_queue_inbox", "agent_task_effects",
+  "agent_task_effect_events", "agent_task_recovery_audit", "agent_task_reconciliation_leases",
+  "agent_task_reconciliation_audit", "owner_reconciliation_approvals", "owner_reconciliation_approval_audit",
+  "owner_reconciliation_resolution_commits", "owner_manual_resume_authorizations",
+  "owner_manual_resume_authorization_audit"
+];
+const source = { name: "vcs-durable-task-source-lab", id: "1732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
+const target = { name: "vcs-durable-task-restore-target", id: "2732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
+
+function createEvidence(overrides = {}) {
+  const counts = Object.fromEntries(tables.map(name => [name, 2]));
+  return {
+    schemaVersion: "1.0.0",
+    rehearsalId: "vcs-independent-restore-2026-12-26",
+    environment: "non-production",
+    scope: "independent_database_full_durable_task_restore",
+    profile: "durable-task",
+    sourceDatabase: { ...source },
+    targetDatabase: { ...target },
+    artifact: { sha256: "a".repeat(64), sizeBytes: 4096, exportMethod: "wrangler_d1_export_remote" },
+    restore: {
+      completed: true, method: "wrangler_d1_execute_remote_sql_file", queriesProcessed: 25,
+      rowsRead: 120, rowsWritten: 118, bookmarkBefore: "00000001-00000000-0000514c",
+      bookmarkAfter: "00000008-00000006-0000514d"
+    },
+    comparison: {
+      schemaMatched: true, sourceSchemaSha256: "b".repeat(64), targetSchemaSha256: "b".repeat(64),
+      sourceMigrationLedger: ["0001_initial.sql", "0006_durable_agent_task_recovery.sql"],
+      targetMigrationLedger: ["0001_initial.sql", "0006_durable_agent_task_recovery.sql"],
+      sourceTableCounts: { ...counts }, targetTableCounts: { ...counts },
+      integrityCheck: "ok", foreignKeyViolationCount: 0
+    },
+    verification: { readOnlyCompleted: true, selectedInvariantsMatched: true, checkedInvariantCount: 6 },
+    limitations: [
+      "Evidence is operator-recorded and is not cryptographic attestation.",
+      "A successful Non-Production restore does not certify Production recovery."
+    ],
+    ...overrides
+  };
+}
+
+function runValidator(evidence) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-independent-d1-evidence-"));
+  const input = path.join(directory, "evidence.json");
+  const output = path.join(directory, "report.json");
+  fs.writeFileSync(input, JSON.stringify(evidence));
+  const result = spawnSync(process.execPath, [scriptPath, "--input", input, "--output", output], { encoding: "utf8" });
+  const report = fs.existsSync(output) ? JSON.parse(fs.readFileSync(output, "utf8")) : null;
+  return { directory, result, report };
+}
+
+test("accepts structurally complete independent Non-Production durable-task restore evidence", () => {
+  const run = runValidator(createEvidence());
+  try {
+    assert.equal(run.result.status, 0, run.result.stderr);
+    assert.equal(run.report.validation.status, "passed");
+    assert.equal(run.report.assurance, "structural_consistency_only");
+    assert.equal(run.report.rehearsalId, "vcs-independent-restore-2026-12-26");
+    assert.equal(JSON.stringify(run.report).includes("1732c15a"), false);
+  } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects Production evidence", () => {
+  const run = runValidator(createEvidence({ environment: "production" }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "non_production_only"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects source and target that resolve to the same D1 identity", () => {
+  const run = runValidator(createEvidence({ targetDatabase: { ...source, name: source.name } }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "independent_target_required"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects probe-only export profile", () => {
+  const run = runValidator(createEvidence({ profile: "backup-restore-probe" }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "durable_task_profile_required"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects schema fingerprint mismatch", () => {
+  const comparison = { ...createEvidence().comparison, targetSchemaSha256: "c".repeat(64) };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "schema_comparison_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects migration ledger mismatch", () => {
+  const comparison = { ...createEvidence().comparison, targetMigrationLedger: ["0001_initial.sql"] };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "migration_ledger_mismatch"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects mismatched durable-task table counts", () => {
+  const counts = { ...createEvidence().comparison.targetTableCounts, agent_tasks: 1 };
+  const comparison = { ...createEvidence().comparison, targetTableCounts: counts };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "table_count_comparison_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects foreign-key violations", () => {
+  const comparison = { ...createEvidence().comparison, foreignKeyViolationCount: 1 };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "integrity_check_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects unverified target identity", () => {
+  const targetDatabase = { ...target, identityAssurance: "caller_asserted" };
+  const run = runValidator(createEvidence({ targetDatabase }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_database_identity"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects missing read-only invariant verification", () => {
+  const verification = { readOnlyCompleted: false, selectedInvariantsMatched: false, checkedInvariantCount: 0 };
+  const run = runValidator(createEvidence({ verification }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_verification_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});

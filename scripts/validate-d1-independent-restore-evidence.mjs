@@ -1,0 +1,173 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const MAX_EVIDENCE_BYTES = 1024 * 1024;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
+const REQUIRED_TABLES = Object.freeze([
+  "d1_migrations",
+  "agent_tasks",
+  "agent_task_queue_inbox",
+  "agent_task_effects",
+  "agent_task_effect_events",
+  "agent_task_recovery_audit",
+  "agent_task_reconciliation_leases",
+  "agent_task_reconciliation_audit",
+  "owner_reconciliation_approvals",
+  "owner_reconciliation_approval_audit",
+  "owner_reconciliation_resolution_commits",
+  "owner_manual_resume_authorizations",
+  "owner_manual_resume_authorization_audit"
+]);
+
+function parseArguments(argv) {
+  const values = Object.create(null);
+  const allowed = new Set(["--input", "--output"]);
+  for (let index = 0; index < argv.length; index += 1) {
+    const key = argv[index];
+    if (!allowed.has(key) || values[key]) throw new Error("invalid_arguments");
+    const value = argv[index + 1];
+    if (!value || value.startsWith("--")) throw new Error("invalid_arguments");
+    values[key] = value;
+    index += 1;
+  }
+  if (!values["--input"] || !values["--output"]) throw new Error("missing_arguments");
+  const inputPath = fs.realpathSync(path.resolve(values["--input"]));
+  const outputPath = path.resolve(values["--output"]);
+  if (inputPath === outputPath) throw new Error("input_output_collision");
+  return { inputPath, outputPath };
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validateDatabase(database) {
+  return isRecord(database) &&
+    typeof database.name === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(database.name) &&
+    typeof database.id === "string" && UUID_PATTERN.test(database.id) &&
+    typeof database.region === "string" && database.region.length >= 2 && database.region.length <= 64 &&
+    database.identityAssurance === "wrangler_info_verified";
+}
+
+function validateEvidence(evidence) {
+  if (!isRecord(evidence) || evidence.schemaVersion !== "1.0.0") return "invalid_evidence_schema";
+  if (typeof evidence.rehearsalId !== "string" || !/^[a-z0-9][a-z0-9._-]{2,127}$/.test(evidence.rehearsalId)) return "invalid_rehearsal_id";
+  if (evidence.environment !== "non-production") return "non_production_only";
+  if (evidence.scope !== "independent_database_full_durable_task_restore") return "unsupported_rehearsal_scope";
+  if (evidence.profile !== "durable-task") return "durable_task_profile_required";
+
+  const source = evidence.sourceDatabase;
+  const target = evidence.targetDatabase;
+  if (!validateDatabase(source) || !validateDatabase(target)) return "invalid_database_identity";
+  if (source.id === target.id || source.name === target.name) return "independent_target_required";
+
+  const artifact = evidence.artifact;
+  if (!isRecord(artifact) || !SHA256_PATTERN.test(String(artifact.sha256 || "")) ||
+      !Number.isSafeInteger(artifact.sizeBytes) || artifact.sizeBytes < 1 ||
+      artifact.exportMethod !== "wrangler_d1_export_remote") return "invalid_backup_artifact";
+
+  const restore = evidence.restore;
+  if (!isRecord(restore) || restore.completed !== true ||
+      restore.method !== "wrangler_d1_execute_remote_sql_file" ||
+      !Number.isSafeInteger(restore.queriesProcessed) || restore.queriesProcessed < 1 ||
+      !Number.isSafeInteger(restore.rowsRead) || restore.rowsRead < 0 ||
+      !Number.isSafeInteger(restore.rowsWritten) || restore.rowsWritten < 1 ||
+      typeof restore.bookmarkBefore !== "string" || restore.bookmarkBefore.length < 16 ||
+      typeof restore.bookmarkAfter !== "string" || restore.bookmarkAfter.length < 16 ||
+      restore.bookmarkBefore === restore.bookmarkAfter) return "invalid_restore_execution";
+
+  const comparison = evidence.comparison;
+  if (!isRecord(comparison) || comparison.schemaMatched !== true ||
+      !SHA256_PATTERN.test(String(comparison.sourceSchemaSha256 || "")) ||
+      !SHA256_PATTERN.test(String(comparison.targetSchemaSha256 || "")) ||
+      comparison.sourceSchemaSha256 !== comparison.targetSchemaSha256) return "schema_comparison_failed";
+  if (!Array.isArray(comparison.sourceMigrationLedger) || comparison.sourceMigrationLedger.length < 1 ||
+      !Array.isArray(comparison.targetMigrationLedger) ||
+      JSON.stringify(comparison.sourceMigrationLedger) !== JSON.stringify(comparison.targetMigrationLedger) ||
+      comparison.sourceMigrationLedger.some(item => typeof item !== "string" || !/^[0-9]{4}_[a-z0-9_]+\.sql$/.test(item))) {
+    return "migration_ledger_mismatch";
+  }
+  if (!isRecord(comparison.sourceTableCounts) || !isRecord(comparison.targetTableCounts)) return "table_count_comparison_failed";
+  for (const tableName of REQUIRED_TABLES) {
+    const sourceCount = comparison.sourceTableCounts[tableName];
+    const targetCount = comparison.targetTableCounts[tableName];
+    if (!Number.isSafeInteger(sourceCount) || sourceCount < 0 ||
+        !Number.isSafeInteger(targetCount) || targetCount !== sourceCount) return "table_count_comparison_failed";
+  }
+  if (comparison.integrityCheck !== "ok" || comparison.foreignKeyViolationCount !== 0) return "integrity_check_failed";
+
+  const verification = evidence.verification;
+  if (!isRecord(verification) || verification.readOnlyCompleted !== true ||
+      verification.selectedInvariantsMatched !== true ||
+      !Number.isSafeInteger(verification.checkedInvariantCount) || verification.checkedInvariantCount < 1) {
+    return "read_only_verification_failed";
+  }
+  if (!Array.isArray(evidence.limitations) || evidence.limitations.length < 1 ||
+      evidence.limitations.some(item => typeof item !== "string" || item.length < 8 || item.length > 500)) {
+    return "limitations_required";
+  }
+  return null;
+}
+
+function main() {
+  let args;
+  try {
+    args = parseArguments(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write("Independent D1 restore evidence arguments rejected: " + String(error.message || "invalid_arguments") + "\n");
+    process.exitCode = 2;
+    return;
+  }
+
+  let evidence;
+  let errorCode = null;
+  try {
+    const stat = fs.statSync(args.inputPath);
+    if (!stat.isFile() || stat.size < 1 || stat.size > MAX_EVIDENCE_BYTES) errorCode = "invalid_evidence_size";
+    else {
+      try {
+        evidence = JSON.parse(fs.readFileSync(args.inputPath, "utf8"));
+        errorCode = validateEvidence(evidence);
+      } catch {
+        errorCode = "invalid_evidence_json";
+      }
+    }
+  } catch {
+    errorCode = "evidence_input_unavailable";
+  }
+
+  const report = {
+    schemaVersion: "1.0.0",
+    validationType: "independent-non-production-d1-durable-task-restore-evidence",
+    rehearsalId: typeof evidence?.rehearsalId === "string" ? evidence.rehearsalId : null,
+    validation: { status: errorCode ? "failed" : "passed", errorCode, validatedAt: new Date().toISOString() },
+    assurance: "structural_consistency_only",
+    limitations: [
+      "This validator checks caller-supplied evidence and does not authenticate Cloudflare operations or independently verify database identities.",
+      "Matching schema, migration ledger, and aggregate row counts do not prove every business invariant or external side effect was restored correctly.",
+      "A passing record is not Production disaster-recovery certification and does not authorize migrations, deployment, or Queue activation."
+    ]
+  };
+
+  try {
+    fs.mkdirSync(path.dirname(args.outputPath), { recursive: true });
+    fs.writeFileSync(args.outputPath, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
+  } catch (error) {
+    process.stderr.write("Independent D1 restore evidence report could not be written: " + String(error.message || "report_write_failed") + "\n");
+    process.exitCode = 2;
+    return;
+  }
+
+  process.stdout.write(JSON.stringify({
+    status: report.validation.status,
+    reportPath: args.outputPath,
+    rehearsalId: report.rehearsalId,
+    errorCode
+  }) + "\n");
+  if (errorCode) process.exitCode = 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+export { validateEvidence, REQUIRED_TABLES };
