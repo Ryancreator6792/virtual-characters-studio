@@ -51,9 +51,11 @@ function reconstructPreCommitEvidenceFingerprint(evidence, effectId, resolution,
   if (!effect || effect.state !== targetState || !Array.isArray(effect.events) || effect.events.length < 2) return null;
 
   const commitEvent = effect.events[effect.events.length - 1];
-  if (commitEvent.eventId !== receipt.reconciliation_event_id ||
-      commitEvent.eventType !== "effect." + targetState ||
-      commitEvent.fromState !== "unknown" || commitEvent.toState !== targetState) return null;
+  if (commitEvent.eventType !== "effect." + targetState ||
+      commitEvent.fromState !== "unknown" || commitEvent.toState !== targetState ||
+      commitEvent.createdAt !== receipt.committed_at ||
+      effect.updatedAt !== receipt.committed_at ||
+      effect.lastLeaseGeneration !== receipt.lease_generation) return null;
 
   effect.events.pop();
   const previousEvent = effect.events[effect.events.length - 1];
