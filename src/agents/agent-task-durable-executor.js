@@ -224,27 +224,40 @@ export async function runAllowlistedDurableAgentTask({
   } else if (externalSignal && typeof externalSignal.addEventListener === "function") {
     externalSignal.addEventListener("abort", abortFromCaller, { once: true });
   }
-  const heartbeatTimer = setInterval(() => {
-    if (leaseLost || heartbeatPending) return;
-    heartbeatPending = (async () => {
-    try {
-      const result = await heartbeatAgentTaskLease({
-        db,
-        ...leaseIdentity,
-        now: clock(),
-        leaseDurationMs
-      });
-      if (result?.renewed !== true) {
-        leaseLost = true;
-        heartbeatController.abort();
-      }
-    } catch {
-      leaseLost = true;
-      heartbeatController.abort();
-    } finally {
-      heartbeatPending = null;
+  const loseLease = () => {
+    leaseLost = true;
+    if (!heartbeatController.signal.aborted) heartbeatController.abort();
+  };
+  const renewLease = async () => {
+    if (leaseLost || heartbeatController.signal.aborted) {
+      return { renewed: false };
     }
+    if (heartbeatPending) return heartbeatPending;
+
+    const pending = (async () => {
+      try {
+        const result = await heartbeatAgentTaskLease({
+          db,
+          ...leaseIdentity,
+          now: clock(),
+          leaseDurationMs
+        });
+        if (result?.renewed !== true) loseLease();
+        return result;
+      } catch (error) {
+        loseLease();
+        throw error;
+      }
     })();
+    heartbeatPending = pending;
+    try {
+      return await pending;
+    } finally {
+      if (heartbeatPending === pending) heartbeatPending = null;
+    }
+  };
+  const heartbeatTimer = setInterval(() => {
+    void renewLease().catch(() => {});
   }, heartbeatIntervalMs);
 
   const context = {
@@ -253,12 +266,9 @@ export async function runAllowlistedDurableAgentTask({
     task: withoutLeaseMetadata(claim.task),
     resume,
     signal: heartbeatController.signal,
-    heartbeat: async () => heartbeatAgentTaskLease({
-      db,
-      ...leaseIdentity,
-      now: clock(),
-      leaseDurationMs
-    }),
+    // Manual and timer-driven renewals share one fenced path. Any lost lease
+    // aborts the handler immediately and prevents completion.
+    heartbeat: renewLease,
     checkpoint: async ({ stageKey, stageVersion = "1", checkpoint } = {}) =>
       checkpointAgentTaskLease({
         db,
