@@ -11,6 +11,8 @@ on:
       - "src/agents/agent-queue-nonprod-outbox-dispatcher.js"
       - "src/agents/cloudflare-agent-queue-outbox-publisher.js"
       - "src/agents/agent-task-queue-consumer.js"
+      - "src/agents/agent-task-durable-executor.js"
+      - "src/agents/agent-task-queue-batch-handler.js"
       - "src/agents/agent-task-queue-inbox-store.js"
       - "src/agents/trusted-durable-queue-worker-event-handler.js"
       - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
