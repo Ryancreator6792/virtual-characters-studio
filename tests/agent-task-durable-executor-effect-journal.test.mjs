@@ -66,6 +66,7 @@ function openDatabase(databasePath, initialize = false) {
         attempts, created_at
       ) VALUES (?, 'system_observer', 'agent_registry_snapshot', '{}', 'queued', 5, 0, ?)
     `).run(taskId, now);
+    native.prepare("UPDATE agent_tasks SET recovery_state = 'ready' WHERE id = ?").run(taskId);
   }
   return { native, db: new D1Adapter(native) };
 }
