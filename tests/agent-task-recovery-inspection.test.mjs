@@ -55,7 +55,7 @@ function harness(overrides = {}) {
             async all() {
               if (normalized.includes("FROM ai_budget_reservations")) { if (data.budgetQueryFails) throw new Error("budget table unavailable"); return { results: data.budgetReservations }; }
               if (normalized.includes("FROM agent_task_effects") && normalized.includes("SELECT id,task_id")) return { results: data.effects };
-              if (normalized.includes("FROM agent_task_effects")) return { results: data.effects.map(({id,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at}) => ({id,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at})) };
+              if (normalized.includes("FROM agent_task_effects")) return { results: data.effects.map(({id,operation_key,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at}) => ({id,operation_key,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at})) };
               if (normalized.includes("FROM agent_task_recovery_audit")) return { results: data.audits };
               if (normalized.includes("FROM agent_task_effect_events")) return { results: data.events };
               if (normalized.includes("FROM owner_reconciliation_approvals")) return { results: data.approvals };
