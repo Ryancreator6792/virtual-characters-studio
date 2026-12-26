@@ -60,7 +60,8 @@ test("route rejects malformed, oversized, extra, and invalid input before databa
   assert.equal((await handle(request(undefined, { rawBody: " ".repeat(1025) }), e, access)).status, 413);
   assert.equal((await handle(request({ ...validBody, ownerId: "owner" }), e, access)).status, 400);
   assert.equal((await handle(request({ ...validBody, resolution: "retry" }), e, access)).status, 400);
-  assert.equal((await handle(request({ ...validBody, approvalId: " contains spaces " }), e, access)).status, 400);
+  assert.equal((await handle(request({ ...validBody, approvalId: "   " }), e, access)).status, 400);
+  assert.equal((await handle(request({ ...validBody, approvalId: "a".repeat(129) }), e, access)).status, 400);
   assert.equal(e.DB.calls.length, 0);
 });
 
