@@ -26,16 +26,18 @@ The outbox row references its event row so a future writer can insert task state
 
 ## Validation performed
 
-The new Node.js test suite builds an in-memory SQLite fixture using the exact reviewed legacy `agent_tasks` column definition and representative rows for all four legacy statuses, then applies only migration 0006. It verifies:
+The migration tests now load the canonical synthetic legacy fixture from `tests/fixtures/durable-task-stage-a1-legacy-baseline.sql` rather than maintaining a second, hand-copied schema definition inside the test. The fixture includes related project, character, and content rows plus representative task rows for all four legacy statuses. The tests apply only Migration 0006 and verify:
 
-1. All pre-existing task columns and values remain unchanged.
-2. Legacy statuses remain unchanged and new recovery metadata is conservative.
-3. Null idempotency fields remain valid; the same key can exist in distinct scopes but cannot repeat in one scope.
-4. Task events reject UPDATE and DELETE and enforce task foreign keys.
-5. Outbox dedupe keys are unique and delivery states are constrained.
-6. Foreign-key checks remain clean.
+1. Every pre-existing task column and value remains unchanged.
+2. Related project, character, and content rows remain unchanged.
+3. Legacy statuses remain unchanged and new recovery metadata is conservative.
+4. A synthetic historical `d1_migrations` ledger remains unchanged by the migration SQL; the migration file does not attempt to manage Wrangler's ledger.
+5. Null idempotency fields remain valid; the same key can exist in distinct scopes but cannot repeat in one scope.
+6. Task events reject UPDATE and DELETE and enforce task foreign keys.
+7. Outbox dedupe keys are unique and delivery states are constrained.
+8. Foreign-key checks remain clean.
 
-The fixture is intentionally a legacy-upgrade fixture. The checked-in migration directory does not constitute a complete fresh-install schema for every pre-existing application table; do not describe this test as a full fresh-install test.
+The ledger test is a local compatibility simulation, not a live Cloudflare ledger read or a claim that Wrangler migration execution was rehearsed. The fixture is a focused legacy-upgrade fixture, not a complete copy of every Production table or index and not a full fresh-install schema.
 
 ## Explicit safety boundaries
 
@@ -46,7 +48,6 @@ The fixture is intentionally a legacy-upgrade fixture. The checked-in migration 
 - No paid provider, publishing, or external side effect is invoked.
 - A future remote non-production rehearsal must use a dedicated D1 fixture matching the reviewed legacy schema, verify exact database name and UUID before writing, and verify schema/data invariants afterward.
 - Production requires a fresh read-only schema fingerprint, backup/restore evidence, a separate reviewed execution workflow, and fresh explicit owner approval. The old one-time ledger-baseline workflow must never be rerun.
-
 
 ## Non-production rehearsal preflight finding — 2026-12-21
 

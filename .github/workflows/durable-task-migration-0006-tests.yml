@@ -6,6 +6,7 @@ on:
     paths:
       - "migrations/0006_durable_agent_task_recovery.sql"
       - "tests/durable-task-migration.test.mjs"
+      - "tests/fixtures/durable-task-stage-a1-legacy-baseline.sql"
       - "docs/durable-task-stage-a1-migration-0006-review.md"
       - ".github/workflows/durable-task-migration-0006-tests.yml"
   push:
@@ -13,6 +14,7 @@ on:
     paths:
       - "migrations/0006_durable_agent_task_recovery.sql"
       - "tests/durable-task-migration.test.mjs"
+      - "tests/fixtures/durable-task-stage-a1-legacy-baseline.sql"
       - ".github/workflows/durable-task-migration-0006-tests.yml"
 
 permissions:
@@ -24,7 +26,7 @@ concurrency:
 
 jobs:
   legacy-schema-migration-tests:
-    name: Validate Stage A1 migration against legacy D1 schema fixture
+    name: Validate Stage A1 migration against canonical legacy D1 fixture
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
