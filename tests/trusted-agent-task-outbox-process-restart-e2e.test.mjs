@@ -8,6 +8,8 @@ import { DatabaseSync } from "node:sqlite";
 import { createAtomicIdempotentRootAgentTask } from "../src/agents/agent-task-root-create-store.js";
 import { createNonprodAgentQueueOutboxDispatcher } from "../src/agents/agent-queue-nonprod-outbox-dispatcher.js";
 import { createTrustedDurableQueueWorkerEventHandler } from "../src/agents/trusted-durable-queue-worker-event-handler.js";
+import { createAgentTaskQueueBatchHandler } from "../src/agents/agent-task-queue-batch-handler.js";
+import { runAllowlistedDurableAgentTask } from "../src/agents/agent-task-durable-executor.js";
 
 const migrations = [
   fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8"),
@@ -213,6 +215,160 @@ test("recovers the complete root-task outbox-to-consumer chain after a real SQLi
     assert.equal(outbox.delivery_state, "delivered");
     assert.equal(outbox.attempt_count, 2);
     assert.equal(outbox.lease_token, null);
+  } finally {
+    try { connection.native.close(); } catch {}
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("recovers a Queue consumer crash after durable task completion and before inbox acknowledgement", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-consumer-crash-restart-"));
+  const databasePath = path.join(directory, "durable-tasks.sqlite");
+  let connection = openDatabase(databasePath, true);
+  let currentNow = initialNow;
+  let handlerExecutions = 0;
+
+  const loadTask = async ({ db, taskId }) => {
+    const row = await db.prepare(
+      "SELECT id, agent_role, task_type, input_data, output_data, status, priority, attempts " +
+      "FROM agent_tasks WHERE id = ? LIMIT 1"
+    ).bind(taskId).first();
+    if (!row) return null;
+    return {
+      id: row.id,
+      agentId: row.agent_role,
+      taskType: row.task_type,
+      inputData: JSON.parse(row.input_data),
+      outputData: row.output_data ? JSON.parse(row.output_data) : null,
+      status: row.status,
+      priority: row.priority,
+      attempts: row.attempts
+    };
+  };
+
+  const createExecutor = ({ db, loseResponseAfterCommit = false }) => async ({ taskId, agentId }) => {
+    const result = await runAllowlistedDurableAgentTask({
+      db,
+      taskId,
+      agentId,
+      loadTask,
+      handlers: {
+        agent_registry_snapshot: async () => {
+          handlerExecutions += 1;
+          return { snapshotVersion: 1, agentCount: 11 };
+        }
+      },
+      now: currentNow,
+      clock: () => currentNow,
+      leaseDurationMs: 1000,
+      heartbeatIntervalMs: 100
+    });
+
+    if (loseResponseAfterCommit && result.executed === true) {
+      // Simulate abrupt process loss after the task transaction committed,
+      // but before the Queue consumer can persist its inbox acknowledgement.
+      throw new Error("simulated process loss after durable task commit");
+    }
+    return result;
+  };
+
+  try {
+    const created = await createAtomicIdempotentRootAgentTask({
+      db: connection.db,
+      creatorAgentId: "production_manager",
+      agentId: "system_observer",
+      taskType: "agent_registry_snapshot",
+      inputData: {},
+      idempotencyScope: "consumer-crash-restart-v1",
+      idempotencyKey: "consumer-crash-restart-root-0001"
+    });
+    assert.equal(created.created, true);
+
+    const outbox = connection.native.prepare(
+      "SELECT dedupe_key FROM agent_task_outbox WHERE event_id = ?"
+    ).get(created.eventId);
+    const message = {
+      eventId: created.eventId,
+      taskId: created.task.id,
+      idempotencyKey: outbox.dedupe_key,
+      eventType: "agent_task_dispatch",
+      payloadJson: JSON.stringify({
+        version: 1,
+        taskId: created.task.id,
+        eventId: created.eventId
+      })
+    };
+
+    const firstDelivery = queueMessage(message);
+    const firstHandler = createAgentTaskQueueBatchHandler({
+      db: connection.db,
+      executeTask: createExecutor({ db: connection.db, loseResponseAfterCommit: true }),
+      now: () => currentNow,
+      inboxLeaseMs: 1000,
+      retryDelaySeconds: 47
+    });
+
+    const interrupted = await firstHandler({ messages: [firstDelivery] });
+    assert.deepEqual(interrupted, { received: 1, acknowledged: 0, retried: 1 });
+    assert.deepEqual(firstDelivery.calls, [["retry", { delaySeconds: 47 }]]);
+    assert.equal(handlerExecutions, 1);
+
+    const committedTask = connection.native.prepare(
+      "SELECT status, attempts, output_data FROM agent_tasks WHERE id = ?"
+    ).get(created.task.id);
+    assert.equal(committedTask.status, "completed");
+    assert.equal(committedTask.attempts, 1);
+    assert.deepEqual(JSON.parse(committedTask.output_data), {
+      snapshotVersion: 1,
+      agentCount: 11
+    });
+
+    const interruptedInbox = connection.native.prepare(
+      "SELECT state, attempt_count, lease_token FROM agent_task_queue_inbox WHERE event_id = ?"
+    ).get(created.eventId);
+    assert.equal(interruptedInbox.state, "processing");
+    assert.equal(interruptedInbox.attempt_count, 1);
+    assert.ok(interruptedInbox.lease_token);
+
+    // Terminate the first process and reopen the same durable SQLite file.
+    connection.native.close();
+    currentNow = new Date(Date.parse(currentNow) + 1001).toISOString();
+    connection = openDatabase(databasePath);
+
+    const restartedDelivery = queueMessage(message);
+    const restartedHandler = createAgentTaskQueueBatchHandler({
+      db: connection.db,
+      executeTask: createExecutor({ db: connection.db }),
+      now: () => currentNow,
+      inboxLeaseMs: 1000,
+      retryDelaySeconds: 47
+    });
+    const recovered = await restartedHandler({ messages: [restartedDelivery] });
+
+    assert.deepEqual(recovered, { received: 1, acknowledged: 1, retried: 0 });
+    assert.deepEqual(restartedDelivery.calls, ["ack"]);
+    assert.equal(handlerExecutions, 1, "a completed durable task must not execute its handler twice");
+
+    const finalTask = connection.native.prepare(
+      "SELECT status, attempts, output_data FROM agent_tasks WHERE id = ?"
+    ).get(created.task.id);
+    assert.equal(finalTask.status, "completed");
+    assert.equal(finalTask.attempts, 1);
+    assert.deepEqual(JSON.parse(finalTask.output_data), {
+      snapshotVersion: 1,
+      agentCount: 11
+    });
+
+    const finalInbox = connection.native.prepare(
+      "SELECT state, attempt_count, lease_token, lease_expires_at, outcome " +
+      "FROM agent_task_queue_inbox WHERE event_id = ?"
+    ).get(created.eventId);
+    assert.equal(finalInbox.state, "processed");
+    assert.equal(finalInbox.attempt_count, 2);
+    assert.equal(finalInbox.lease_token, null);
+    assert.equal(finalInbox.lease_expires_at, null);
+    assert.equal(finalInbox.outcome, "task_not_queued");
   } finally {
     try { connection.native.close(); } catch {}
     fs.rmSync(directory, { recursive: true, force: true });
