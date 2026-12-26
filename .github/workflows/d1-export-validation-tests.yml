@@ -11,6 +11,8 @@ on:
       - "tests/d1-restore-rehearsal-evidence.test.mjs"
       - "scripts/validate-d1-independent-restore-evidence.mjs"
       - "tests/d1-independent-restore-evidence.test.mjs"
+      - "scripts/collect-d1-independent-restore-evidence.mjs"
+      - "tests/d1-independent-restore-collector.test.mjs"
       - "docs/nonprod-d1-independent-restore-acceptance.md"
       - "docs/nonprod-d1-backup-restore-lab-evidence.json"
       - "docs/nonprod-d1-backup-restore-evidence.md"
@@ -26,6 +28,8 @@ on:
       - "tests/d1-restore-rehearsal-evidence.test.mjs"
       - "scripts/validate-d1-independent-restore-evidence.mjs"
       - "tests/d1-independent-restore-evidence.test.mjs"
+      - "scripts/collect-d1-independent-restore-evidence.mjs"
+      - "tests/d1-independent-restore-collector.test.mjs"
       - "docs/nonprod-d1-independent-restore-acceptance.md"
       - "docs/nonprod-d1-backup-restore-lab-evidence.json"
       - "docs/nonprod-d1-backup-restore-evidence.md"
@@ -57,3 +61,5 @@ jobs:
         run: node --test tests/d1-restore-rehearsal-evidence.test.mjs
       - name: Run independent D1 restore acceptance validator tests
         run: node --test tests/d1-independent-restore-evidence.test.mjs
+      - name: Run local independent D1 restore evidence collector tests
+        run: node --test tests/d1-independent-restore-collector.test.mjs
