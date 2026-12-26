@@ -4,8 +4,7 @@ import {
   selectModelForProvider
 } from "./model-router.js";
 import { createAIRequest } from "./ai-contract.js";
-import { executeAIRequest } from "./adapter-executor.js";
-import { isProviderNotAppliedError } from "./provider-outcome.js";
+import { executeAIRequest, isProviderNotAppliedError } from "./adapter-executor.js";
 
 import {
   logAIUsage,
