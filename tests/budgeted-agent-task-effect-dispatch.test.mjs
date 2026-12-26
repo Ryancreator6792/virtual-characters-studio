@@ -268,3 +268,20 @@ test("fails closed when an existing reservation differs from the logical request
   assert.equal(result.reason, "existing_reservation_conflict");
   assert.equal(db.rows.length, 1);
 });
+
+
+test("usage or settlement failure marks the provider effect unknown and retains budget", async () => {
+  const db = createDatabase();
+  const { effects, state } = createEffects();
+  await assert.rejects(() => dispatchBudgetedJournaledAgentTaskEffect({
+    ...identity,
+    db,
+    effects,
+    invoke: async () => ({ output: "provider accepted" }),
+    recordUsage: async () => ({ saved: false })
+  }), error => error.outcome === "response_finalization_pending");
+
+  assert.equal(state.value, "unknown");
+  assert.equal(db.rows.length, 3);
+  assert.ok(db.rows.every(row => row.status === "reserved"));
+});
