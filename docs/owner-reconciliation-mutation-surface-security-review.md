@@ -152,7 +152,7 @@ The following remain separate decisions and are not authorized by the repository
 5. Invoking a real task, model, or provider.
 6. Performing any remote D1 mutation or production data operation.
 
-Each gate requires its own evidence and explicit owner approval. The current change must remain documentation-only.
+Each gate requires its own evidence and explicit owner approval. The repository route implementation is already present; these rollout gates remain outside this PR.
 
 ## Acceptance criteria for this design
 
