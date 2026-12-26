@@ -14,6 +14,12 @@ import {
   DURABLE_AGENT_TASK_ALLOWLIST
 } from "./agent-task-durable-allowlist.js";
 
+import {
+  prepareAgentTaskEffect,
+  transitionAgentTaskEffect,
+  listAgentTaskEffects
+} from "./agent-task-effect-journal-store.js";
+
 function positiveTaskId(value) {
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new Error("taskId must be a positive integer.");
@@ -80,6 +86,47 @@ function validLease(lease) {
     Number.isSafeInteger(lease.generation) &&
     lease.generation >= 1
   );
+}
+
+function createEffectJournalContext({ db, leaseIdentity, clock }) {
+  const transition = (effectId, expectedState, nextState, extra = {}) =>
+    transitionAgentTaskEffect({
+      db,
+      taskId: leaseIdentity.taskId,
+      effectId,
+      leaseToken: leaseIdentity.leaseToken,
+      leaseGeneration: leaseIdentity.leaseGeneration,
+      expectedState,
+      nextState,
+      ...extra,
+      now: clock()
+    });
+
+  return Object.freeze({
+    prepare: ({
+      operationKey, operationType, requestFingerprint,
+      provider = null, correlationId = null
+    } = {}) => prepareAgentTaskEffect({
+      db,
+      taskId: leaseIdentity.taskId,
+      operationKey,
+      operationType,
+      requestFingerprint,
+      attemptGeneration: leaseIdentity.leaseGeneration,
+      leaseToken: leaseIdentity.leaseToken,
+      provider,
+      correlationId,
+      now: clock()
+    }),
+    beginDispatch: ({ effectId } = {}) =>
+      transition(effectId, "prepared", "dispatching"),
+    markApplied: ({ effectId, providerOperationId = null } = {}) =>
+      transition(effectId, "dispatching", "applied", { providerOperationId }),
+    markNotApplied: ({ effectId, errorClass = null } = {}) =>
+      transition(effectId, "dispatching", "not_applied", { errorClass }),
+    markUnknown: ({ effectId, errorClass = "outcome_unknown" } = {}) =>
+      transition(effectId, "dispatching", "unknown", { errorClass })
+  });
 }
 
 /**
@@ -266,6 +313,9 @@ export async function runAllowlistedDurableAgentTask({
     task: withoutLeaseMetadata(claim.task),
     resume,
     signal: heartbeatController.signal,
+    // Effect transitions are fenced by this execution lease. Reconciliation
+    // transitions are intentionally not exposed to task handlers.
+    effects: createEffectJournalContext({ db, leaseIdentity, clock }),
     // Manual and timer-driven renewals share one fenced path. Any lost lease
     // aborts the handler immediately and prevents completion.
     heartbeat: renewLease,
@@ -298,6 +348,29 @@ export async function runAllowlistedDurableAgentTask({
     });
     return { executed: true, task: withoutLeaseMetadata(completed.task) };
   } catch {
+    try {
+      // A dispatch intent without an authoritative terminal provider result is
+      // ambiguous. Normalize it before quarantining the task; if lease fencing
+      // has already been lost, leave the journal untouched for recovery.
+      const effects = await listAgentTaskEffects({ db, taskId: id });
+      for (const effect of effects) {
+        if (effect.state === "dispatching") {
+          await transitionAgentTaskEffect({
+            db,
+            taskId: id,
+            effectId: effect.id,
+            leaseToken: leaseIdentity.leaseToken,
+            leaseGeneration: leaseIdentity.leaseGeneration,
+            expectedState: "dispatching",
+            nextState: "unknown",
+            errorClass: "executor_interrupted",
+            now: clock()
+          });
+        }
+      }
+    } catch {
+      // Failure to normalize cannot make an ambiguous effect retryable.
+    }
     try {
       // Unknown execution outcomes are quarantined for reconciliation.
       // This first slice deliberately does not schedule automatic retries.
