@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { generateWithAI } from "../src/ai/ai-service.js";
-import { ProviderNotAppliedError } from "../src/ai/provider-outcome.js";
+
 
 import {
   registerAdapter,
@@ -19,7 +19,7 @@ const mockAdapter = {
 };
 
 const cloudflareContractAdapter = {
-  async generate(request) {
+  async generate(request, _context, outcome) {
     if (request.task === "provider_identity_mismatch") {
       return {
         provider: "mock",
@@ -61,7 +61,7 @@ const cloudflareContractAdapter = {
     }
 
     if (request.task === "authoritative_not_applied") {
-      throw new ProviderNotAppliedError("Provider rejected the request before acceptance");
+      throw outcome.createNotAppliedError("Provider rejected the request before acceptance");
     }
 
     if (request.task === "spoofed_not_applied_marker") {

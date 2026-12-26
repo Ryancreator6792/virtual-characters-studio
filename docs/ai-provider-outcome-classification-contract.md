@@ -2,41 +2,25 @@
 
 ## Purpose
 
-Prevent untrusted provider SDK, network, or response errors from releasing AI
-budget reservations or authorizing a retry when the external operation may
-already have been applied.
+Prevent untrusted provider SDK, network, response, task-input, or caller-context data from releasing AI budget reservations or authorizing a retry when an external operation may already have been applied.
 
-## Trusted not-applied evidence
+## Scoped adapter capability
 
-- A provider adapter may throw `ProviderNotAppliedError` only after validating
-  provider-specific evidence that proves the request was rejected before it
-  could be applied.
-- The error is branded by a private in-memory `WeakSet`; matching names,
-  prototypes, message text, or a `providerOutcome` property are insufficient.
-- `executeAIRequest` preserves the trusted classification only when the
-  original thrown object carries that private brand.
-- The AI service releases reservations only for the branded error or for its
-  local test-only failure path, which proves that no adapter was invoked.
-- Generic exceptions, timeouts, connection resets, malformed responses, and
-  forged marker properties remain ambiguous. Their reservations are retained
-  for reconciliation.
+- The trusted outcome brand and constructor live inside the adapter executor module and are not exported.
+- Each adapter invocation receives a frozen, invocation-scoped outcome capability as its third argument.
+- The capability is created by the executor and is never accepted from request data or caller-controlled execution context.
+- An adapter may use it only after validating provider-specific evidence that proves rejection occurred before the operation could be applied.
+- The capability creates a private branded error; matching names, prototypes, message text, or a `providerOutcome` property are insufficient.
+- The AI service may release reservations only for this executor-branded error or for its local test-only path that proves no adapter was invoked.
 
 ## Adapter authoring rules
 
-1. Validate the provider response/status using the provider's documented
-   semantics before constructing `ProviderNotAppliedError`.
-2. Do not wrap arbitrary SDK errors in `ProviderNotAppliedError`.
-3. Do not infer non-application from a timeout, transport failure, missing
-   response, or client-side cancellation unless provider-specific evidence
-   proves the request was not accepted.
-4. Keep credentials, raw request payloads, and full provider responses out of
-   the error message and durable logs.
-5. If the provider cannot prove non-application, leave the outcome ambiguous.
+1. Validate provider response/status using documented provider semantics before calling `createNotAppliedError`.
+2. Do not wrap arbitrary SDK errors in the capability.
+3. Never infer non-application from timeout, transport failure, missing response, or client-side cancellation unless provider-specific evidence proves the request was not accepted.
+4. Keep credentials, raw request payloads, and full provider responses out of error messages and durable logs.
+5. If the provider cannot prove non-application, throw an ordinary error; the outcome remains ambiguous.
 
 ## Verification boundary
 
-Tests cover typed classification, spoofed properties, forged prototypes,
-budget retention for ambiguous failures, and release only for the trusted
-typed error. They do not contact a provider or prove any provider's actual
-rejection semantics. No provider activation, production handler wiring,
-remote D1 mutation, Queue activation, or deployment is implied.
+Tests cover invocation-scoped capability delivery, caller-context injection resistance, spoofed properties, forged prototypes, budget retention for ambiguous failures, and release only for a trusted adapter outcome. They do not contact a provider or prove any provider's actual rejection semantics. No provider activation, production handler wiring, remote D1 mutation, Queue activation, or deployment is implied.
