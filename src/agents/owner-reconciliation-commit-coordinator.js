@@ -80,7 +80,8 @@ export async function commitOwnerReconciliationForOwner({
   effectId,
   approvalId,
   resolution,
-  now = Date.now(),
+  now,
+  clock = () => Date.now(),
   leaseDurationMs = 60000,
   cryptoProvider = globalThis.crypto
 } = {}) {
@@ -106,7 +107,8 @@ export async function commitOwnerReconciliationForOwner({
   if (!["applied", "not_applied"].includes(resolution)) {
     throw new Error("resolution must be applied or not_applied.");
   }
-  const observedAt = normalizeNow(now);
+  if (typeof clock !== "function") throw new Error("clock must be a function.");
+  const observedAt = normalizeNow(now === undefined ? clock() : now);
   if (!Number.isSafeInteger(leaseDurationMs) || leaseDurationMs < 1000 || leaseDurationMs > 900000) {
     throw new Error("leaseDurationMs must be between 1000 and 900000.");
   }
@@ -215,6 +217,7 @@ export async function commitOwnerReconciliationForOwner({
     return Object.freeze({ committed: false, replayed: false, reason: claim.reason });
   }
 
+  const commitAt = normalizeNow(clock());
   const commitArgs = {
     db,
     principal: identity.principal,
@@ -224,13 +227,13 @@ export async function commitOwnerReconciliationForOwner({
     action,
     leaseToken: claim.lease.token,
     leaseGeneration: claim.lease.generation,
-    now: observedAt,
+    now: commitAt,
     eventIdFactory: () => randomHex(16, cryptoProvider)
   };
   try {
     const result = await commitOwnerReconciliationResolution(commitArgs);
     if (result.committed) return result;
-    await releaseClaim(db, id, claim.lease, observedAt, cryptoProvider);
+    await releaseClaim(db, id, claim.lease, normalizeNow(clock()), cryptoProvider);
     return Object.freeze({ ...result, taskResumed: false, retryScheduled: false, providerInvoked: false });
   } catch {
     // The first response may have been lost after D1 committed. Resolve that
@@ -243,7 +246,7 @@ export async function commitOwnerReconciliationForOwner({
     } catch {
       return Object.freeze({ committed: false, replayed: false, reason: "commit_outcome_unknown_manual_review_required" });
     }
-    await releaseClaim(db, id, claim.lease, observedAt, cryptoProvider);
+    await releaseClaim(db, id, claim.lease, normalizeNow(clock()), cryptoProvider);
     return Object.freeze({ committed: false, replayed: false, reason: "atomic_commit_failed" });
   }
 }
