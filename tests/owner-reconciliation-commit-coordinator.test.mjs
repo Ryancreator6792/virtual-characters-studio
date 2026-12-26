@@ -132,7 +132,7 @@ function createCoordinatorFixture() {
           return {
             async first() { return sqlite.prepare(sql).get(...values) ?? null; },
             async all() { return { results: sqlite.prepare(sql).all(...values) }; },
-            async run() {
+            run() {
               const result = sqlite.prepare(sql).run(...values);
               return { meta: { changes: Number(result.changes) } };
             }
