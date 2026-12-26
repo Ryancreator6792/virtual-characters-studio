@@ -217,20 +217,20 @@ export async function commitOwnerReconciliationForOwner({
     return Object.freeze({ committed: false, replayed: false, reason: claim.reason });
   }
 
-  const commitAt = normalizeNow(clock());
-  const commitArgs = {
-    db,
-    principal: identity.principal,
-    task,
-    effect,
-    approval,
-    action,
-    leaseToken: claim.lease.token,
-    leaseGeneration: claim.lease.generation,
-    now: commitAt,
-    eventIdFactory: () => randomHex(16, cryptoProvider)
-  };
   try {
+    const commitAt = normalizeNow(clock());
+    const commitArgs = {
+      db,
+      principal: identity.principal,
+      task,
+      effect,
+      approval,
+      action,
+      leaseToken: claim.lease.token,
+      leaseGeneration: claim.lease.generation,
+      now: commitAt,
+      eventIdFactory: () => randomHex(16, cryptoProvider)
+    };
     const result = await commitOwnerReconciliationResolution(commitArgs);
     if (result.committed) return result;
     await releaseClaim(db, id, claim.lease, normalizeNow(clock()), cryptoProvider);
