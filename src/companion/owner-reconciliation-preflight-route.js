@@ -1,6 +1,10 @@
 import { inspectOwnerReconciliationPreflight } from "../agents/owner-reconciliation-preflight.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
 
+const ROUTE_PATH = "/api/companion/owner/reconciliation/preflight";
+const MAX_BODY_BYTES = 1024;
+const INPUT_FIELDS = new Set(["taskId", "effectId", "approvalId", "resolution"]);
+
 function jsonResponse(data, status = 200) {
   return Response.json(data, {
     status,
@@ -12,20 +16,53 @@ function jsonResponse(data, status = 200) {
   });
 }
 
-async function readJson(request) {
+function validRequestOrigin(request, url) {
+  return request.headers.get("Origin") === url.origin;
+}
+
+async function readBoundedJson(request) {
+  let rawBody;
   try {
-    return await request.json();
+    rawBody = await request.text();
   } catch {
-    return null;
+    return { ok: false, status: 400 };
+  }
+
+  if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
+    return { ok: false, status: 413 };
+  }
+
+  try {
+    return { ok: true, body: JSON.parse(rawBody) };
+  } catch {
+    return { ok: false, status: 400 };
   }
 }
 
-const INPUT_FIELDS = new Set(["taskId", "effectId", "approvalId", "resolution"]);
+function validInput(body) {
+  return Boolean(body && typeof body === "object" && !Array.isArray(body) &&
+    Object.keys(body).length === INPUT_FIELDS.size &&
+    Object.keys(body).every(key => INPUT_FIELDS.has(key)) &&
+    [...INPUT_FIELDS].every(key => Object.prototype.hasOwnProperty.call(body, key)) &&
+    Number.isSafeInteger(body.taskId) && body.taskId > 0 &&
+    Number.isSafeInteger(body.effectId) && body.effectId > 0 &&
+    typeof body.approvalId === "string" &&
+    body.approvalId.trim().length > 0 && body.approvalId.length <= 128 &&
+    ["applied", "not_applied"].includes(body.resolution));
+}
 
+/**
+ * Owner-only, read-only reconciliation preflight.
+ *
+ * This route never consumes approval, acquires a lease, changes an effect,
+ * resumes a task, schedules a retry, publishes Queue work, or invokes a provider.
+ */
 export async function handleOwnerReconciliationPreflightRoute(request, env, access) {
   const url = new URL(request.url);
-  if (url.pathname !== "/api/companion/owner/reconciliation/preflight") return null;
-  if (request.method !== "POST") return jsonResponse({ error: "Method not allowed." }, 405);
+  if (url.pathname !== ROUTE_PATH) return null;
+  if (request.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed." }, 405);
+  }
 
   const identity = await resolveOwnerAccessPrincipal({
     access,
@@ -39,18 +76,29 @@ export async function handleOwnerReconciliationPreflightRoute(request, env, acce
     }, identity.status);
   }
 
+  if (!validRequestOrigin(request, url)) {
+    return jsonResponse({ error: "A same-origin request is required." }, 403);
+  }
+
+  const contentType = request.headers.get("Content-Type") || "";
+  if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
+    return jsonResponse({ error: "Content-Type must be application/json." }, 415);
+  }
+
   if (!env?.DB || typeof env.DB.prepare !== "function") {
     return jsonResponse({ error: "Operations database is unavailable." }, 503);
   }
 
-  const body = await readJson(request);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return jsonResponse({ error: "A valid JSON object is required." }, 400);
+  const parsed = await readBoundedJson(request);
+  if (!parsed.ok) {
+    return jsonResponse({
+      error: parsed.status === 413 ? "Request body is too large." : "A valid JSON request is required."
+    }, parsed.status);
   }
-  if (Object.keys(body).some(key => !INPUT_FIELDS.has(key)) ||
-      Object.keys(body).length !== INPUT_FIELDS.size ||
-      ![...INPUT_FIELDS].every(key => Object.prototype.hasOwnProperty.call(body, key))) {
-    return jsonResponse({ error: "Only taskId, effectId, approvalId, and resolution are accepted." }, 400);
+  if (!validInput(parsed.body)) {
+    return jsonResponse({
+      error: "Body must contain only taskId, effectId, approvalId, and resolution with valid values."
+    }, 400);
   }
 
   try {
@@ -58,10 +106,10 @@ export async function handleOwnerReconciliationPreflightRoute(request, env, acce
       access,
       expectedEmail: env.OWNER_ACCESS_EMAIL,
       db: env.DB,
-      taskId: body.taskId,
-      effectId: body.effectId,
-      approvalId: body.approvalId,
-      resolution: body.resolution
+      taskId: parsed.body.taskId,
+      effectId: parsed.body.effectId,
+      approvalId: parsed.body.approvalId,
+      resolution: parsed.body.resolution
     });
     return jsonResponse({
       success: true,
