@@ -74,7 +74,7 @@ The request body contains exactly these fields:
 - `approvalId`: non-empty bounded string.
 - `resolution`: exactly `applied` or `not_applied`.
 
-Reject unknown, missing, duplicated-by-parser, malformed, oversized, or incorrectly typed fields before any database access. The route must not accept an actor, owner ID, operation key, request fingerprint, evidence digest, lease token, lease generation, or caller-supplied principal.
+Reject unknown, missing, malformed, oversized, or incorrectly typed fields before any database access. The route must not accept an actor, owner ID, operation key, request fingerprint, evidence digest, lease token, lease generation, or caller-supplied principal.
 
 ### Identity and trust boundary
 
