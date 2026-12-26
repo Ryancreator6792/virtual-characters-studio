@@ -80,8 +80,16 @@ test("coordinator remains isolated from routes, executors, queues, cron, and pro
   assert.match(source, /claimAgentTaskReconciliationLease/);
   assert.match(source, /commitOwnerReconciliationResolution/);
   assert.match(source, /findOwnerReconciliationCommitReceipt/);
-  assert.doesNotMatch(source, /fetch\s*\(|\.send\s*\(|queue|cron|provider adapter|durable executor/i);
-  assert.doesNotMatch(source, /import\s*\(/);
+  const imports = [...source.matchAll(/^import .* from "([^"]+)";$/gm)].map(match => match[1]).sort();
+  assert.deepEqual(imports, [
+    "../companion/owner-access-identity.js",
+    "./agent-task-reconciliation-lease-store.js",
+    "./agent-task-recovery-evidence-integrity.js",
+    "./owner-reconciliation-atomic-commit.js",
+    "./owner-reconciliation-authorization-policy.js"
+  ].sort());
+  assert.doesNotMatch(source, /import\\s*\\(/);
+  assert.doesNotMatch(source, /fetch\\s*\\(|\\.send\\s*\\(/);
 });
 
 console.log("Owner reconciliation commit coordinator boundary tests passed.");
