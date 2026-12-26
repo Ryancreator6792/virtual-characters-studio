@@ -51,6 +51,10 @@ export async function dispatchJournaledAgentTaskEffect({
   invoke,
   getProviderOperationId = () => null,
   isDefinitelyNotApplied = () => false,
+  beforeDispatch = null,
+  onNotDispatched = null,
+  onNotApplied = null,
+  beforeMarkApplied = null,
   signal
 } = {}) {
   const type = requiredText(operationType, "operationType", OPERATION_TYPE_MAX_LENGTH);
@@ -66,7 +70,11 @@ export async function dispatchJournaledAgentTaskEffect({
     throw new Error("A trusted provider invoke function is required.");
   }
   if (typeof getProviderOperationId !== "function" ||
-      typeof isDefinitelyNotApplied !== "function") {
+      typeof isDefinitelyNotApplied !== "function" ||
+      (beforeDispatch !== null && typeof beforeDispatch !== "function") ||
+      (onNotDispatched !== null && typeof onNotDispatched !== "function") ||
+      (onNotApplied !== null && typeof onNotApplied !== "function") ||
+      (beforeMarkApplied !== null && typeof beforeMarkApplied !== "function")) {
     throw new Error("Provider result classifiers must be functions.");
   }
 
@@ -108,8 +116,21 @@ export async function dispatchJournaledAgentTaskEffect({
     );
   }
 
+  let dispatchMetadata = null;
+  if (beforeDispatch) {
+    dispatchMetadata = await beforeDispatch({
+      effect,
+      operationKey: key,
+      requestFingerprint,
+      provider: providerName
+    });
+  }
+
   const dispatch = await effects.beginDispatch({ effectId: effect.id });
   if (dispatch?.transitioned !== true) {
+    if (onNotDispatched) {
+      await onNotDispatched({ effect, dispatchMetadata, operationKey: key });
+    }
     throw new AgentTaskEffectDispatchError(
       "Provider dispatch was not started because the durable dispatch transition was not confirmed.",
       { operationKey: key, outcome: "not_dispatched" }
@@ -150,6 +171,16 @@ export async function dispatchJournaledAgentTaskEffect({
     }
 
     const confirmedNotApplied = definitelyNotApplied && transition?.transitioned === true;
+    if (confirmedNotApplied && onNotApplied) {
+      try {
+        await onNotApplied({ effect, dispatchMetadata, operationKey: key, error });
+      } catch {
+        throw new AgentTaskEffectDispatchError(
+          "Provider was not applied, but budget release requires reconciliation.",
+          { operationKey: key, outcome: "not_applied_release_pending", journalTransitioned: true }
+        );
+      }
+    }
     throw new AgentTaskEffectDispatchError(
       confirmedNotApplied
         ? "Provider operation failed with an authoritative not-applied result."
@@ -170,6 +201,33 @@ export async function dispatchJournaledAgentTaskEffect({
     }
   } catch {
     providerOperationId = null;
+  }
+
+  if (beforeMarkApplied) {
+    try {
+      await beforeMarkApplied({
+        effect,
+        dispatchMetadata,
+        operationKey: key,
+        requestFingerprint,
+        response,
+        providerOperationId
+      });
+    } catch {
+      let transition = null;
+      try {
+        transition = await effects.markUnknown({
+          effectId: effect.id,
+          errorClass: "response_finalization_pending"
+        });
+      } catch {
+        transition = null;
+      }
+      throw new AgentTaskEffectDispatchError(
+        "Provider response was received but budget and usage finalization is incomplete; reconciliation is required.",
+        { operationKey: key, outcome: "response_finalization_pending", journalTransitioned: transition?.transitioned === true }
+      );
+    }
   }
 
   const applied = await effects.markApplied({
