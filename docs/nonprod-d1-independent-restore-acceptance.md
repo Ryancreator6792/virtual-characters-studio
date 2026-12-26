@@ -2,45 +2,104 @@
 
 ## Purpose
 
-Define measurable evidence required before VCS may describe durable-task backup/restore as an independently rehearsed recovery capability. This is a repository-side evidence contract and validator only. It does not create or modify Cloudflare resources.
+Define measurable evidence required before VCS may describe durable-task backup/restore as an independently rehearsed recovery capability. The repository includes a local evidence collector and structural validator. Neither tool creates or modifies Cloudflare resources.
 
-## Required rehearsal scope
+## Required remote rehearsal
 
 A qualifying rehearsal must use two separately verified Non-Production D1 databases:
 
 - A source database containing the complete durable-task schema and migration ledger.
 - A distinct target database with a different verified UUID and database name.
 
-The export must be validated with the existing \`durable-task\` profile. The synthetic \`backup-restore-probe\` profile and the previously recorded same-database table recreation do not qualify.
+The export must pass the existing `durable-task` profile. The synthetic `backup-restore-probe` profile and the previously recorded same-database table recreation do not qualify.
+
+## Operator-supplied metadata
+
+After the separately approved remote restore, capture Wrangler identity output for both databases and the restore command's counters and before/after bookmarks. Create a metadata file:
+
+~~~json
+{
+  "schemaVersion": "1.0.0",
+  "rehearsalId": "vcs-independent-restore-YYYYMMDD-01",
+  "environment": "non-production",
+  "sourceDatabase": {
+    "name": "SOURCE_DATABASE_NAME",
+    "id": "SOURCE_DATABASE_UUID",
+    "region": "EEUR",
+    "identityAssurance": "wrangler_info_verified"
+  },
+  "targetDatabase": {
+    "name": "TARGET_DATABASE_NAME",
+    "id": "TARGET_DATABASE_UUID",
+    "region": "EEUR",
+    "identityAssurance": "wrangler_info_verified"
+  },
+  "restore": {
+    "completed": true,
+    "method": "wrangler_d1_execute_remote_sql_file",
+    "queriesProcessed": 1,
+    "rowsRead": 1,
+    "rowsWritten": 1,
+    "bookmarkBefore": "SOURCE_BOOKMARK",
+    "bookmarkAfter": "TARGET_BOOKMARK"
+  }
+}
+~~~
+
+Replace every placeholder with the observed value. The metadata file is an operator record, not cryptographic attestation.
+
+## Local evidence collection
+
+Obtain two SQL exports through separately approved procedures:
+
+- The source export from the source D1 database.
+- A fresh target export after the remote restore, from the independent target D1 database.
+
+Run the local collector:
+
+~~~sh
+node scripts/collect-d1-independent-restore-evidence.mjs \
+  --source-export ./artifacts/source-d1-export.sql \
+  --target-export ./artifacts/target-d1-after-restore.sql \
+  --metadata ./artifacts/restore-metadata.json \
+  --output ./artifacts/independent-restore-evidence.json
+~~~
+
+The collector imports both exports into separate in-memory SQLite databases and independently computes:
+
+- SHA-256 and byte size of the source export.
+- Normalized schema fingerprints and ordered migration ledgers.
+- Aggregate row counts for every required durable-task table.
+- SQLite integrity and foreign-key checks.
+- Selected read-only invariants: legacy processing rows remain unreclaimed; lease metadata is internally consistent; effect-event/task identity matches; and outbox/event/task identity matches.
+
+It rejects differences and invariant violations before writing an evidence manifest. It does not copy row values into the manifest.
+
+Then run the existing structural gate:
+
+~~~sh
+node scripts/validate-d1-independent-restore-evidence.mjs \
+  --input ./artifacts/independent-restore-evidence.json \
+  --output ./artifacts/independent-restore-validation.json
+~~~
 
 ## Measurable acceptance criteria
 
-1. **Identity:** source and target are both Non-Production; Wrangler identity evidence is recorded for each; UUIDs and names differ.
-2. **Artifact:** a remote D1 export is recorded with SHA-256 and byte length; the full durable-task profile passes local SQLite restore, integrity, foreign-key, required-table, and migration-ledger checks.
-3. **Restore:** the recorded restore completes against the independent target; command counters and before/after bookmarks are retained.
-4. **Schema:** normalized schema fingerprints match after restore.
-5. **Migration ledger:** ordered migration filename lists match exactly.
-6. **Data:** aggregate row counts match for every required durable-task table; no row values, prompts, credentials, or customer payloads are copied into the evidence manifest.
-7. **Integrity:** target \`PRAGMA integrity_check\` is \`ok\`; \`PRAGMA foreign_key_check\` returns zero violations.
-8. **Invariants:** read-only verification checks selected durable-task invariants and records the number checked and whether all matched.
-9. **Assurance:** evidence is explicitly operator-recorded. The local validator reports structural consistency only and does not authenticate Cloudflare activity.
+1. Source and target are both Non-Production; Wrangler identity evidence is recorded for each; UUIDs and names differ.
+2. A remote D1 export is recorded with SHA-256 and byte length; the full durable-task profile is used.
+3. The recorded restore completes against the independent target; command counters and before/after bookmarks are retained.
+4. Normalized source and target schema fingerprints match.
+5. Ordered migration filename lists match exactly.
+6. Aggregate row counts match for every required durable-task table.
+7. Both exports pass `PRAGMA integrity_check`; both return zero `PRAGMA foreign_key_check` violations.
+8. All selected read-only invariants pass in both exports.
+9. The structural validator accepts the resulting evidence record.
 
-## Validator
+## Safety boundary and limitations
 
-Run:
-
-\`\`\`sh
-node scripts/validate-d1-independent-restore-evidence.mjs \\
-  --input ./artifacts/independent-d1-restore-evidence.json \\
-  --output ./artifacts/independent-d1-restore-evidence-validation.json
-\`\`\`
-
-The validator rejects Production scope, identical source/target identity, probe-only profile, mismatched schema fingerprints, migration ledgers or table counts, failed integrity checks, and missing read-only invariant verification. Its output omits database UUIDs and table counts.
-
-## Safety boundary
-
-- This PR performs no Cloudflare API calls, remote D1 queries or writes, migrations, database creation, Worker deployment, Queue/Cron activation, secret changes, or feature-flag changes.
-- It does not touch Stage A1, Production, or any existing D1 database.
-- The disposable lab database \`vcs-durable-task-backup-restore-lab\` remains retained and unchanged.
-- A passing validator is not proof that a rehearsal occurred and is not Production recovery certification.
-- Any future independent-target rehearsal requires its own explicit approval naming the exact disposable source and target D1 resources before remote operations.
+- The collector and validator are local-only. They do not authenticate Wrangler identity assertions, Cloudflare command execution, or remote restore activity.
+- The collector verifies local SQL export contents and selected invariants. It does not prove every business invariant, provider-side effect, queue state, or customer-visible outcome.
+- A passing evidence record is not Production disaster-recovery certification.
+- No Cloudflare API calls, remote D1 queries or writes, migrations, database creation, Worker deployment, Queue/Cron activation, secret changes, or feature-flag changes are performed by these repository tools.
+- The disposable lab database `vcs-durable-task-backup-restore-lab` remains retained and unchanged.
+- Any future independent-target rehearsal requires explicit approval naming the exact disposable source and target D1 resources before remote operations.
