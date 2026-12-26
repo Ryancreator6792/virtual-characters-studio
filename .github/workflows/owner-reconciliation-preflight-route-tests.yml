@@ -8,9 +8,12 @@ on:
       - "src/agents/owner-reconciliation-preflight.js"
       - "src/agents/owner-reconciliation-authorization-policy.js"
       - "src/agents/agent-task-recovery-evidence-integrity.js"
+      - "src/agents/owner-reconciliation-atomic-commit.js"
+      - "src/agents/owner-reconciliation-authorization-consumption.js"
       - "src/companion/owner-access-identity.js"
       - "src/entry.js"
       - "tests/owner-reconciliation-preflight-route.test.mjs"
+      - "tests/owner-reconciliation-preflight-read-only-boundary.test.mjs"
       - "docs/owner-reconciliation-preflight-route-contract.md"
       - ".github/workflows/owner-reconciliation-preflight-route-tests.yml"
   push:
@@ -20,9 +23,12 @@ on:
       - "src/agents/owner-reconciliation-preflight.js"
       - "src/agents/owner-reconciliation-authorization-policy.js"
       - "src/agents/agent-task-recovery-evidence-integrity.js"
+      - "src/agents/owner-reconciliation-atomic-commit.js"
+      - "src/agents/owner-reconciliation-authorization-consumption.js"
       - "src/companion/owner-access-identity.js"
       - "src/entry.js"
       - "tests/owner-reconciliation-preflight-route.test.mjs"
+      - "tests/owner-reconciliation-preflight-read-only-boundary.test.mjs"
       - "docs/owner-reconciliation-preflight-route-contract.md"
       - ".github/workflows/owner-reconciliation-preflight-route-tests.yml"
 
@@ -47,3 +53,5 @@ jobs:
           node-version: 22
       - name: Run owner reconciliation preflight route tests
         run: node --test tests/owner-reconciliation-preflight-route.test.mjs
+      - name: Run owner reconciliation read-only dependency boundary tests
+        run: node --test tests/owner-reconciliation-preflight-read-only-boundary.test.mjs

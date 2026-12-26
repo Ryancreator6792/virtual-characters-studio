@@ -17,6 +17,25 @@ The route rejects caller-supplied owner identities, operation keys, request
 fingerprints, and evidence digests. The service loads those values from the
 authoritative D1 records and verifies the current recovery evidence chain.
 
+## Read-only dependency boundary
+
+The route may depend only on trusted owner identity resolution and the
+read-only preflight service. The preflight service may depend only on owner
+identity resolution, recovery-evidence verification, and the pure
+authorization policy.
+
+Neither layer may import or invoke approval-consumption, reconciliation
+lease mutation, atomic-commit, task execution, retry, Queue, Cron, or provider
+dispatch components. The preflight service's database statements must remain
+SELECT-only. These dependencies are intentionally narrower than the
+separately isolated mutation primitives.
+
+A dedicated architecture test enforces the import allowlists, rejects dynamic
+imports and direct database mutation APIs, and verifies the preflight SQL
+statements are SELECT queries. The focused workflow also runs when the isolated
+atomic-commit or approval-consumption modules change, so changes to those
+sensitive primitives re-check the route boundary.
+
 ## Safety properties
 
 - The route is Owner Access protected and returns `Cache-Control: no-store`.
