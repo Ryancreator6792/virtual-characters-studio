@@ -14,7 +14,7 @@ function env() {
     DB: {
       calls: [],
       prepare(sql) {
-        this.calls.push(sql.trim().replace(/\\s+/g, " "));
+        this.calls.push(sql.trim().replace(/\s+/g, " "));
         return { bind() { return { async first() { return null; }, async all() { return { results: [] }; } }; } };
       },
       async batch() { throw new Error("No write expected in this fixture."); }
@@ -81,11 +81,11 @@ test("authorized request delegates to coordinator and fails closed on unavailabl
 
 test("route exposes only the coordinator and trusted identity dependencies", async () => {
   const source = await readFile(new URL("../src/companion/owner-reconciliation-commit-route.js", import.meta.url), "utf8");
-  const imports = [...source.matchAll(/^\\s*import\\s+.*?\\s+from\\s+["']([^"']+)["'];?\\s*$/gm)]
+  const imports = [...source.matchAll(/^\s*import\s+.*?\s+from\s+["']([^"']+)["'];?\s*$/gm)]
     .map(match => match[1]).sort();
   assert.deepEqual(imports, [
     "../agents/owner-reconciliation-commit-coordinator.js",
     "./owner-access-identity.js"
   ]);
-  assert.doesNotMatch(source, /\\b(?:fetch|setTimeout|setInterval)\\s*\\(/);
+  assert.doesNotMatch(source, /\b(?:fetch|setTimeout|setInterval)\s*\(/);
 });
