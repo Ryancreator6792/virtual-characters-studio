@@ -19,6 +19,11 @@ on:
       - "scripts/validate-d1-sqlite-export.mjs"
       - "tests/d1-sql-export-validator.test.mjs"
       - "docs/d1-sql-export-local-validation.md"
+      - "scripts/validate-d1-restore-rehearsal-evidence.mjs"
+      - "tests/d1-restore-rehearsal-evidence.test.mjs"
+      - "docs/nonprod-d1-backup-restore-lab-evidence.json"
+      - "docs/nonprod-d1-backup-restore-evidence.md"
+      - "docs/durable-job-recovery-implementation-plan.md"
       - ".github/workflows/d1-export-validation-tests.yml"
 
 permissions:
