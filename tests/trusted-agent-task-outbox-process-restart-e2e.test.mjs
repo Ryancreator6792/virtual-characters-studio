@@ -10,6 +10,7 @@ import { createNonprodAgentQueueOutboxDispatcher } from "../src/agents/agent-que
 import { createTrustedDurableQueueWorkerEventHandler } from "../src/agents/trusted-durable-queue-worker-event-handler.js";
 import { createAgentTaskQueueBatchHandler } from "../src/agents/agent-task-queue-batch-handler.js";
 import { runAllowlistedDurableAgentTask } from "../src/agents/agent-task-durable-executor.js";
+import { reserveAgentTaskQueueInbox } from "../src/agents/agent-task-queue-inbox-store.js";
 
 const migrations = [
   fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8"),
@@ -369,6 +370,147 @@ test("recovers a Queue consumer crash after durable task completion and before i
     assert.equal(finalInbox.lease_token, null);
     assert.equal(finalInbox.lease_expires_at, null);
     assert.equal(finalInbox.outcome, "task_not_queued");
+  } finally {
+    try { connection.native.close(); } catch {}
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("recovers a consumer process loss after inbox reservation but before durable task execution", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-inbox-reserve-restart-"));
+  const databasePath = path.join(directory, "durable-tasks.sqlite");
+  let connection = openDatabase(databasePath, true);
+  let currentNow = initialNow;
+  let handlerExecutions = 0;
+
+  const loadTask = async ({ db, taskId }) => {
+    const row = await db.prepare(
+      "SELECT id, agent_role, task_type, input_data, output_data, status, priority, attempts " +
+      "FROM agent_tasks WHERE id = ? LIMIT 1"
+    ).bind(taskId).first();
+    if (!row) return null;
+    return {
+      id: row.id,
+      agentId: row.agent_role,
+      taskType: row.task_type,
+      inputData: JSON.parse(row.input_data),
+      outputData: row.output_data ? JSON.parse(row.output_data) : null,
+      status: row.status,
+      priority: row.priority,
+      attempts: row.attempts
+    };
+  };
+
+  const createExecutor = db => async ({ taskId, agentId }) =>
+    runAllowlistedDurableAgentTask({
+      db,
+      taskId,
+      agentId,
+      loadTask,
+      handlers: {
+        agent_registry_snapshot: async () => {
+          handlerExecutions += 1;
+          return { snapshotVersion: 1, agentCount: 11 };
+        }
+      },
+      now: currentNow,
+      clock: () => currentNow,
+      leaseDurationMs: 1000,
+      heartbeatIntervalMs: 100
+    });
+
+  try {
+    const created = await createAtomicIdempotentRootAgentTask({
+      db: connection.db,
+      creatorAgentId: "production_manager",
+      agentId: "system_observer",
+      taskType: "agent_registry_snapshot",
+      inputData: {},
+      idempotencyScope: "consumer-pre-execution-restart-v1",
+      idempotencyKey: "consumer-pre-execution-restart-root-0001"
+    });
+    assert.equal(created.created, true);
+
+    const outbox = connection.native.prepare(
+      "SELECT dedupe_key FROM agent_task_outbox WHERE event_id = ?"
+    ).get(created.eventId);
+    const message = {
+      eventId: created.eventId,
+      taskId: created.task.id,
+      idempotencyKey: outbox.dedupe_key,
+      eventType: "agent_task_dispatch",
+      payloadJson: JSON.stringify({
+        version: 1,
+        taskId: created.task.id,
+        eventId: created.eventId
+      })
+    };
+
+    // The process dies immediately after its inbox lease is durably reserved.
+    // No task lease is claimed and no handler side effect has started.
+    const reservation = await reserveAgentTaskQueueInbox({
+      db: connection.db,
+      eventId: message.eventId,
+      taskId: message.taskId,
+      idempotencyKey: message.idempotencyKey,
+      now: currentNow,
+      leaseMs: 1000
+    });
+    assert.equal(reservation.reserved, true);
+    assert.equal(handlerExecutions, 0);
+
+    const beforeRestart = connection.native.prepare(
+      "SELECT status, attempts FROM agent_tasks WHERE id = ?"
+    ).get(created.task.id);
+    assert.equal(beforeRestart.status, "queued");
+    assert.equal(beforeRestart.attempts, 0);
+
+    const inboxBeforeRestart = connection.native.prepare(
+      "SELECT state, attempt_count, lease_token FROM agent_task_queue_inbox WHERE event_id = ?"
+    ).get(created.eventId);
+    assert.equal(inboxBeforeRestart.state, "processing");
+    assert.equal(inboxBeforeRestart.attempt_count, 1);
+    assert.ok(inboxBeforeRestart.lease_token);
+
+    // Reopen the same file after the inbox lease expires; redelivery must reclaim it.
+    connection.native.close();
+    currentNow = new Date(Date.parse(currentNow) + 1001).toISOString();
+    connection = openDatabase(databasePath);
+
+    const delivery = queueMessage(message);
+    const restartedHandler = createAgentTaskQueueBatchHandler({
+      db: connection.db,
+      executeTask: createExecutor(connection.db),
+      now: () => currentNow,
+      inboxLeaseMs: 1000,
+      retryDelaySeconds: 47
+    });
+    const recovered = await restartedHandler({ messages: [delivery] });
+
+    assert.deepEqual(recovered, { received: 1, acknowledged: 1, retried: 0 });
+    assert.deepEqual(delivery.calls, ["ack"]);
+    assert.equal(handlerExecutions, 1);
+
+    const finalTask = connection.native.prepare(
+      "SELECT status, attempts, output_data FROM agent_tasks WHERE id = ?"
+    ).get(created.task.id);
+    assert.equal(finalTask.status, "completed");
+    assert.equal(finalTask.attempts, 1);
+    assert.deepEqual(JSON.parse(finalTask.output_data), {
+      snapshotVersion: 1,
+      agentCount: 11
+    });
+
+    const finalInbox = connection.native.prepare(
+      "SELECT state, attempt_count, lease_token, lease_expires_at, outcome " +
+      "FROM agent_task_queue_inbox WHERE event_id = ?"
+    ).get(created.eventId);
+    assert.equal(finalInbox.state, "processed");
+    assert.equal(finalInbox.attempt_count, 2);
+    assert.equal(finalInbox.lease_token, null);
+    assert.equal(finalInbox.lease_expires_at, null);
+    assert.equal(finalInbox.outcome, "executed");
   } finally {
     try { connection.native.close(); } catch {}
     fs.rmSync(directory, { recursive: true, force: true });
