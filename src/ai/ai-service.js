@@ -243,20 +243,37 @@ export async function generateWithAI(
       error: errorMessage(loggingError)
     }));
 
-    const budgetRelease = await releaseReservationSafely({
-      db,
-      requestKey,
-      expectedReservations: reservation.budgetsReserved
-    });
+    // A provider exception or invalid response does not prove that the
+    // external operation was not applied. Release only when a trusted
+    // adapter explicitly classifies the failure as not_applied, or when
+    // the local test-only failure path proves no adapter was invoked.
+    const definitelyNotApplied =
+      context.forceFailure === true ||
+      error?.providerOutcome === "not_applied";
+
+    const budgetRelease = definitelyNotApplied
+      ? await releaseReservationSafely({
+          db,
+          requestKey,
+          expectedReservations: reservation.budgetsReserved
+        })
+      : {
+          success: false,
+          released: 0,
+          error: "provider_outcome_ambiguous"
+        };
+
+    const budgetDisposition = !definitelyNotApplied
+      ? "retained for reconciliation"
+      : budgetRelease.success
+        ? "released"
+        : "release pending";
 
     throw new Error(
       `AI execution failed: ${errorMessage(error)}. ` +
       `Usage log: ${failureRecord.saved ? "saved" : "not saved"}. ` +
-      `Budget reservation: ${
-        budgetRelease.success
-          ? "released"
-          : "release pending"
-      }`
+      `Budget reservation: ${budgetDisposition}. ` +
+      `Provider outcome: ${definitelyNotApplied ? "not_applied" : "unknown"}`
     );
   }
 
