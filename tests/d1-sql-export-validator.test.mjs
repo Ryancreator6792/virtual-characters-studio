@@ -40,7 +40,7 @@ function createSqlExport(options = {}) {
   return statements.join("\n") + "\n";
 }
 
-function runValidator(directory, sql, environment = "non-production") {
+function runValidator(directory, sql, environment = "non-production", profile = "durable-task") {
   const input = path.join(directory, "d1-export.sql");
   const output = path.join(directory, "validation-report.json");
   fs.writeFileSync(input, sql);
@@ -50,7 +50,8 @@ function runValidator(directory, sql, environment = "non-production") {
     "--output", output,
     "--database-name", "vcs-durable-task-stage-a1-nonprod",
     "--database-id", databaseId,
-    "--environment", environment
+    "--environment", environment,
+    "--profile", profile
   ], { encoding: "utf8" });
   return { input, output, result, report: fs.existsSync(output) ? JSON.parse(fs.readFileSync(output, "utf8")) : null };
 }
@@ -121,6 +122,52 @@ test("Production environment metadata is rejected before a validation report is 
     assert.equal(run.result.status, 2);
     assert.equal(run.report, null);
     assert.match(run.result.stderr, /non_production_only/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+function createProbeSql(options = {}) {
+  const unique = options.withoutUnique ? "" : " UNIQUE";
+  return [
+    "CREATE TABLE vcs_backup_restore_probe (",
+    "  id INTEGER PRIMARY KEY,",
+    "  test_key TEXT NOT NULL" + unique + ",",
+    "  test_value TEXT NOT NULL,",
+    "  created_at TEXT NOT NULL",
+    ");",
+    "INSERT INTO vcs_backup_restore_probe (id, test_key, test_value, created_at) VALUES",
+    "  (1, 'backup-test-001', 'VCS synthetic record alpha', '2026-12-26T00:00:00Z'),",
+    "  (2, 'backup-test-002', 'VCS synthetic record beta', '2026-12-26T00:01:00Z');"
+  ].join("\\n") + "\\n";
+}
+
+test("backup/restore probe profile validates the isolated synthetic probe schema and reports counts only", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-d1-export-probe-"));
+  try {
+    const run = runValidator(directory, createProbeSql(), "non-production", "backup-restore-probe");
+    assert.equal(run.result.status, 0, run.result.stderr);
+    assert.equal(run.report.validation.status, "passed");
+    assert.equal(run.report.profile, "backup-restore-probe");
+    assert.deepEqual(run.report.validation.missingRequiredTables, []);
+    assert.equal(run.report.validation.integrityCheck[0], "ok");
+    assert.equal(run.report.validation.foreignKeyViolationCount, 0);
+    assert.equal(run.report.validation.tableCounts.vcs_backup_restore_probe, 2);
+    const manifest = fs.readFileSync(run.output, "utf8");
+    assert.ok(!manifest.includes("VCS synthetic record alpha"));
+    assert.ok(!manifest.includes("backup-test-001"));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("backup/restore probe profile rejects a missing unique test-key constraint", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-d1-export-probe-invalid-"));
+  try {
+    const run = runValidator(directory, createProbeSql({ withoutUnique: true }), "non-production", "backup-restore-probe");
+    assert.equal(run.result.status, 1);
+    assert.equal(run.report.validation.status, "failed");
+    assert.equal(run.report.validation.errorCode, "probe_schema_invalid");
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
