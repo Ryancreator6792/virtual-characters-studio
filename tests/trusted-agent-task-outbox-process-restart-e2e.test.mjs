@@ -289,7 +289,6 @@ test("recovers a Queue consumer crash after durable task completion and before i
       "SELECT dedupe_key FROM agent_task_outbox WHERE event_id = ?"
     ).get(created.eventId);
     const message = {
-      version: 1,
       eventId: created.eventId,
       taskId: created.task.id,
       idempotencyKey: outbox.dedupe_key,
