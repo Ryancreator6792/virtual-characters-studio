@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,10 +20,18 @@ const migrations = [
   "0016_manual_resume_authorization.sql",
   "0017_manual_resume_audit_invariants.sql"
 ];
+const expectedMigrationLedger = [
+  "0001_initial_schema.sql",
+  "0002_character_profiles.sql",
+  "0003_ai_budget_reservations.sql",
+  "0004_image_jobs.sql",
+  "0005_owner_companion_permissions.sql",
+  ...migrations
+];
 const migrationRoot = new URL("../migrations/", import.meta.url);
 const readSql = file => fs.readFileSync(new URL(file, migrationRoot), "utf8");
 const tables = [
-  "agent_tasks", "agent_task_queue_inbox", "agent_task_effects", "agent_task_effect_events",
+  "d1_migrations", "agent_tasks", "agent_task_queue_inbox", "agent_task_effects", "agent_task_effect_events",
   "agent_task_recovery_audit", "agent_task_reconciliation_leases", "agent_task_reconciliation_audit",
   "owner_reconciliation_approvals", "owner_reconciliation_approval_audit",
   "owner_reconciliation_resolution_commits", "owner_manual_resume_authorizations",
@@ -32,7 +41,7 @@ const counts = db => Object.fromEntries(tables.map(name => [
   name, Number(db.prepare("SELECT COUNT(*) AS n FROM " + name).get().n)
 ]));
 
-test("durable migration data, schema, and integrity protections survive SQLite backup and restore", () => {
+test("durable migration data, schema, migration ledger, and integrity protections survive SQLite backup and restore", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-durable-backup-"));
   const sourcePath = path.join(dir, "source.sqlite");
   const backupPath = path.join(dir, "backup.sqlite");
@@ -43,6 +52,11 @@ test("durable migration data, schema, and integrity protections survive SQLite b
     source.exec("PRAGMA foreign_keys = ON;");
     source.exec(readSql("agent-queue-durable-recovery-audit-proof-nonprod/0000_create_agent_task_legacy_baseline.sql"));
     for (const file of migrations) source.exec(readSql(file));
+
+    source.exec("CREATE TABLE d1_migrations (name TEXT PRIMARY KEY NOT NULL, applied_at INTEGER NOT NULL);");
+    const insertMigration = source.prepare("INSERT INTO d1_migrations (name, applied_at) VALUES (?, ?)");
+    expectedMigrationLedger.forEach((name, index) => insertMigration.run(name, 1000 + index));
+    const ledgerBefore = source.prepare("SELECT name, applied_at FROM d1_migrations ORDER BY name").all();
 
     const legacyBefore = source.prepare("SELECT * FROM agent_tasks ORDER BY id").all();
     const at = "2026-12-25T10:00:00.000Z";
@@ -66,12 +80,16 @@ test("durable migration data, schema, and integrity protections survive SQLite b
     const rowCounts = counts(source);
     const inbox = source.prepare("SELECT * FROM agent_task_queue_inbox WHERE event_id = ?").get("restore-inbox-event-0001");
     const effect = source.prepare("SELECT * FROM agent_task_effects WHERE id = ?").get(effectId);
-    const effectEvents = source.prepare("SELECT * FROM agent_task_effect_events WHERE effect_id = ? ORDER BY rowid").all(effectId);
+    const effectEvents = source.prepare("SELECT * FROM agent_task_effect_events WHERE effect_id = ? ORDER BY rowid").all();
 
     source.prepare("VACUUM INTO ?").run(backupPath);
     source.close();
     source = null;
-    assert.ok(fs.statSync(backupPath).size > 0);
+    const backupBytes = fs.readFileSync(backupPath);
+    assert.ok(backupBytes.length > 0);
+    const backupSha256 = crypto.createHash("sha256").update(backupBytes).digest("hex");
+    assert.match(backupSha256, /^[a-f0-9]{64}$/);
+
     restored = new DatabaseSync(backupPath);
     restored.exec("PRAGMA foreign_keys = ON;");
 
@@ -79,10 +97,15 @@ test("durable migration data, schema, and integrity protections survive SQLite b
     assert.deepEqual(restored.prepare("PRAGMA foreign_key_check").all(), []);
     assert.deepEqual(restored.prepare(schemaSql).all(), schema);
     assert.deepEqual(counts(restored), rowCounts);
+    assert.deepEqual(restored.prepare("SELECT name, applied_at FROM d1_migrations ORDER BY name").all(), ledgerBefore);
+    assert.deepEqual(
+      restored.prepare("SELECT name FROM d1_migrations ORDER BY name").all().map(row => row.name).sort(),
+      [...expectedMigrationLedger].sort()
+    );
     assert.deepEqual(restored.prepare("SELECT * FROM agent_tasks ORDER BY id").all(), legacyBefore);
     assert.deepEqual(restored.prepare("SELECT * FROM agent_task_queue_inbox WHERE event_id = ?").get("restore-inbox-event-0001"), inbox);
     assert.deepEqual(restored.prepare("SELECT * FROM agent_task_effects WHERE id = ?").get(effectId), effect);
-    assert.deepEqual(restored.prepare("SELECT * FROM agent_task_effect_events WHERE effect_id = ? ORDER BY rowid").all(effectId), effectEvents);
+    assert.deepEqual(restored.prepare("SELECT * FROM agent_task_effect_events WHERE effect_id = ? ORDER BY rowid").all(), effectEvents);
     assert.equal(restored.prepare("SELECT COUNT(*) AS n FROM owner_manual_resume_authorization_audit WHERE authorization_id = ?").get(authId).n, 1);
     assert.throws(() => restored.prepare("UPDATE agent_task_recovery_audit SET reason_code = 'unspecified' WHERE event_id = ?").run("a".repeat(32)), /append-only/i);
     assert.throws(() => restored.prepare("UPDATE agent_task_effect_events SET event_type = 'tampered' WHERE effect_id = ?").run(effectId), /append-only/i);

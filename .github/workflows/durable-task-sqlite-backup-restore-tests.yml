@@ -1,18 +1,28 @@
-name: VCS Durable Task SQLite Backup and Restore Proof
+name: VCS Durable Task SQLite Backup, Restore, and Restart Proof
 
 on:
   pull_request:
     branches: [main]
     paths:
       - "migrations/**"
+      - "src/agents/agent-task-lease-store.js"
+      - "src/agents/agent-task-recovery-atomic-integration.js"
+      - "src/agents/agent-task-recovery-evidence-integrity.js"
       - "tests/durable-reconciliation-backup-restore.test.mjs"
+      - "tests/agent-task-process-restart-sqlite-integration.test.mjs"
+      - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
       - "docs/durable-task-sqlite-backup-restore-proof.md"
       - ".github/workflows/durable-task-sqlite-backup-restore-tests.yml"
   push:
     branches: [main]
     paths:
       - "migrations/**"
+      - "src/agents/agent-task-lease-store.js"
+      - "src/agents/agent-task-recovery-atomic-integration.js"
+      - "src/agents/agent-task-recovery-evidence-integrity.js"
       - "tests/durable-reconciliation-backup-restore.test.mjs"
+      - "tests/agent-task-process-restart-sqlite-integration.test.mjs"
+      - "tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs"
       - "docs/durable-task-sqlite-backup-restore-proof.md"
       - ".github/workflows/durable-task-sqlite-backup-restore-tests.yml"
 
@@ -25,9 +35,9 @@ concurrency:
 
 jobs:
   backup-restore-proof:
-    name: Validate durable task SQLite backup and restore
+    name: Validate durable task backup, restore, and restart recovery
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,3 +47,7 @@ jobs:
           node-version: 22
       - name: Run durable task SQLite backup and restore proof
         run: node --test tests/durable-reconciliation-backup-restore.test.mjs
+      - name: Run durable task process restart SQLite integration tests
+        run: node --test tests/agent-task-process-restart-sqlite-integration.test.mjs
+      - name: Run atomic recovery audit restart reconciliation tests
+        run: node --test tests/agent-task-recovery-restart-reconciliation-sqlite.test.mjs
