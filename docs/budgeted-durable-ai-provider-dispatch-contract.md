@@ -19,15 +19,15 @@ This contract composes the durable side-effect journal with AI budget reservatio
 ## Reservation identity and retry behavior
 
 - A budget request key is deterministic for the task and logical operation; retries do not create a new reservation identity.
-- An existing reservation is reusable only when the full set of currently applicable budget rows matches the original budget IDs, status, amount, task, project, and character scope.
-- Any missing, extra, settled, released, or mismatched row is a hard conflict. The helper fails closed and does not invoke a provider.
+- An existing reservation is reusable only when the full set of currently applicable budget rows matches the original budget IDs, status, amount, task, project, and character scope, and remains inside each applicable daily/monthly budget window.
+- Any missing, extra, settled, released, expired-window, or mismatched row is a hard conflict. The helper fails closed and does not invoke a provider.
 - Concurrent duplicate reservation attempts are accepted only after the committed rows are reread and proven identical.
 - Reservations are released only after a confirmed pre-dispatch abort or an authoritative not-applied provider result.
 - Unknown outcomes retain reservations for reconciliation.
 
 ## Trusted callbacks
 
-The helper requires a trusted server-side `recordUsage` callback. It must durably record the provider response and return `{ saved: true, estimated_cost_usd }`. The helper validates the actual cost and settles all reservations before the journal is marked applied. The callback must not expose credentials or persist secret request payloads.
+The helper requires a trusted server-side `recordUsage` callback. It must durably record the provider response and return `{ saved: true, estimated_cost_usd }`. The helper validates the actual cost and settles all reservations before the journal is marked applied. It returns `budget_record.successAllowed = false` when actual cost exceeds the reserved amount; the calling task handler must stop downstream work and surface budget review rather than treating that result as a successful workflow. The callback must not expose credentials or persist secret request payloads.
 
 The provider's idempotency key is derived from stable task identity. Provider adapters must actually honor it before duplicate-call protection can be claimed.
 
