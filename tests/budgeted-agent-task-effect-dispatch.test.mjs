@@ -285,3 +285,19 @@ test("usage or settlement failure marks the provider effect unknown and retains 
   assert.equal(db.rows.length, 3);
   assert.ok(db.rows.every(row => row.status === "reserved"));
 });
+
+
+test("rejects a missing actual cost instead of silently settling zero", async () => {
+  const db = createDatabase();
+  const { effects, state } = createEffects();
+  await assert.rejects(() => dispatchBudgetedJournaledAgentTaskEffect({
+    ...identity,
+    db,
+    effects,
+    invoke: async () => ({ output: "provider accepted" }),
+    recordUsage: async () => ({ saved: true, estimated_cost_usd: null })
+  }), error => error.outcome === "response_finalization_pending");
+
+  assert.equal(state.value, "unknown");
+  assert.ok(db.rows.every(row => row.status === "reserved"));
+});
