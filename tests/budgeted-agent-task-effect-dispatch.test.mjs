@@ -28,9 +28,9 @@ const identity = {
 function createDatabase(existingRows = []) {
   const rows = existingRows.map(row => ({ ...row }));
   const budgets = [
-    { id: 1, scope_type: "global", scope_id: 0 },
-    { id: 2, scope_type: "project", scope_id: 7 },
-    { id: 3, scope_type: "character", scope_id: 9 }
+    { id: 1, scope_type: "global", scope_id: 0, daily_limit_usd: 1, monthly_limit_usd: 10 },
+    { id: 2, scope_type: "project", scope_id: 7, daily_limit_usd: 1, monthly_limit_usd: 10 },
+    { id: 3, scope_type: "character", scope_id: 9, daily_limit_usd: 1, monthly_limit_usd: 10 }
   ];
   const db = {
     rows,
@@ -89,7 +89,9 @@ function createDatabase(existingRows = []) {
             character_id: characterId,
             reserved_amount_usd: amount,
             actual_cost_usd: null,
-            status: "reserved"
+            status: "reserved",
+            current_day: 1,
+            current_month: 1
           });
           results.push({ meta: { changes: 1 } });
         } else {
@@ -228,7 +230,9 @@ test("reuses only an exact matching active reservation for the same effect", asy
     project_id: 7,
     character_id: 9,
     reserved_amount_usd: 0.05,
-    status: "reserved"
+    status: "reserved",
+    current_day: 1,
+    current_month: 1
   }));
   const db = createDatabase(existingRows);
   const result = await reserveAIBudgetForEffect({
@@ -254,7 +258,9 @@ test("fails closed when an existing reservation differs from the logical request
     project_id: 7,
     character_id: 9,
     reserved_amount_usd: 0.04,
-    status: "reserved"
+    status: "reserved",
+    current_day: 1,
+    current_month: 1
   }]);
   const result = await reserveAIBudgetForEffect({
     db,
@@ -300,4 +306,30 @@ test("rejects a missing actual cost instead of silently settling zero", async ()
 
   assert.equal(state.value, "unknown");
   assert.ok(db.rows.every(row => row.status === "reserved"));
+});
+
+
+test("does not reuse an active reservation from a previous daily budget window", async () => {
+  const requestKey = "effect:v1:42:expired-day-window";
+  const db = createDatabase([1, 2, 3].map(budget_id => ({
+    budget_id,
+    request_key: requestKey,
+    task_id: 42,
+    project_id: 7,
+    character_id: 9,
+    reserved_amount_usd: 0.05,
+    status: "reserved",
+    current_day: 0,
+    current_month: 1
+  })));
+  const result = await reserveAIBudgetForEffect({
+    db,
+    requestKey,
+    estimatedCostUsd: 0.05,
+    taskId: 42,
+    projectId: 7,
+    characterId: 9
+  });
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, "existing_reservation_conflict");
 });
