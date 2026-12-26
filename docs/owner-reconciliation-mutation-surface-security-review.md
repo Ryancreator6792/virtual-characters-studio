@@ -2,9 +2,9 @@
 
 ## Status
 
-This document records a repository-level security review and a proposed contract for a future owner-only reconciliation mutation route.
+This document records the security review and the implemented repository contract for the owner-only reconciliation mutation route.
 
-This change is design-only. It adds no route, Worker entrypoint wiring, permission, migration, task mutation, Queue publication, deployment, or remote operation. The existing owner reconciliation coordinator remains an isolated server-side service. A separate owner decision is required before implementing or exposing the proposed route.
+Implementation status (PR #345, merge commit `4600af696b92c9e820fb996d9fcf067e8187a5c0`): `POST /api/companion/owner/reconciliation/commit` is implemented in `src/companion/owner-reconciliation-commit-route.js` and wired into `src/entry.js`. It delegates to the existing owner reconciliation coordinator. The route does not create approvals, resume tasks, enqueue work, or invoke providers. The merge's Cloudflare Workers Build check succeeded; this repository evidence does not independently verify live Access policy reachability, rate limiting, remote D1 migration state, or a manually initiated deployment.
 
 ## Review scope and evidence
 
@@ -25,13 +25,15 @@ This is a focused source review, not a production penetration test or a claim th
 
 ## Findings
 
-### F-1: Reconciliation commit authority is not exposed through a route
+### F-1: The owner-only reconciliation commit route is implemented and Worker-wired
 
-The owner reconciliation preflight route is wired into `src/entry.js`, but its contract is read-only and explicitly returns `commitAllowed: false`. It does not consume approval, claim a lease, resolve an effect, or change task state.
+The owner reconciliation preflight route remains read-only and explicitly returns `commitAllowed: false`. The separate commit route is now imported and invoked by `src/entry.js` at `POST /api/companion/owner/reconciliation/commit`.
 
-The `commitOwnerReconciliationForOwner` coordinator is implemented and tested as an isolated service. It resolves the owner from the trusted Cloudflare Access execution context, reloads evidence and records server-side, claims a short-lived reconciliation lease, and delegates writes to the atomic commit primitive. It is not wired into the Worker entrypoint.
+The route performs transport and exact-schema validation, then delegates to `commitOwnerReconciliationForOwner`. The coordinator independently resolves owner identity from the trusted Access execution context, verifies recovery evidence, reloads the task/effect/approval tuple, claims a short-lived reconciliation lease, and delegates mutations to the atomic commit primitive.
 
-**Assessment:** This is the correct separation to preserve. A future route must call the coordinator; it must not reproduce its authorization, evidence, lease, or SQL logic.
+Route tests cover non-owner denial before storage access, method/origin/content-type checks, malformed and oversized input, streamed-body cancellation at the byte limit, generic responses, and delegation. Coordinator and SQLite tests cover successful commits, approval/evidence binding, atomicity, concurrency, replay, and response-loss recovery.
+
+**Assessment:** The repository implementation is present and its automated checks passed. This is not a production penetration test or proof that live Cloudflare Access and rate-limit configuration currently exposes or protects the endpoint as intended. The route test's unavailable-evidence fixture proves delegation and fail-closed behavior, not a complete HTTP-to-D1 successful commit against a remote database.
 
 ### F-2: A distinct manual-resume mutation route is already wired into the Worker
 
@@ -59,7 +61,7 @@ The current preflight route uses the trusted Access execution context, exact con
 
 **Assessment:** Preserve both layers of protection. The route should validate transport and input shape; the coordinator must remain the final authority for identity, evidence, approval, lease, and commit decisions.
 
-## Proposed route contract
+## Implemented route contract
 
 ### Endpoint and inputs
 
@@ -125,7 +127,7 @@ A later task-resumption decision remains a separate capability and approval boun
 - A replay after a lost response must return the original immutable commit receipt and must not create another effect transition or audit event.
 - Consider an edge-level rate limit for this sensitive endpoint before rollout; it must not replace single-use approval or lease fencing.
 
-## Required security tests before implementation can merge
+## Security test coverage and remaining rollout gates
 
 1. Missing Access context, Access lookup failure, absent owner configuration, and non-owner identity deny before any D1 call.
 2. Spoofed body identity, query identity, cookies, and caller-controlled identity headers have no effect.
@@ -141,21 +143,22 @@ A later task-resumption decision remains a separate capability and approval boun
 
 ## Rollout gates
 
-The following are separate decisions and are not authorized by this design review:
+The following remain separate decisions and are not authorized by the repository implementation or its successful build:
 
-1. Implementing the HTTP mutation route and Worker entrypoint wiring.
-2. Any new Owner Companion permission or UI action.
-3. Applying repository migrations to Non-Production or Production D1.
-4. Changing Cloudflare Access, rate-limit, Worker, Queue, or Cron configuration.
-5. Deploying the Worker or enabling Queue delivery.
-6. Invoking a real task, model, or provider.
+1. Adding an Owner Companion UI action or permission that invokes reconciliation.
+2. Applying any repository migration to Non-Production or Production D1.
+3. Changing live Cloudflare Access, rate-limit, Worker, Queue, or Cron configuration.
+4. Manually deploying the Worker or enabling Queue delivery.
+5. Invoking a real task, model, or provider.
+6. Performing any remote D1 mutation or production data operation.
 
-Each gate requires its own evidence and explicit owner approval. The current change must remain documentation-only.
+Each gate requires its own evidence and explicit owner approval. The repository route implementation is already present; these rollout gates remain outside this PR.
 
 ## Acceptance criteria for this design
 
 - The reconciliation mutation route is clearly distinguished from the already Worker-wired manual-resume commit route.
-- The route delegates to the existing owner reconciliation coordinator and atomic commit primitive.
+- The route is wired into the Worker entrypoint and delegates to the existing owner reconciliation coordinator and atomic commit primitive.
+- Oversized request bodies are rejected while streaming, with the request reader cancelled immediately after the configured byte limit is crossed.
 - Owner identity and all authorization/evidence decisions remain server-side and fail closed.
 - Reconciliation approval cannot grant task-resume authority.
 - No task resume, retry, dispatch, Queue publication, or provider call can occur in the reconciliation path.
