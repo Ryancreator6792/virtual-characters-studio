@@ -89,7 +89,7 @@ test("coordinator remains isolated from routes, executors, queues, cron, and pro
     "./owner-reconciliation-authorization-policy.js"
   ].sort());
   assert.doesNotMatch(source, /import\s*\(/);
-  assert.doesNotMatch(source, /fetch\s*\(|\\.send\s*\(/);
+  assert.doesNotMatch(source, /fetch\s*\(|\.send\s*\(/);
 });
 
 console.log("Owner reconciliation commit coordinator boundary tests passed.");
