@@ -41,3 +41,12 @@ The end-to-end restart test also covers process loss immediately after the Queue
 The restarted consumer reclaims the inbox reservation and executes the still-queued task once. The assertions require the task attempt count and handler execution count to remain exactly one, while the inbox reservation attempt count advances to two and reaches the processed state.
 
 This is a local crash-boundary proof. It does not exercise a live Queue, remote D1, Worker deployment, scheduled trigger, or external provider side effect.
+
+
+## Inbox lease loss during active task execution
+
+The end-to-end restart test also covers loss of the Queue inbox lease while the durable task handler is already running. A failed inbox heartbeat aborts the consumer signal, which is propagated into the fenced durable executor. If the handler outcome is interrupted or ambiguous, the executor moves the task to `failed / awaiting_reconciliation` rather than scheduling an automatic retry.
+
+After reopening the same file-backed SQLite database and allowing the inbox lease to expire, redelivery may reclaim and settle the inbox. It must observe the quarantined task as terminal for Queue acknowledgement purposes and must not invoke the handler again. The task attempt and handler invocation counts remain one; the inbox attempt count advances to two.
+
+This local proof validates the interaction between inbox lease fencing, cancellation propagation, durable task quarantine, and restart redelivery. It does not resolve an external provider outcome, prove exactly-once side effects, contact a live Queue, access remote D1, or authorize automatic reconciliation or deployment.
