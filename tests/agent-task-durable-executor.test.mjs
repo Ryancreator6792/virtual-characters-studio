@@ -583,3 +583,87 @@ test("aborts a running handler and refuses completion when automatic heartbeat l
   assert.equal(row.lease_expires_at, "2026-12-19T11:59:59.000Z");
   native.close();
 });
+
+
+test("manual heartbeat loss aborts the handler and prevents completion", async () => {
+  const { native, db, loadTask } = setup();
+  let observedAbort = false;
+  const result = await runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {
+      task_queue_summary: async ({ signal, heartbeat, db: handlerDb }) => {
+        await handlerDb.prepare(
+          "UPDATE agent_tasks SET lease_expires_at = ? WHERE id = ?"
+        ).bind("2026-12-19T11:59:59.000Z", 1).run();
+        const renewal = await heartbeat();
+        assert.equal(renewal.renewed, false);
+        observedAbort = signal.aborted;
+        return { mustNotComplete: true };
+      }
+    },
+    now: fixedNow,
+    clock: () => fixedNow,
+    leaseDurationMs: 1000,
+    heartbeatIntervalMs: 500
+  });
+
+  assert.equal(observedAbort, true);
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "durable_lease_lost");
+  const row = native.prepare(
+    "SELECT status, output_data, lease_token, lease_expires_at FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(row.status, "processing");
+  assert.equal(row.output_data, null);
+  assert.notEqual(row.lease_token, null);
+  assert.equal(row.lease_expires_at, "2026-12-19T11:59:59.000Z");
+  native.close();
+});
+
+test("caller cancellation during a running handler is reconciled without completion", async () => {
+  const { native, db, loadTask } = setup();
+  const controller = new AbortController();
+  let handlerStarted = false;
+  let observedAbort = false;
+  const execution = runAllowlistedDurableAgentTask({
+    db,
+    taskId: 1,
+    agentId: "system_observer",
+    loadTask,
+    handlers: {
+      task_queue_summary: async ({ signal }) => {
+        handlerStarted = true;
+        await new Promise(resolve => {
+          if (signal.aborted) return resolve();
+          signal.addEventListener("abort", resolve, { once: true });
+        });
+        observedAbort = signal.aborted;
+        return { mustNotComplete: true };
+      }
+    },
+    signal: controller.signal,
+    now: fixedNow,
+    clock: () => "2026-12-19T12:00:00.500Z",
+    leaseDurationMs: 1000,
+    heartbeatIntervalMs: 500
+  });
+
+  while (!handlerStarted) await new Promise(resolve => setTimeout(resolve, 1));
+  controller.abort();
+  const result = await execution;
+
+  assert.equal(observedAbort, true);
+  assert.equal(result.executed, false);
+  assert.equal(result.reason, "task_requires_reconciliation");
+  const row = native.prepare(
+    "SELECT status, recovery_state, output_data, lease_token FROM agent_tasks WHERE id = 1"
+  ).get();
+  assert.equal(row.status, "failed");
+  assert.equal(row.recovery_state, "awaiting_reconciliation");
+  assert.equal(row.output_data, null);
+  assert.equal(row.lease_token, null);
+  native.close();
+});
