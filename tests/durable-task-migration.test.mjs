@@ -39,7 +39,7 @@ test("migration preserves the canonical legacy fixture rows and statuses without
   const recovery = db.prepare(
     "SELECT id, recovery_state, lease_generation, idempotency_key, next_attempt_at FROM agent_tasks ORDER BY id"
   ).all();
-  assert.deepEqual(recovery, [101, 102, 103, 104].map(id => ({
+  assert.deepEqual(recovery.map(row => ({ ...row })), [101, 102, 103, 104].map(id => ({
     id, recovery_state: "legacy", lease_generation: 0, idempotency_key: null, next_attempt_at: null
   })));
   assert.deepEqual(after.map(row => row.status), ["queued", "processing", "completed", "failed"]);
