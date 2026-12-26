@@ -1,0 +1,59 @@
+name: VCS Owner Reconciliation Commit Route Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/companion/owner-reconciliation-commit-route.js"
+      - "src/agents/owner-reconciliation-commit-coordinator.js"
+      - "src/agents/owner-reconciliation-atomic-commit.js"
+      - "src/agents/owner-reconciliation-authorization-policy.js"
+      - "src/agents/agent-task-reconciliation-lease-store.js"
+      - "src/agents/agent-task-recovery-evidence-integrity.js"
+      - "src/companion/owner-access-identity.js"
+      - "src/entry.js"
+      - "tests/owner-reconciliation-commit-route.test.mjs"
+      - "tests/owner-reconciliation-commit-coordinator.test.mjs"
+      - "tests/owner-reconciliation-atomic-commit-sqlite.test.mjs"
+      - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
+      - ".github/workflows/owner-reconciliation-commit-route-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/companion/owner-reconciliation-commit-route.js"
+      - "src/agents/owner-reconciliation-commit-coordinator.js"
+      - "src/agents/owner-reconciliation-atomic-commit.js"
+      - "src/agents/owner-reconciliation-authorization-policy.js"
+      - "src/agents/agent-task-reconciliation-lease-store.js"
+      - "src/agents/agent-task-recovery-evidence-integrity.js"
+      - "src/companion/owner-access-identity.js"
+      - "src/entry.js"
+      - "tests/owner-reconciliation-commit-route.test.mjs"
+      - "tests/owner-reconciliation-commit-coordinator.test.mjs"
+      - "tests/owner-reconciliation-atomic-commit-sqlite.test.mjs"
+      - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
+      - ".github/workflows/owner-reconciliation-commit-route-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-owner-reconciliation-commit-route
+  cancel-in-progress: false
+
+jobs:
+  owner-reconciliation-commit-route:
+    name: Validate owner reconciliation commit route
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Run owner reconciliation commit route tests
+        run: node --test tests/owner-reconciliation-commit-route.test.mjs
+      - name: Run owner reconciliation coordinator and SQLite atomicity tests
+        run: node --test tests/owner-reconciliation-commit-coordinator.test.mjs tests/owner-reconciliation-atomic-commit-sqlite.test.mjs tests/agent-task-reconciliation-lease-sqlite.test.mjs

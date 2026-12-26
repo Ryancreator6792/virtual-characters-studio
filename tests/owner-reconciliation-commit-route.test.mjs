@@ -1,0 +1,92 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { handleOwnerReconciliationCommitRoute as handle } from "../src/companion/owner-reconciliation-commit-route.js";
+
+const url = "https://vcs.example/api/companion/owner/reconciliation/commit";
+const access = { async getIdentity() { return { email: "owner@example.com" }; } };
+const attacker = { async getIdentity() { return { email: "attacker@example.com" }; } };
+const validBody = { taskId: 42, effectId: 7, approvalId: "approval-42", resolution: "applied" };
+
+function env() {
+  return {
+    OWNER_ACCESS_EMAIL: "owner@example.com",
+    DB: {
+      calls: [],
+      prepare(sql) {
+        this.calls.push(sql.trim().replace(/\s+/g, " "));
+        return { bind() { return { async first() { return null; }, async all() { return { results: [] }; } }; } };
+      },
+      async batch() { throw new Error("No write expected in this fixture."); }
+    }
+  };
+}
+function request(body = validBody, options = {}) {
+  const headers = new Headers({
+    Origin: "https://vcs.example",
+    "Content-Type": "application/json"
+  });
+  for (const [key, value] of Object.entries(options.headers || {})) headers.set(key, value);
+  const method = options.method || "POST";
+  return new Request(url, {
+    method,
+    headers,
+    body: method === "GET" ? undefined : (options.rawBody ?? JSON.stringify(body))
+  });
+}
+
+test("route ignores unrelated paths", async () => {
+  assert.equal(await handle(new Request("https://vcs.example/health"), env(), access), null);
+});
+
+test("route rejects non-owner before touching request body or storage", async () => {
+  const e = env();
+  const response = await handle(request(undefined, { rawBody: "not-json" }), e, attacker);
+  assert.equal(response.status, 403);
+  assert.equal(e.DB.calls.length, 0);
+});
+
+test("route requires POST and same-origin JSON requests", async () => {
+  const e = env();
+  assert.equal((await handle(request(undefined, { method: "GET" }), e, access)).status, 405);
+  assert.equal((await handle(request(validBody, { headers: { Origin: "https://attacker.example" } }), e, access)).status, 403);
+  assert.equal((await handle(request(validBody, { headers: { "Content-Type": "text/plain" } }), e, access)).status, 415);
+  assert.equal(e.DB.calls.length, 0);
+});
+
+test("route rejects malformed, oversized, extra, and invalid input before database access", async () => {
+  const e = env();
+  assert.equal((await handle(request(undefined, { rawBody: "{" }), e, access)).status, 400);
+  assert.equal((await handle(request(undefined, { rawBody: " ".repeat(1025) }), e, access)).status, 413);
+  assert.equal((await handle(request({ ...validBody, ownerId: "owner" }), e, access)).status, 400);
+  assert.equal((await handle(request({ ...validBody, resolution: "retry" }), e, access)).status, 400);
+  assert.equal((await handle(request({ ...validBody, approvalId: "   " }), e, access)).status, 400);
+  assert.equal((await handle(request({ ...validBody, approvalId: "a".repeat(129) }), e, access)).status, 400);
+  assert.equal(e.DB.calls.length, 0);
+});
+
+test("authorized request delegates to coordinator and fails closed on unavailable evidence", async () => {
+  const e = env();
+  const response = await handle(request(), e, access);
+  const body = await response.json();
+  assert.equal(response.status, 409);
+  assert.equal(body.success, undefined);
+  assert.equal(body.safety.taskResumed, false);
+  assert.equal(body.safety.retryScheduled, false);
+  assert.equal(body.safety.queuePublished, false);
+  assert.equal(body.safety.providerInvoked, false);
+  assert.equal(e.DB.calls.length > 0, true);
+  assert.equal(e.DB.calls.every(sql => sql.startsWith("SELECT")), true);
+  assert.equal(JSON.stringify(body).includes("owner@example.com"), false);
+});
+
+test("route exposes only the coordinator and trusted identity dependencies", async () => {
+  const source = await readFile(new URL("../src/companion/owner-reconciliation-commit-route.js", import.meta.url), "utf8");
+  const imports = [...source.matchAll(/^\s*import\s+.*?\s+from\s+["']([^"']+)["'];?\s*$/gm)]
+    .map(match => match[1]).sort();
+  assert.deepEqual(imports, [
+    "../agents/owner-reconciliation-commit-coordinator.js",
+    "./owner-access-identity.js"
+  ]);
+  assert.doesNotMatch(source, /\b(?:fetch|setTimeout|setInterval)\s*\(/);
+});
