@@ -107,6 +107,8 @@ const requestFingerprint = "f".repeat(64);
 
 function createCoordinatorFixture() {
   const sqlite = new DatabaseSync(":memory:");
+  let loseCommitResponse = false;
+  let batchCount = 0;
   sqlite.exec("PRAGMA foreign_keys = ON");
   const migrationRoot = new URL("../migrations/agent-queue-durable-recovery-audit-proof-nonprod/", import.meta.url);
   for (const file of [
@@ -141,13 +143,20 @@ function createCoordinatorFixture() {
       };
     },
     async batch(statements) {
+      batchCount += 1;
       sqlite.exec("BEGIN IMMEDIATE");
+      let committed = false;
       try {
         const results = statements.map(statement => statement.run());
         sqlite.exec("COMMIT");
+        committed = true;
+        if (loseCommitResponse && batchCount === 2) {
+          loseCommitResponse = false;
+          throw new Error("synthetic response loss after durable commit");
+        }
         return results;
       } catch (error) {
-        sqlite.exec("ROLLBACK");
+        if (!committed) sqlite.exec("ROLLBACK");
         throw error;
       }
     }
@@ -160,7 +169,7 @@ function createCoordinatorFixture() {
     WHERE id = 102
   `).run(workerToken);
 
-  return { sqlite, db };
+  return { sqlite, db, loseNextCommitResponse() { loseCommitResponse = true; } };
 }
 
 async function seedCoordinatorApproval({ sqlite, db }) {
@@ -243,6 +252,35 @@ test("owner coordinator commits a valid approval and recovers replay from the or
     assert.equal(replay.committed, true, JSON.stringify(replay));
     assert.equal(replay.replayed, true);
     assert.equal(replay.reconciliationEventId, first.reconciliationEventId);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM owner_reconciliation_resolution_commits").get().count, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit WHERE event_type = 'effect_resolved'").get().count, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit WHERE event_type = 'lease_claimed'").get().count, 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("owner coordinator recovers a committed transaction when the batch response is lost", async () => {
+  const fixture = createCoordinatorFixture();
+  const { sqlite, db } = fixture;
+  try {
+    const { effectId, approvalId } = await seedCoordinatorApproval({ sqlite, db });
+    fixture.loseNextCommitResponse();
+    const result = await commitOwnerReconciliationForOwner({
+      access: { async getIdentity() { return { email: "owner@example.invalid" }; } },
+      expectedEmail: "owner@example.invalid",
+      db,
+      taskId: 102,
+      effectId,
+      approvalId,
+      resolution: "applied",
+      now: fixtureNow,
+      clock: () => Date.parse(fixtureNow) + 4000,
+      cryptoProvider: webcrypto
+    });
+    assert.equal(result.committed, true, JSON.stringify(result));
+    assert.equal(result.replayed, true);
+    assert.equal(result.state, "reconciled_applied");
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM owner_reconciliation_resolution_commits").get().count, 1);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit WHERE event_type = 'effect_resolved'").get().count, 1);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit WHERE event_type = 'lease_claimed'").get().count, 1);
