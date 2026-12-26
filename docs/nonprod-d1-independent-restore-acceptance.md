@@ -73,7 +73,7 @@ The collector imports both exports into separate in-memory SQLite databases and 
 - SQLite integrity and foreign-key checks.
 - Selected read-only invariants: legacy processing rows remain unreclaimed; lease metadata is internally consistent; effect-event/task identity matches; and outbox/event/task identity matches.
 
-It rejects differences and invariant violations before writing an evidence manifest. It does not copy row values into the manifest.
+It rejects differences and invariant violations before writing an evidence manifest. It records separate source and target export SHA-256 fingerprints and the exact four invariant counts. It does not copy row values into the manifest.
 
 Then run the existing structural gate:
 
