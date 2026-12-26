@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { inspectDurableTaskRecovery } from "../src/agents/agent-task-recovery-inspection.js";
 
 const now = "2026-12-22T14:00:00.000Z";
@@ -52,8 +53,9 @@ function harness(overrides = {}) {
               return null;
             },
             async all() {
+              if (normalized.includes("FROM ai_budget_reservations")) { if (data.budgetQueryFails) throw new Error("budget table unavailable"); return { results: data.budgetReservations }; }
               if (normalized.includes("FROM agent_task_effects") && normalized.includes("SELECT id,task_id")) return { results: data.effects };
-              if (normalized.includes("FROM agent_task_effects")) return { results: data.effects.map(({id,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at}) => ({id,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at})) };
+              if (normalized.includes("FROM agent_task_effects")) return { results: data.effects.map(({id,operation_key,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at}) => ({id,operation_key,state,operation_type,attempt_generation,last_lease_generation,created_at,updated_at,resolved_at})) };
               if (normalized.includes("FROM agent_task_recovery_audit")) return { results: data.audits };
               if (normalized.includes("FROM agent_task_effect_events")) return { results: data.events };
               if (normalized.includes("FROM owner_reconciliation_approvals")) return { results: data.approvals };
@@ -175,4 +177,37 @@ test("marks malformed checkpoint metadata invalid without exposing its body", as
   assert.equal(result.task.checkpoint.present, true);
   assert.equal(result.task.checkpoint.valid, false);
   assert.equal(result.task.checkpoint.digest, null);
+});
+
+test("reports deterministic effect-linked budget reservations without exposing request keys", async () => {
+  const digest = createHash("sha256").update(effect.operation_key).digest("hex");
+  const requestKey = "effect:v1:" + taskId + ":" + digest;
+  const h = harness({ budgetReservations: [
+    { id: 11, budget_id: 2, request_key: requestKey, reserved_amount_usd: 0.05, actual_cost_usd: null, status: "reserved", created_at: now, updated_at: now },
+    { id: 12, budget_id: 3, request_key: requestKey, reserved_amount_usd: 0.05, actual_cost_usd: 0.03, status: "completed", created_at: now, updated_at: now },
+    { id: 13, budget_id: 4, request_key: "legacy-task-request", reserved_amount_usd: 0.02, actual_cost_usd: null, status: "reserved", created_at: now, updated_at: now }
+  ] });
+  const result = await inspectDurableTaskRecovery({ db: h.db, taskId, now });
+  assert.equal(result.budgetReservations.status, "available");
+  assert.equal(result.budgetReservations.count, 3);
+  assert.equal(result.budgetReservations.matchedCount, 2);
+  assert.equal(result.budgetReservations.unmatchedCount, 1);
+  assert.equal(result.budgetReservations.reservedCount, 2);
+  assert.equal(result.budgetReservations.completedCount, 1);
+  assert.deepEqual(result.budgetReservations.byEffect[0].reservations.map(item => item.status), ["reserved", "completed"]);
+  assert.equal(result.budgetReservations.unmatched[0].reservationId, 13);
+  assert.equal(JSON.stringify(result).includes(requestKey), false);
+  assert.equal(JSON.stringify(result).includes("legacy-task-request"), false);
+  assert.equal(result.sections.budgetReservations.status, "available");
+  assert.equal(h.calls.every(sql => sql.startsWith("SELECT")), true);
+});
+
+test("reports budget reservation inspection as unavailable without failing the recovery report", async () => {
+  const h = harness({ budgetQueryFails: true });
+  const result = await inspectDurableTaskRecovery({ db: h.db, taskId, now });
+  assert.equal(result.evidence.verified, true);
+  assert.equal(result.budgetReservations.status, "unavailable");
+  assert.equal(result.budgetReservations.count, 0);
+  assert.equal(result.sections.budgetReservations.status, "unavailable");
+  assert.equal(result.safeToResume, false);
 });

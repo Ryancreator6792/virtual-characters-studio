@@ -1,0 +1,39 @@
+name: VCS Budget-Aware Durable Recovery Inspection Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-recovery-inspection.js"
+      - "tests/agent-task-recovery-inspection.test.mjs"
+      - "docs/durable-recovery-inspection-and-manual-resume-contract.md"
+      - ".github/workflows/budget-aware-recovery-inspection-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/agents/agent-task-recovery-inspection.js"
+      - "tests/agent-task-recovery-inspection.test.mjs"
+      - "docs/durable-recovery-inspection-and-manual-resume-contract.md"
+      - ".github/workflows/budget-aware-recovery-inspection-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-budget-aware-recovery-inspection
+  cancel-in-progress: false
+
+jobs:
+  budget-aware-recovery-inspection:
+    name: Validate read-only budget-aware recovery inspection
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Run budget-aware recovery inspection tests
+        run: node --test tests/agent-task-recovery-inspection.test.mjs

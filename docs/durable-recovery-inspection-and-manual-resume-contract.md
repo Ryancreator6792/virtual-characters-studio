@@ -14,9 +14,10 @@ This change adds an isolated read-only inspection primitive and local contract t
 - reconciliation lease presence, generation, expiry, and active/expired classification;
 - pending/consumed/revoked approval counts without exposing approval contents;
 - durable resolution receipt summaries;
-- per-section source name, observed timestamp, and record count.
+- deterministic effect-linked AI budget reservation status, including reserved/completed/released counts and unmatched task reservations;
+- per-section source name, observed timestamp, access status, and record count.
 
-All inspected sections use read-only SELECT statements. Lease tokens, task payloads, provider request/response data, fingerprints, and evidence bodies are not selected for the report. The integrity verifier remains the authority for evidence-chain consistency.
+All inspected sections use read-only SELECT statements. Budget reservations are linked to effects only by recomputing the deterministic `effect:v1:<taskId>:<sha256(operationKey)>` request key; raw request keys are never returned. Reservations that cannot be linked are reported separately and are not silently assigned to an effect. If the budget table cannot be read, the report marks that section unavailable without claiming that no reservations exist. Lease tokens, task payloads, provider request/response data, fingerprints, and evidence bodies are not selected for the report. The integrity verifier remains the authority for evidence-chain consistency.
 
 The report is descriptive, not executable. `safeToResume` is always false and `executionInvoked` is always false. A committed reconciliation receipt means only that the effect outcome was durably reconciled; it does not mean the task has resumed or may be retried.
 
@@ -54,4 +55,4 @@ The future authorization must not be satisfied by a reconciliation lease, a reco
 
 Local tests verify the inspection classification, evidence fail-closed behavior, omission of lease credentials, and SELECT-only access. This work does not claim to verify a live Cloudflare D1 database.
 
-No task state, attempt counter, execution lease, reconciliation lease, approval, audit row, or commit receipt is modified. No provider lookup or invocation, task resume/retry, Queue/Cron scheduling, remote D1 migration, credential operation, or Production deployment is included.
+No task state, attempt counter, execution lease, reconciliation lease, approval, budget reservation, audit row, or commit receipt is modified. No provider lookup or invocation, task resume/retry, Queue/Cron scheduling, remote D1 migration, credential operation, or Production deployment is included.
