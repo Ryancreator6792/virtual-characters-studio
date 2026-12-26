@@ -54,8 +54,7 @@ function reconstructPreCommitEvidenceFingerprint(evidence, effectId, resolution,
   if (commitEvent.eventType !== "effect." + targetState ||
       commitEvent.fromState !== "unknown" || commitEvent.toState !== targetState ||
       commitEvent.createdAt !== receipt.committed_at ||
-      effect.updatedAt !== receipt.committed_at ||
-      effect.lastLeaseGeneration !== receipt.lease_generation) return null;
+      effect.updatedAt !== receipt.committed_at) return null;
 
   effect.events.pop();
   const previousEvent = effect.events[effect.events.length - 1];
