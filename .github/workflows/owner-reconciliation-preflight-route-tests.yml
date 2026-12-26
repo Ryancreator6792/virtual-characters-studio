@@ -11,6 +11,7 @@ on:
       - "src/companion/owner-access-identity.js"
       - "src/entry.js"
       - "tests/owner-reconciliation-preflight-route.test.mjs"
+      - "docs/owner-reconciliation-preflight-route-contract.md"
       - ".github/workflows/owner-reconciliation-preflight-route-tests.yml"
   push:
     branches: [main]
@@ -22,6 +23,7 @@ on:
       - "src/companion/owner-access-identity.js"
       - "src/entry.js"
       - "tests/owner-reconciliation-preflight-route.test.mjs"
+      - "docs/owner-reconciliation-preflight-route-contract.md"
       - ".github/workflows/owner-reconciliation-preflight-route-tests.yml"
 
 permissions:
