@@ -516,3 +516,168 @@ test("recovers a consumer process loss after inbox reservation but before durabl
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("quarantines an interrupted task after Queue inbox lease loss and prevents replay after restart", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vcs-inbox-lease-loss-restart-"));
+  const databasePath = path.join(directory, "durable-tasks.sqlite");
+  let connection = openDatabase(databasePath, true);
+  let currentNow = initialNow;
+  let handlerInvocations = 0;
+
+  const loadTask = async ({ db, taskId }) => {
+    const row = await db.prepare(
+      "SELECT id, agent_role, task_type, input_data, output_data, status, priority, attempts " +
+      "FROM agent_tasks WHERE id = ? LIMIT 1"
+    ).bind(taskId).first();
+    if (!row) return null;
+    return {
+      id: row.id,
+      agentId: row.agent_role,
+      taskType: row.task_type,
+      inputData: JSON.parse(row.input_data),
+      outputData: row.output_data ? JSON.parse(row.output_data) : null,
+      status: row.status,
+      priority: row.priority,
+      attempts: row.attempts
+    };
+  };
+
+  const createExecutor = db => async ({ taskId, agentId, signal }) =>
+    runAllowlistedDurableAgentTask({
+      db,
+      taskId,
+      agentId,
+      loadTask,
+      handlers: {
+        agent_registry_snapshot: async ({ signal: taskSignal }) => {
+          handlerInvocations += 1;
+          await new Promise((resolve, reject) => {
+            if (taskSignal.aborted) {
+              reject(new Error("Execution was already aborted."));
+              return;
+            }
+            taskSignal.addEventListener("abort", () => {
+              reject(new Error("Inbox lease ownership was lost."));
+            }, { once: true });
+          });
+          return { snapshotVersion: 1, agentCount: 11 };
+        }
+      },
+      now: currentNow,
+      clock: () => currentNow,
+      leaseDurationMs: 5000,
+      heartbeatIntervalMs: 1000,
+      signal
+    });
+
+  try {
+    const created = await createAtomicIdempotentRootAgentTask({
+      db: connection.db,
+      creatorAgentId: "production_manager",
+      agentId: "system_observer",
+      taskType: "agent_registry_snapshot",
+      inputData: {},
+      idempotencyScope: "consumer-inbox-lease-loss-restart-v1",
+      idempotencyKey: "consumer-inbox-lease-loss-root-0001"
+    });
+    assert.equal(created.created, true);
+
+    const outbox = connection.native.prepare(
+      "SELECT dedupe_key FROM agent_task_outbox WHERE event_id = ?"
+    ).get(created.eventId);
+    const message = {
+      eventId: created.eventId,
+      taskId: created.task.id,
+      idempotencyKey: outbox.dedupe_key,
+      eventType: "agent_task_dispatch",
+      payloadJson: JSON.stringify({
+        version: 1,
+        taskId: created.task.id,
+        eventId: created.eventId
+      })
+    };
+
+    // Simulate inbox lease renewal loss while the durable executor is active.
+    // The consumer abort signal must reach the executor, which quarantines the
+    // unknown handler outcome rather than returning the task to the retry queue.
+    let renewalCalls = 0;
+    const firstDelivery = queueMessage(message);
+    const interruptedHandler = createAgentTaskQueueBatchHandler({
+      db: connection.db,
+      executeTask: createExecutor(connection.db),
+      now: () => currentNow,
+      inboxLeaseMs: 1000,
+      retryDelaySeconds: 53,
+      stores: {
+        renewInbox: async () => {
+          renewalCalls += 1;
+          return false;
+        }
+      }
+    });
+
+    const interrupted = await interruptedHandler({ messages: [firstDelivery] });
+    assert.deepEqual(interrupted, { received: 1, acknowledged: 0, retried: 1 });
+    assert.deepEqual(firstDelivery.calls, [["retry", { delaySeconds: 53 }]);
+    assert.ok(renewalCalls >= 1);
+    assert.equal(handlerInvocations, 1);
+
+    const quarantinedTask = connection.native.prepare(
+      "SELECT status, recovery_state, attempts, lease_token, lease_expires_at " +
+      "FROM agent_tasks WHERE id = ?"
+    ).get(created.task.id);
+    assert.equal(quarantinedTask.status, "failed");
+    assert.equal(quarantinedTask.recovery_state, "awaiting_reconciliation");
+    assert.equal(quarantinedTask.attempts, 1);
+    assert.equal(quarantinedTask.lease_token, null);
+    assert.equal(quarantinedTask.lease_expires_at, null);
+
+    const interruptedInbox = connection.native.prepare(
+      "SELECT state, attempt_count, lease_token FROM agent_task_queue_inbox WHERE event_id = ?"
+    ).get(created.eventId);
+    assert.equal(interruptedInbox.state, "processing");
+    assert.equal(interruptedInbox.attempt_count, 1);
+    assert.ok(interruptedInbox.lease_token);
+
+    // Restart from the same file after the inbox lease expires. The durable task
+    // remains quarantined, so redelivery may settle the inbox but cannot rerun it.
+    connection.native.close();
+    currentNow = new Date(Date.parse(currentNow) + 1001).toISOString();
+    connection = openDatabase(databasePath);
+
+    const restartedDelivery = queueMessage(message);
+    const restartedHandler = createAgentTaskQueueBatchHandler({
+      db: connection.db,
+      executeTask: createExecutor(connection.db),
+      now: () => currentNow,
+      inboxLeaseMs: 1000,
+      retryDelaySeconds: 53
+    });
+    const recovered = await restartedHandler({ messages: [restartedDelivery] });
+
+    assert.deepEqual(recovered, { received: 1, acknowledged: 1, retried: 0 });
+    assert.deepEqual(restartedDelivery.calls, ["ack"]);
+    assert.equal(handlerInvocations, 1, "an ambiguous interrupted handler must never be replayed automatically");
+
+    const finalTask = connection.native.prepare(
+      "SELECT status, recovery_state, attempts FROM agent_tasks WHERE id = ?"
+    ).get(created.task.id);
+    assert.equal(finalTask.status, "failed");
+    assert.equal(finalTask.recovery_state, "awaiting_reconciliation");
+    assert.equal(finalTask.attempts, 1);
+
+    const finalInbox = connection.native.prepare(
+      "SELECT state, attempt_count, lease_token, lease_expires_at, outcome " +
+      "FROM agent_task_queue_inbox WHERE event_id = ?"
+    ).get(created.eventId);
+    assert.equal(finalInbox.state, "processed");
+    assert.equal(finalInbox.attempt_count, 2);
+    assert.equal(finalInbox.lease_token, null);
+    assert.equal(finalInbox.lease_expires_at, null);
+    assert.equal(finalInbox.outcome, "task_not_queued");
+  } finally {
+    try { connection.native.close(); } catch {}
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
