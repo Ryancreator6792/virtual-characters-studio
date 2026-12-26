@@ -76,6 +76,8 @@ export async function dispatchBudgetedJournaledAgentTaskEffect({
   );
 
   let reservation = null;
+  let actualCostUsd = null;
+  let exceededReservation = null;
   const dispatch = await dispatchJournaledAgentTaskEffect({
     effects,
     taskId,
@@ -142,7 +144,8 @@ export async function dispatchBudgetedJournaledAgentTaskEffect({
       if (!usage || usage.saved !== true) {
         throw new Error("AI usage record was not durably saved.");
       }
-      const actualCostUsd = safeCost(usage.estimated_cost_usd);
+      actualCostUsd = safeCost(usage.estimated_cost_usd);
+      exceededReservation = actualCostUsd > active.reservedAmountUsd;
       const settlement = await completeAIBudgetReservation({
         db,
         requestKey: budgetRequestKey,
@@ -164,7 +167,10 @@ export async function dispatchBudgetedJournaledAgentTaskEffect({
       reservedAmountUsd: reservation?.reservedAmountUsd ?? null,
       budgetsReserved: reservation?.budgetsReserved ?? 0,
       idempotentReservation: reservation?.idempotent === true,
-      settled: dispatch.outcome === "applied" ? true : null
+      settled: dispatch.outcome === "applied" ? true : null,
+      actualCostUsd,
+      exceededReservation,
+      successAllowed: dispatch.outcome === "applied" ? exceededReservation === false : null
     }
   };
 }
