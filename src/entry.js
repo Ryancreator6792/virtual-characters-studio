@@ -38,6 +38,7 @@ import { handleOwnerCompanionContentDraftRoute } from "./companion/owner-compani
 import { handleOwnerCompanionContentDraftsPageRoute } from "./companion/owner-companion-content-drafts-page.js";
 import { handleOwnerCompanionAuditRoute } from "./companion/owner-companion-audit-route.js";
 import { handleOwnerCompanionAuditHistoryPageRoute } from "./companion/owner-companion-audit-history-page.js";
+import { handleOwnerReconciliationPreflightRoute } from "./companion/owner-reconciliation-preflight-route.js";
 
 function portraitTestPage() {
   return `<!DOCTYPE html>
@@ -381,6 +382,15 @@ export default {
       await handleOwnerManualResumeCommitRoute(request, env, ctx?.access);
     if (ownerManualResumeCommitResponse) {
       return ownerManualResumeCommitResponse;
+    }
+
+    const ownerReconciliationPreflightResponse = await handleOwnerReconciliationPreflightRoute(
+      request,
+      env,
+      ctx?.access
+    );
+    if (ownerReconciliationPreflightResponse) {
+      return ownerReconciliationPreflightResponse;
     }
 
     const ownerCompanionChatResponse = await handleOwnerCompanionChatRoute(
