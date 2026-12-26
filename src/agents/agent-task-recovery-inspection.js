@@ -19,6 +19,51 @@ function rows(result) {
   return Array.isArray(result?.results) ? result.results : [];
 }
 
+async function sha256Hex(value, cryptoProvider) {
+  if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") return null;
+  const digest = await cryptoProvider.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function inspectBudgetReservations({ db, taskId, effects, observedAt, cryptoProvider }) {
+  let result;
+  try {
+    result = await db.prepare(`
+      SELECT id, budget_id, request_key, reserved_amount_usd, actual_cost_usd,
+             status, created_at, updated_at
+      FROM ai_budget_reservations WHERE task_id = ? ORDER BY id ASC
+    `).bind(taskId).all();
+  } catch {
+    return { status: "unavailable", observedAt, count: 0, matchedCount: 0, unmatchedCount: 0,
+      reservedCount: 0, completedCount: 0, releasedCount: 0, byEffect: [], unmatched: [] };
+  }
+  const reservations = rows(result);
+  const present = item => ({ reservationId: item.id, budgetId: item.budget_id,
+    reservedAmountUsd: item.reserved_amount_usd, actualCostUsd: item.actual_cost_usd ?? null,
+    status: item.status, createdAt: item.created_at, updatedAt: item.updated_at });
+  if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
+    return { status: "identity_unavailable", observedAt, count: reservations.length, matchedCount: 0,
+      unmatchedCount: reservations.length, reservedCount: reservations.filter(x => x.status === "reserved").length,
+      completedCount: reservations.filter(x => x.status === "completed").length,
+      releasedCount: reservations.filter(x => x.status === "released").length, byEffect: [],
+      unmatched: reservations.map(present) };
+  }
+  const used = new Set();
+  const byEffect = [];
+  for (const effect of effects) {
+    const digest = await sha256Hex(effect.operation_key, cryptoProvider);
+    const expectedKey = digest ? `effect:v1:${taskId}:${digest}` : null;
+    const matches = expectedKey ? reservations.filter(item => item.request_key === expectedKey) : [];
+    for (const item of matches) used.add(item.id);
+    byEffect.push({ effectId: effect.id, reservations: matches.map(present) });
+  }
+  const unmatched = reservations.filter(item => !used.has(item.id)).map(present);
+  return { status: "available", observedAt, count: reservations.length,
+    matchedCount: reservations.length - unmatched.length, unmatchedCount: unmatched.length,
+    reservedCount: reservations.filter(x => x.status === "reserved").length,
+    completedCount: reservations.filter(x => x.status === "completed").length,
+    releasedCount: reservations.filter(x => x.status === "released").length, byEffect, unmatched };
+}
 async function inspectCheckpointMetadata(task, cryptoProvider) {
   const raw = task.checkpoint_json ?? null;
   const stageKey = task.stage_key ?? null;
@@ -103,6 +148,7 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
         effects: { source: "agent_task_effects + agent_task_effect_events", observedAt, records: 0 },
         reconciliationLease: { source: "agent_task_reconciliation_leases", observedAt, records: 0 },
         approvals: { source: "owner_reconciliation_approvals", observedAt, records: 0 },
+        budgetReservations: { source: "ai_budget_reservations", observedAt, status: "not_queried", records: 0 },
         commits: { source: "owner_reconciliation_resolution_commits", observedAt, records: 0 } }
     };
   }
@@ -110,7 +156,7 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
   const [evidence, effectsResult, lease, approvalsResult, commitsResult, checkpoint] = await Promise.all([
     verifyAgentTaskRecoveryEvidence({ db, taskId: id }),
     db.prepare(`
-      SELECT id, state, operation_type, attempt_generation, last_lease_generation,
+      SELECT id, operation_key, state, operation_type, attempt_generation, last_lease_generation,
              created_at, updated_at, resolved_at
       FROM agent_task_effects WHERE task_id = ? ORDER BY id ASC
     `).bind(id).all(),
@@ -130,6 +176,7 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
   ]);
 
   const effects = rows(effectsResult);
+  const budgetReservations = await inspectBudgetReservations({ db, taskId: id, effects, observedAt, cryptoProvider: globalThis.crypto });
   const approvals = rows(approvalsResult);
   const commits = rows(commitsResult);
   const unknownEffectCount = effects.filter(effect => effect.state === "unknown").length;
@@ -213,6 +260,7 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
         revokedAt: item.revoked_at ?? null
       }))
     },
+    budgetReservations,
     commits: {
       count: commits.length,
       outcomes: commits.map(item => ({
@@ -227,6 +275,7 @@ export async function inspectDurableTaskRecovery({ db, taskId, now = Date.now() 
       effects: { source: "agent_task_effects + agent_task_effect_events", observedAt, records: effects.length },
       reconciliationLease: { source: "agent_task_reconciliation_leases", observedAt, records: lease ? 1 : 0 },
       approvals: { source: "owner_reconciliation_approvals", observedAt, records: approvals.length },
+      budgetReservations: { source: "ai_budget_reservations", observedAt, status: budgetReservations.status, records: budgetReservations.count },
       commits: { source: "owner_reconciliation_resolution_commits", observedAt, records: commits.length }
     }
   };
