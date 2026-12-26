@@ -9,6 +9,9 @@ on:
       - "docs/d1-sql-export-local-validation.md"
       - "scripts/validate-d1-restore-rehearsal-evidence.mjs"
       - "tests/d1-restore-rehearsal-evidence.test.mjs"
+      - "scripts/validate-d1-independent-restore-evidence.mjs"
+      - "tests/d1-independent-restore-evidence.test.mjs"
+      - "docs/nonprod-d1-independent-restore-acceptance.md"
       - "docs/nonprod-d1-backup-restore-lab-evidence.json"
       - "docs/nonprod-d1-backup-restore-evidence.md"
       - "docs/durable-job-recovery-implementation-plan.md"
@@ -21,6 +24,9 @@ on:
       - "docs/d1-sql-export-local-validation.md"
       - "scripts/validate-d1-restore-rehearsal-evidence.mjs"
       - "tests/d1-restore-rehearsal-evidence.test.mjs"
+      - "scripts/validate-d1-independent-restore-evidence.mjs"
+      - "tests/d1-independent-restore-evidence.test.mjs"
+      - "docs/nonprod-d1-independent-restore-acceptance.md"
       - "docs/nonprod-d1-backup-restore-lab-evidence.json"
       - "docs/nonprod-d1-backup-restore-evidence.md"
       - "docs/durable-job-recovery-implementation-plan.md"
@@ -49,3 +55,5 @@ jobs:
         run: node --test tests/d1-sql-export-validator.test.mjs
       - name: Run D1 restore rehearsal evidence validator tests
         run: node --test tests/d1-restore-rehearsal-evidence.test.mjs
+      - name: Run independent D1 restore acceptance validator tests
+        run: node --test tests/d1-independent-restore-evidence.test.mjs
