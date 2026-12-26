@@ -65,6 +65,44 @@ test("route rejects malformed, oversized, extra, and invalid input before databa
   assert.equal(e.DB.calls.length, 0);
 });
 
+test("oversized streaming bodies are cancelled as soon as the byte limit is crossed", async () => {
+  const e = env();
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(1024));
+      controller.enqueue(new Uint8Array(1));
+    },
+    cancel() {
+      cancelled = true;
+    }
+  });
+  const streamedRequest = new Request(url, {
+    method: "POST",
+    headers: {
+      Origin: "https://vcs.example",
+      "Content-Type": "application/json"
+    },
+    body,
+    duplex: "half"
+  });
+  const response = await handle(streamedRequest, e, access);
+  assert.equal(response.status, 413);
+  assert.equal(cancelled, true);
+  assert.equal(e.DB.calls.length, 0);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(response.headers.get("Referrer-Policy"), "no-referrer");
+});
+
+test("body limit is measured in UTF-8 bytes rather than JavaScript characters", async () => {
+  const e = env();
+  const multibyte = "é".repeat(513);
+  const response = await handle(request(undefined, { rawBody: multibyte }), e, access);
+  assert.equal(response.status, 413);
+  assert.equal(e.DB.calls.length, 0);
+});
+
 test("authorized request delegates to coordinator and fails closed on unavailable evidence", async () => {
   const e = env();
   const response = await handle(request(), e, access);
