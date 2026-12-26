@@ -333,3 +333,23 @@ test("does not reuse an active reservation from a previous daily budget window",
   assert.equal(result.allowed, false);
   assert.equal(result.reason, "existing_reservation_conflict");
 });
+
+
+test("settles actual overrun but explicitly blocks downstream success", async () => {
+  const db = createDatabase();
+  const { effects, state } = createEffects();
+  const result = await dispatchBudgetedJournaledAgentTaskEffect({
+    ...identity,
+    db,
+    effects,
+    invoke: async () => ({ output: "provider accepted" }),
+    recordUsage: async () => ({ saved: true, estimated_cost_usd: 0.08 })
+  });
+
+  assert.equal(result.outcome, "applied");
+  assert.equal(result.budget_record.settled, true);
+  assert.equal(result.budget_record.exceededReservation, true);
+  assert.equal(result.budget_record.successAllowed, false);
+  assert.equal(state.value, "applied");
+  assert.ok(db.rows.every(row => row.status === "completed"));
+});
