@@ -240,7 +240,7 @@ test("owner coordinator commits a valid approval and recovers replay from the or
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM owner_reconciliation_resolution_commits").get().count, 1);
 
     const replay = await commitOwnerReconciliationForOwner(args);
-    assert.equal(replay.committed, true);
+    assert.equal(replay.committed, true, JSON.stringify(replay));
     assert.equal(replay.replayed, true);
     assert.equal(replay.reconciliationEventId, first.reconciliationEventId);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM owner_reconciliation_resolution_commits").get().count, 1);
