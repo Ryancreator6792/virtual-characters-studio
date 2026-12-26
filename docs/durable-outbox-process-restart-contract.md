@@ -32,3 +32,12 @@ Both tests are local repository proofs using synthetic Queue producers. They do 
 The restarted consumer reclaims the inbox reservation, observes that the durable task is already terminal, and completes the inbox without invoking the task handler a second time. The task attempt count remains one while the inbox reservation attempt count advances to two.
 
 This proves the local executor/inbox crash boundary and its recovery behavior. It does not prove live Queue delivery, provider-side idempotency, external side-effect reconciliation, or remote deployment.
+
+
+## Consumer crash before task execution
+
+The end-to-end restart test also covers process loss immediately after the Queue consumer has durably reserved its inbox lease but before it claims or executes the durable task. The test closes and reopens the same file-backed SQLite database, advances beyond the inbox lease expiry, and redelivers the original message.
+
+The restarted consumer reclaims the inbox reservation and executes the still-queued task once. The assertions require the task attempt count and handler execution count to remain exactly one, while the inbox reservation attempt count advances to two and reaches the processed state.
+
+This is a local crash-boundary proof. It does not exercise a live Queue, remote D1, Worker deployment, scheduled trigger, or external provider side effect.
