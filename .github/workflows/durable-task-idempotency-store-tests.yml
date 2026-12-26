@@ -11,6 +11,7 @@ on:
       - "src/agents/agent-task-recovery-policy.js"
       - "src/agents/agent-registry.js"
       - "tests/agent-task-idempotency-store.test.mjs"
+      - "tests/agent-task-idempotency-sqlite-integration.test.mjs"
       - "tests/agent-task-root-create-store.test.mjs"
       - "tests/agent-task-fanout-planner.test.mjs"
       - "tests/agent-task-atomic-fanout-store.test.mjs"
@@ -25,6 +26,7 @@ on:
       - "src/agents/agent-task-recovery-policy.js"
       - "src/agents/agent-registry.js"
       - "tests/agent-task-idempotency-store.test.mjs"
+      - "tests/agent-task-idempotency-sqlite-integration.test.mjs"
       - "tests/agent-task-root-create-store.test.mjs"
       - "tests/agent-task-fanout-planner.test.mjs"
       - "tests/agent-task-atomic-fanout-store.test.mjs"
@@ -51,6 +53,8 @@ jobs:
           node-version: 22
       - name: Run idempotency store tests
         run: node --test tests/agent-task-idempotency-store.test.mjs
+      - name: Run SQLite-backed idempotency integration tests
+        run: node --test tests/agent-task-idempotency-sqlite-integration.test.mjs
       - name: Run atomic root task creation tests
         run: node --test tests/agent-task-root-create-store.test.mjs
       - name: Run fan-out planner tests
