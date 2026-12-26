@@ -38,10 +38,11 @@ function request(body = validBody, overrides = {}) {
   for (const [key, value] of Object.entries(overrides.headers || {})) {
     headers.set(key, value);
   }
+  const method = overrides.method || "POST";
   return new Request(path, {
-    method: overrides.method || "POST",
+    method,
     headers,
-    body: overrides.rawBody ?? JSON.stringify(body)
+    body: method === "GET" ? undefined : (overrides.rawBody ?? JSON.stringify(body))
   });
 }
 
