@@ -59,6 +59,16 @@ const cloudflareContractAdapter = {
       };
     }
 
+    if (request.task === "authoritative_not_applied") {
+      const error = new Error("Provider rejected the request before acceptance");
+      error.providerOutcome = "not_applied";
+      throw error;
+    }
+
+    if (request.task === "ambiguous_provider_failure") {
+      throw new Error("Connection closed after request transmission");
+    }
+
     throw new Error("Unexpected Cloudflare contract test task");
   }
 };
@@ -428,7 +438,8 @@ for (const scenario of [
         error => {
           assert.match(error.message, /AI execution failed/);
           assert.match(error.message, scenario.expected);
-          assert.match(error.message, /Budget reservation: released/);
+          assert.match(error.message, /Budget reservation: retained for reconciliation/);
+          assert.match(error.message, /Provider outcome: unknown/);
           return true;
         }
       );
@@ -444,8 +455,7 @@ for (const scenario of [
       assert.equal(failureLog.values[10], "failed");
 
       const releaseCall = findReleaseCall(db);
-      assert.ok(releaseCall);
-      assert.equal(releaseCall.result.meta.changes, 2);
+      assert.equal(releaseCall, undefined);
 
       const successfulUsageSettlement = db.calls.find(
         call =>
@@ -456,6 +466,52 @@ for (const scenario of [
     }
   );
 }
+
+
+
+test(
+  "retains all budget reservations when a provider failure has an ambiguous outcome",
+  async () => {
+    const db = createDatabase();
+
+    await assert.rejects(
+      () => createCloudflareContractRequest(db, "ambiguous_provider_failure"),
+      error => {
+        assert.match(error.message, /AI execution failed/);
+        assert.match(error.message, /Budget reservation: retained for reconciliation/);
+        assert.match(error.message, /Provider outcome: unknown/);
+        return true;
+      }
+    );
+
+    assert.equal(findReleaseCall(db), undefined);
+    const failureLog = db.calls.find(
+      call => call.type === "run" && call.sql.includes("INSERT INTO ai_usage")
+    );
+    assert.ok(failureLog);
+    assert.equal(failureLog.values[10], "failed");
+  }
+);
+
+test(
+  "releases reservations only when the trusted adapter proves the request was not applied",
+  async () => {
+    const db = createDatabase();
+
+    await assert.rejects(
+      () => createCloudflareContractRequest(db, "authoritative_not_applied"),
+      error => {
+        assert.match(error.message, /Budget reservation: released/);
+        assert.match(error.message, /Provider outcome: not_applied/);
+        return true;
+      }
+    );
+
+    const releaseCall = findReleaseCall(db);
+    assert.ok(releaseCall);
+    assert.equal(releaseCall.result.meta.changes, 2);
+  }
+);
 
 test.after(() => {
   removeAdapter("mock");
