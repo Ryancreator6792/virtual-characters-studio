@@ -11,6 +11,9 @@ import {
 } from "./budget-manager.js";
 
 function safeCost(value) {
+  if (value === null || value === undefined || value === "") {
+    throw new Error("A valid non-negative actual AI cost is required.");
+  }
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < 0) {
     throw new Error("A valid non-negative actual AI cost is required.");
@@ -161,7 +164,7 @@ export async function dispatchBudgetedJournaledAgentTaskEffect({
       reservedAmountUsd: reservation?.reservedAmountUsd ?? null,
       budgetsReserved: reservation?.budgetsReserved ?? 0,
       idempotentReservation: reservation?.idempotent === true,
-      settled: dispatch.outcome === "applied"
+      settled: dispatch.outcome === "applied" ? true : null
     }
   };
 }
