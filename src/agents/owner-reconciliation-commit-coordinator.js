@@ -30,6 +30,40 @@ function randomHex(bytesLength, cryptoProvider) {
   cryptoProvider.getRandomValues(bytes);
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
+async function sha256Hex(value, cryptoProvider) {
+  if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
+    throw new Error("A cryptographic digest provider is required.");
+  }
+  const digest = await cryptoProvider.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function reconstructPreCommitEvidenceFingerprint(evidence, effectId, resolution, receipt) {
+  let snapshot;
+  try {
+    snapshot = JSON.parse(evidence.fingerprintInput);
+  } catch {
+    return null;
+  }
+  if (!snapshot || !Array.isArray(snapshot.effects)) return null;
+  const effect = snapshot.effects.find(item => item.id === effectId);
+  const targetState = resolution === "applied" ? "reconciled_applied" : "reconciled_not_applied";
+  if (!effect || effect.state !== targetState || !Array.isArray(effect.events) || effect.events.length < 2) return null;
+
+  const commitEvent = effect.events[effect.events.length - 1];
+  if (commitEvent.eventId !== receipt.reconciliation_event_id ||
+      commitEvent.eventType !== "effect." + targetState ||
+      commitEvent.fromState !== "unknown" || commitEvent.toState !== targetState) return null;
+
+  effect.events.pop();
+  const previousEvent = effect.events[effect.events.length - 1];
+  if (!previousEvent || previousEvent.toState !== "unknown") return null;
+  effect.state = "unknown";
+  effect.updatedAt = previousEvent.createdAt;
+  effect.resolvedAt = previousEvent.createdAt;
+  return JSON.stringify(snapshot);
+}
+
 function replayResult(receipt) {
   return Object.freeze({
     committed: true,
@@ -123,11 +157,7 @@ export async function commitOwnerReconciliationForOwner({
     if (!evidence.verified || typeof evidence.fingerprintInput !== "string") {
       return Object.freeze({ committed: false, replayed: false, reason: "evidence_invalid_manual_review_required" });
     }
-    const digest = await cryptoProvider.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(evidence.fingerprintInput)
-    );
-    evidenceDigest = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    evidenceDigest = await sha256Hex(evidence.fingerprintInput, cryptoProvider);
     [taskRow, effectRow, approvalRow] = await Promise.all([
       db.prepare("SELECT id, status, recovery_state FROM agent_tasks WHERE id = ? LIMIT 1").bind(id).first(),
       db.prepare("SELECT id, task_id, state, operation_key, request_fingerprint FROM agent_task_effects WHERE id = ? AND task_id = ? LIMIT 1")
@@ -176,13 +206,30 @@ export async function commitOwnerReconciliationForOwner({
     evidenceDigest
   };
 
-  // A committed response-loss replay is checked before policy evaluation:
-  // the original effect is no longer "unknown" and the lease was released.
+  // A successful commit appends one reconciliation event to the evidence
+  // chain. On replay, look up the immutable receipt using the approval's
+  // original evidence digest, then reconstruct and verify the exact pre-commit
+  // evidence snapshot before returning the prior result.
   try {
+    const receiptAction = { ...action, evidenceDigest: approval.evidenceDigest };
     const prior = await findOwnerReconciliationCommitReceipt({
-      db, principal: identity.principal, task, effect, approval, action
+      db, principal: identity.principal, task, effect, approval, action: receiptAction
     });
-    if (prior) return replayResult(prior);
+    if (prior) {
+      const originalFingerprint = reconstructPreCommitEvidenceFingerprint(
+        evidence, targetEffectId, resolution, prior
+      );
+      if (!originalFingerprint ||
+          await sha256Hex(originalFingerprint, cryptoProvider) !== prior.evidence_digest ||
+          prior.evidence_digest !== approval.evidenceDigest) {
+        return Object.freeze({
+          committed: false,
+          replayed: false,
+          reason: "commit_replay_evidence_mismatch_manual_review_required"
+        });
+      }
+      return replayResult(prior);
+    }
   } catch {
     return Object.freeze({ committed: false, replayed: false, reason: "commit_receipt_lookup_unavailable" });
   }
