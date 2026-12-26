@@ -14,6 +14,7 @@ on:
       - "src/agents/agent-task-queue-inbox-store.js"
       - "src/agents/trusted-durable-queue-worker-event-handler.js"
       - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
+      - "tests/trusted-agent-task-outbox-process-restart-e2e.test.mjs"
       - "tests/agent-task-queue-message-contract.test.mjs"
       - "tests/agent-task-queue-consumer.test.mjs"
       - "tests/agent-task-outbox-dispatcher.test.mjs"
@@ -35,6 +36,7 @@ on:
       - "src/agents/agent-task-queue-inbox-store.js"
       - "src/agents/trusted-durable-queue-worker-event-handler.js"
       - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
+      - "tests/trusted-agent-task-outbox-process-restart-e2e.test.mjs"
       - "tests/agent-task-queue-message-contract.test.mjs"
       - "tests/agent-task-queue-consumer.test.mjs"
       - "tests/agent-task-outbox-dispatcher.test.mjs"
@@ -64,4 +66,4 @@ jobs:
         with:
           node-version: 22
       - name: Run root task to Queue consumer integration
-        run: node --test tests/trusted-agent-task-queue-batch-integration.test.mjs
+        run: node --test tests/trusted-agent-task-queue-batch-integration.test.mjs tests/trusted-agent-task-outbox-process-restart-e2e.test.mjs
