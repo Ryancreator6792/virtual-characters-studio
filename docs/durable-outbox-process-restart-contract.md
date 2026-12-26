@@ -18,6 +18,8 @@ The stable `dedupe_key` is therefore part of the receiver-facing contract. A tra
 
 ## Validation boundary
 
-`tests/agent-task-outbox-process-restart-sqlite.test.mjs` uses a file-backed local SQLite database, closes and reopens the database between attempts, and injects a synthetic transport. It proves persisted lease recovery, stable redelivery identity, stale-ack rejection, and terminal delivery state.
+`tests/agent-task-outbox-process-restart-sqlite.test.mjs` proves isolated outbox lease recovery, stable redelivery identity, stale-ack rejection, and terminal delivery state across a file-backed SQLite reopen.
 
-This is a local repository test. It does not contact a live Queue or external receiver, prove a provider's idempotency implementation, activate a scheduled dispatcher, alter Cloudflare resources, or authorize deployment.
+`tests/trusted-agent-task-outbox-process-restart-e2e.test.mjs` exercises the complete root-task creation, outbox publisher, process restart, retry, trusted Queue consumer, and inbox deduplication path against the same reopened file-backed SQLite database. It verifies that two accepted deliveries of one logical event produce one completed task execution.
+
+Both tests are local repository proofs using synthetic Queue producers. They do not contact a live Queue or external receiver, prove a provider's idempotency implementation, activate a scheduled dispatcher, alter Cloudflare resources, or authorize deployment.
