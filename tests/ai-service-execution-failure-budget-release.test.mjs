@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { generateWithAI } from "../src/ai/ai-service.js";
+import { ProviderNotAppliedError } from "../src/ai/provider-outcome.js";
 
 import {
   registerAdapter,
@@ -60,7 +61,11 @@ const cloudflareContractAdapter = {
     }
 
     if (request.task === "authoritative_not_applied") {
-      const error = new Error("Provider rejected the request before acceptance");
+      throw new ProviderNotAppliedError("Provider rejected the request before acceptance");
+    }
+
+    if (request.task === "spoofed_not_applied_marker") {
+      const error = new Error("Untrusted provider error with a spoofed marker");
       error.providerOutcome = "not_applied";
       throw error;
     }
@@ -520,4 +525,21 @@ test.after(() => {
 
 console.log(
   "AI execution failure budget release tests completed."
+);
+
+
+test(
+  "does not trust a generic provider error that spoofs the not-applied marker",
+  async () => {
+    const db = createDatabase();
+    await assert.rejects(
+      () => createCloudflareContractRequest(db, "spoofed_not_applied_marker"),
+      error => {
+        assert.match(error.message, /Budget reservation: retained for reconciliation/);
+        assert.match(error.message, /Provider outcome: unknown/);
+        return true;
+      }
+    );
+    assert.equal(findReleaseCall(db), undefined);
+  }
 );
