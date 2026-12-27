@@ -637,17 +637,26 @@ const TASK_HANDLERS = {
 
   episode_outline_draft: {
     agentId: "scriptwriter",
-    execute: async ({ db, task }) => {
+    execute: async ({ db, task, enqueueScreenplayFromOutline }) => {
       const context = await getAgentContext({
         db,
         projectId: task.projectId ?? null,
         characterId: task.characterId ?? null
       });
 
-      return createEpisodeOutline({
+      const outline = createEpisodeOutline({
         task,
         context
       });
+      const validation = validateEpisodeOutline(outline);
+      if (!validation.valid) {
+        throw new Error("Episode outline validation failed.");
+      }
+
+      if (typeof enqueueScreenplayFromOutline === "function") {
+        await enqueueScreenplayFromOutline({ outline });
+      }
+      return outline;
     }
   },
 
@@ -749,15 +758,15 @@ const TASK_HANDLERS = {
   }
 };
 
-const DURABLE_OBSERVER_TASK_TYPES = Object.freeze(
+const DURABLE_TASK_TYPES = Object.freeze(
   Object.keys(DURABLE_AGENT_TASK_ALLOWLIST)
 );
 
-// The handler registry is built only from this module's private trusted handlers.
+// The handler registry is built only from this module's private trusted handlers and the immutable durable task allowlist.
 // No request payload or caller-provided function can expand the durable surface.
 const DURABLE_OBSERVER_HANDLERS = Object.freeze(
   Object.fromEntries(
-    DURABLE_OBSERVER_TASK_TYPES.map(taskType => [
+    DURABLE_TASK_TYPES.map(taskType => [
       taskType,
       context => TASK_HANDLERS[taskType].execute(context)
     ])

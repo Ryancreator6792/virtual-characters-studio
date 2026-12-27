@@ -43,6 +43,18 @@ class D1Adapter {
       }
     });
   }
+  async batch(statements) {
+    this.native.exec("BEGIN IMMEDIATE");
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      this.native.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.native.exec("ROLLBACK");
+      throw error;
+    }
+  }
 }
 
 function setup() {
@@ -140,6 +152,67 @@ test("durable opt-in cannot bypass owner approval for restricted tasks", async (
     assert.equal(row.lease_generation, 0);
     assert.equal(row.lease_token, null);
     assert.equal(row.attempts, 0);
+  } finally {
+    native.close();
+  }
+});
+
+
+test("durable Scriptwriter outline atomically fans out one deterministic screenplay child", async () => {
+  const { native, db } = setup();
+  try {
+    native.prepare(
+      "UPDATE agent_tasks SET agent_role = 'scriptwriter', task_type = 'episode_outline_draft', input_data = ? WHERE id = 1"
+    ).run(JSON.stringify({
+      topic: "A lost signal beneath an ancient city",
+      title: "The Signal Beneath the City",
+      genre: "Fantasy",
+      audience: "Young adults",
+      durationMinutes: 12
+    }));
+
+    const result = await runAgentTask({
+      db,
+      env: { DURABLE_AGENT_EXECUTOR_ENABLED: "true" },
+      taskId: 1,
+      agentId: "scriptwriter"
+    });
+
+    assert.equal(result.executed, true);
+    assert.equal(result.task.status, "completed");
+    assert.equal(result.task.outputData.documentType, "episode_outline");
+    assert.equal(result.task.outputData.topic, "A lost signal beneath an ancient city");
+    assert.equal(db.legacyClaimWrites, 0);
+
+    const child = native.prepare(
+      "SELECT id, agent_role, task_type, status, input_data, idempotency_scope, idempotency_key FROM agent_tasks WHERE id <> 1"
+    ).get();
+    assert.ok(child);
+    assert.equal(child.agent_role, "scriptwriter");
+    assert.equal(child.task_type, "episode_screenplay_template_draft");
+    assert.equal(child.status, "queued");
+    assert.equal(JSON.parse(child.input_data).outline.documentType, "episode_outline");
+    assert.equal(child.idempotency_scope, "workflow-child-v1");
+    assert.ok(child.idempotency_key);
+
+    const event = native.prepare(
+      "SELECT event_type, correlation_id FROM agent_task_events WHERE task_id = ?"
+    ).get(child.id);
+    assert.equal(event.event_type, "child_task_queued");
+    assert.equal(event.correlation_id, "1");
+
+    const outbox = native.prepare(
+      "SELECT task_id, event_type, delivery_state FROM agent_task_outbox WHERE task_id = ?"
+    ).get(child.id);
+    assert.equal(outbox.event_type, "agent_task_dispatch");
+    assert.equal(outbox.delivery_state, "pending");
+
+    const parent = native.prepare(
+      "SELECT status, stage_key, lease_token FROM agent_tasks WHERE id = 1"
+    ).get();
+    assert.equal(parent.status, "completed");
+    assert.equal(parent.stage_key, "outline-screenplay");
+    assert.equal(parent.lease_token, null);
   } finally {
     native.close();
   }

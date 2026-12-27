@@ -5,6 +5,18 @@ on:
     branches: [main]
     paths:
       - "src/agents/agent-task-durable-executor.js"
+      - "src/agents/agent-task-durable-allowlist.js"
+      - "src/agents/agent-task-fanout-planner.js"
+      - "src/agents/agent-task-atomic-fanout-store.js"
+      - "src/agents/deterministic-screenplay-generator.js"
+      - "src/agents/scriptwriter-output-validator.js"
+      - "src/agents/scriptwriter-screenplay-validator.js"
+      - "src/agents/agent-task-durable-allowlist.js"
+      - "src/agents/agent-task-fanout-planner.js"
+      - "src/agents/agent-task-atomic-fanout-store.js"
+      - "src/agents/deterministic-screenplay-generator.js"
+      - "src/agents/scriptwriter-output-validator.js"
+      - "src/agents/scriptwriter-screenplay-validator.js"
       - "src/agents/agent-task-runner.js"
       - "src/agents/agent-task-lease-store.js"
       - "src/agents/agent-task-runtime-authorization.js"
