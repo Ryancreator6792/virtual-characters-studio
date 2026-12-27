@@ -80,7 +80,7 @@ export async function handleOwnerManualResumePreflightRoute(
       return jsonResponse({ error: "Manual resume preflight returned an invalid inspection." }, 503);
     }
 
-    const decision = evaluateEligibility({ inspection, now: now() });
+    const decision = await evaluateEligibility({ inspection, now: now() });
     if (!decision || typeof decision !== "object" ||
         typeof decision.policyEligible !== "boolean" ||
         typeof decision.reason !== "string" ||
