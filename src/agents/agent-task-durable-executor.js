@@ -192,6 +192,61 @@ function createScreenplayShotPlanFanOutCapability({ db, task, leaseIdentity, clo
   };
 }
 
+
+function createShotPlanVisualPackFanOutCapability({ db, task, leaseIdentity, clock }) {
+  let committed = false;
+
+  return async ({ shotPlan } = {}) => {
+    if (committed) {
+      return { committed: true, childCount: 1, reused: true };
+    }
+
+    const sourceScreenplayTaskId = Number(task?.inputData?.sourceScreenplayTaskId);
+    if (
+      task?.taskType !== "episode_shot_plan_create" ||
+      task?.agentId !== "production_manager" ||
+      !Number.isSafeInteger(sourceScreenplayTaskId) ||
+      sourceScreenplayTaskId < 1 ||
+      !shotPlan ||
+      typeof shotPlan !== "object" ||
+      Array.isArray(shotPlan) ||
+      shotPlan.documentType !== "episode_shot_plan" ||
+      shotPlan.schemaVersion !== "1.0.0" ||
+      !Array.isArray(shotPlan.scenes) ||
+      shotPlan.scenes.length < 1
+    ) {
+      throw new Error("A valid deterministic Production Manager shot plan is required for visual-pack fan-out.");
+    }
+
+    const plan = await planAtomicAgentTaskFanOut({
+      parentTask: task,
+      creatorAgentId: "visual_director",
+      leaseToken: leaseIdentity.leaseToken,
+      leaseGeneration: leaseIdentity.leaseGeneration,
+      stageKey: "shot-plan-visual-pack",
+      stageVersion: "1",
+      contractVersion: "1",
+      children: [{
+        agentId: "visual_director",
+        taskType: "episode_visual_pack_create",
+        inputData: { sourceShotPlanTaskId: task.id },
+        priority: task.priority
+      }]
+    });
+
+    const result = await commitAtomicAgentTaskFanOut({
+      db,
+      plan,
+      now: clock()
+    });
+    if (result?.committed !== true || !Array.isArray(result.children) || result.children.length !== 1) {
+      throw new Error("Durable shot-plan visual-pack fan-out did not commit exactly one child.");
+    }
+    committed = true;
+    return { committed: true, childCount: 1 };
+  };
+}
+
 function createEffectJournalContext({ db, leaseIdentity, clock }) {
   const transition = (effectId, expectedState, nextState, extra = {}) =>
     transitionAgentTaskEffect({
@@ -445,6 +500,16 @@ export async function runAllowlistedDurableAgentTask({
     ...(existingTask.taskType === "episode_screenplay_template_draft"
       ? {
           enqueueShotPlanFromScreenplay: createScreenplayShotPlanFanOutCapability({
+            db,
+            task: withoutLeaseMetadata(claim.task),
+            leaseIdentity,
+            clock
+          })
+        }
+      : {}),
+    ...(existingTask.taskType === "episode_shot_plan_create"
+      ? {
+          enqueueVisualPackFromShotPlan: createShotPlanVisualPackFanOutCapability({
             db,
             task: withoutLeaseMetadata(claim.task),
             leaseIdentity,
