@@ -37,8 +37,8 @@ function fixture(overrides = {}) {
     sourceDatabase: source, targetDatabase: target,
     targetPreflight: { ...preflight, observedAt: preflight.observedAt },
     metadataArtifact: { sha256: metadataHash, sizeBytes: metadataBytes.length },
-    artifact: { sha256: sha(sourceBytes), sizeBytes: sourceBytes.length },
-    targetArtifact: { sha256: sha(targetBytes), sizeBytes: targetBytes.length },
+    artifact: { sha256: sha(sourceBytes), sizeBytes: sourceBytes.length, exportMethod: "wrangler_d1_export_remote" },
+    targetArtifact: { sha256: sha(targetBytes), sizeBytes: targetBytes.length, exportMethod: "wrangler_d1_export_remote" },
     restore: {
       sourceDatabaseId: source.id, targetDatabaseId: target.id, targetDatabaseName: target.name,
       completed: true, method: "wrangler_d1_execute_remote_sql_file", queriesProcessed: 12,
