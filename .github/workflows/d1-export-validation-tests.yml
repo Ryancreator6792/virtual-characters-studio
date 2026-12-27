@@ -16,7 +16,10 @@ on:
       - "tests/d1-independent-restore-collector.test.mjs"
       - "scripts/prepare-d1-independent-restore-plan.mjs"
       - "tests/d1-independent-restore-plan.test.mjs"
+      - "scripts/validate-d1-independent-target-preflight.mjs"
+      - "tests/d1-independent-target-preflight.test.mjs"
       - "docs/nonprod-d1-independent-restore-acceptance.md"
+      - "docs/nonprod-d1-independent-target-preflight.md"
       - "docs/nonprod-d1-backup-restore-lab-evidence.json"
       - "docs/nonprod-d1-backup-restore-evidence.md"
       - "docs/durable-job-recovery-implementation-plan.md"
@@ -36,7 +39,10 @@ on:
       - "tests/d1-independent-restore-collector.test.mjs"
       - "scripts/prepare-d1-independent-restore-plan.mjs"
       - "tests/d1-independent-restore-plan.test.mjs"
+      - "scripts/validate-d1-independent-target-preflight.mjs"
+      - "tests/d1-independent-target-preflight.test.mjs"
       - "docs/nonprod-d1-independent-restore-acceptance.md"
+      - "docs/nonprod-d1-independent-target-preflight.md"
       - "docs/nonprod-d1-backup-restore-lab-evidence.json"
       - "docs/nonprod-d1-backup-restore-evidence.md"
       - "docs/durable-job-recovery-implementation-plan.md"
@@ -71,3 +77,5 @@ jobs:
         run: node --test tests/d1-independent-restore-collector.test.mjs
       - name: Run independent D1 restore operator-plan tests
         run: node --test tests/d1-independent-restore-plan.test.mjs
+      - name: Run independent D1 target-empty preflight tests
+        run: node --test tests/d1-independent-target-preflight.test.mjs
