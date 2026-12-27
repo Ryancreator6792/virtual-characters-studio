@@ -8,5 +8,6 @@ export const DURABLE_AGENT_TASK_ALLOWLIST = Object.freeze({
   episode_outline_draft: "scriptwriter",
   episode_screenplay_template_draft: "scriptwriter",
   episode_shot_plan_create: "production_manager",
-  episode_visual_pack_create: "visual_director"
+  episode_visual_pack_create: "visual_director",
+  episode_visual_execution_plan_create: "visual_director"
 });

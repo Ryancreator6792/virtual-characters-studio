@@ -27,6 +27,10 @@ import {
 } from "./scriptwriter-screenplay-validator.js";
 
 import {
+  createVisualExecutionPlan
+} from "./visual-execution-plan-generator.js";
+
+import {
   prepareAgentTaskEffect,
   transitionAgentTaskEffect,
   listAgentTaskEffects
@@ -241,6 +245,42 @@ function createShotPlanVisualPackFanOutCapability({ db, task, leaseIdentity, clo
     });
     if (result?.committed !== true || !Array.isArray(result.children) || result.children.length !== 1) {
       throw new Error("Durable shot-plan visual-pack fan-out did not commit exactly one child.");
+    }
+    committed = true;
+    return { committed: true, childCount: 1 };
+  };
+}
+
+
+function createVisualPackExecutionPlanFanOutCapability({ db, task, leaseIdentity, clock }) {
+  let committed = false;
+  return async ({ visualPack } = {}) => {
+    if (committed) return { committed: true, childCount: 1, reused: true };
+    if (
+      task?.taskType !== "episode_visual_pack_create" || task?.agentId !== "visual_director" ||
+      !visualPack || typeof visualPack !== "object" || Array.isArray(visualPack) ||
+      visualPack.documentType !== "episode_visual_production_pack" || visualPack.schemaVersion !== "1.0.0" ||
+      visualPack.generationMode !== "deterministic_transform" || !visualPack.productionSafety ||
+      visualPack.productionSafety.mediaGenerationEnabled !== false ||
+      visualPack.productionSafety.externalAiCallsEnabled !== false ||
+      visualPack.productionSafety.paidGenerationEnabled !== false ||
+      visualPack.productionSafety.publishingEnabled !== false ||
+      visualPack.productionSafety.requiresHumanReview !== true ||
+      visualPack.productionSafety.ownerApprovalRequiredForPaidGeneration !== true ||
+      !Array.isArray(visualPack.assets) || visualPack.assets.length < 1
+    ) {
+      throw new Error("A valid deterministic Visual Director production pack is required for execution-plan fan-out.");
+    }
+    const plan = await planAtomicAgentTaskFanOut({
+      parentTask: task, creatorAgentId: "visual_director",
+      leaseToken: leaseIdentity.leaseToken, leaseGeneration: leaseIdentity.leaseGeneration,
+      stageKey: "visual-pack-execution-plan", stageVersion: "1", contractVersion: "1",
+      children: [{ agentId: "visual_director", taskType: "episode_visual_execution_plan_create",
+        inputData: { sourceVisualPackTaskId: task.id }, priority: task.priority }]
+    });
+    const result = await commitAtomicAgentTaskFanOut({ db, plan, now: clock() });
+    if (result?.committed !== true || !Array.isArray(result.children) || result.children.length !== 1) {
+      throw new Error("Durable visual-pack execution-plan fan-out did not commit exactly one child.");
     }
     committed = true;
     return { committed: true, childCount: 1 };
@@ -510,6 +550,16 @@ export async function runAllowlistedDurableAgentTask({
     ...(existingTask.taskType === "episode_shot_plan_create"
       ? {
           enqueueVisualPackFromShotPlan: createShotPlanVisualPackFanOutCapability({
+            db,
+            task: withoutLeaseMetadata(claim.task),
+            leaseIdentity,
+            clock
+          })
+        }
+      : {}),
+    ...(existingTask.taskType === "episode_visual_pack_create"
+      ? {
+          enqueueVisualExecutionPlanFromPack: createVisualPackExecutionPlanFanOutCapability({
             db,
             task: withoutLeaseMetadata(claim.task),
             leaseIdentity,
