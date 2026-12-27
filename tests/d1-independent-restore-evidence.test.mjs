@@ -83,6 +83,12 @@ test("accepts structurally complete independent Non-Production durable-task rest
   } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
+test("rejects legacy aggregate-only evidence schema", () => {
+  const run = runValidator(createEvidence({ schemaVersion: "1.0.0" }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_evidence_schema"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
 test("rejects Production evidence", () => {
   const run = runValidator(createEvidence({ environment: "production" }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "non_production_only"); }
@@ -156,8 +162,22 @@ test("rejects mismatched durable-task table counts", () => {
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
+test("rejects source-side integrity failures independently", () => {
+  const comparison = { ...createEvidence().comparison, sourceIntegrityCheck: "failed" };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "integrity_check_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
 test("rejects source-side foreign-key violations independently", () => {
   const comparison = { ...createEvidence().comparison, sourceForeignKeyViolationCount: 1 };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "integrity_check_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects target-side foreign-key violations independently", () => {
+  const comparison = { ...createEvidence().comparison, targetForeignKeyViolationCount: 1 };
   const run = runValidator(createEvidence({ comparison }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "integrity_check_failed"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
@@ -227,9 +247,29 @@ test("rejects source-side nonzero invariant evidence", () => {
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
+test("rejects target-side nonzero invariant evidence independently", () => {
+  const comparison = {
+    ...createEvidence().comparison,
+    targetInvariantCounts: { ...createEvidence().comparison.targetInvariantCounts, effect_event_identity_consistent: 1 }
+  };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_invariant_evidence_invalid"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
 test("rejects target-side invariant evidence omitted from the manifest", () => {
   const comparison = { ...createEvidence().comparison };
   delete comparison.targetInvariantCounts;
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_invariant_evidence_invalid"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects extra selected invariant keys", () => {
+  const comparison = {
+    ...createEvidence().comparison,
+    targetInvariantCounts: { ...createEvidence().comparison.targetInvariantCounts, unexpected_invariant: 0 }
+  };
   const run = runValidator(createEvidence({ comparison }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_invariant_evidence_invalid"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
