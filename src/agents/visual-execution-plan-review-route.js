@@ -1,3 +1,5 @@
+import { evaluateVisualExecutionPlanPreflight } from "./visual-execution-plan-preflight.js";
+
 
 const MAX_BODY_LENGTH = 10000;
 const MAX_NOTE_LENGTH = 2000;
@@ -176,7 +178,7 @@ export async function handleVisualExecutionPlanReviewRoute(
   const url = new URL(request.url);
 
   const match = url.pathname.match(
-    /^\/api\/visual-execution-plans\/([1-9][0-9]*)\/(reviews|review)$/
+    /^\/api\/visual-execution-plans\/([1-9][0-9]*)\/(reviews|review|preflight)$/
   );
 
   if (!match) {
@@ -205,7 +207,7 @@ export async function handleVisualExecutionPlanReviewRoute(
   }
 
   if (
-    (action === "reviews" && request.method !== "GET") ||
+    ((action === "reviews" || action === "preflight") && request.method !== "GET") ||
     (action === "review" && request.method !== "POST")
   ) {
     return jsonResponse({
@@ -228,6 +230,19 @@ export async function handleVisualExecutionPlanReviewRoute(
       return jsonResponse({
         error: "Task is not a valid completed visual execution plan."
       }, 409);
+    }
+
+    if (action === "preflight") {
+      const reviews = await loadReviewHistory(env.DB, taskId);
+      const currentFingerprint = await sha256Hex(task.output_data);
+      const preflight = evaluateVisualExecutionPlanPreflight({
+        taskId,
+        plan,
+        planFingerprint: currentFingerprint,
+        reviews,
+        observedAt: new Date().toISOString()
+      });
+      return jsonResponse({ success: true, preflight });
     }
 
     if (action === "reviews") {

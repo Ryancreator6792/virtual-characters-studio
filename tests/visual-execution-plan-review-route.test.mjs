@@ -491,3 +491,70 @@ test("review history marks decisions for a changed plan version as stale", async
   assert.equal(response.status, 200);
   assert.equal(body.latestReview.matchesCurrentPlan, false);
 });
+
+
+test("preflight endpoint requires the latest owner review for the exact current plan version", async () => {
+  const { db, reviews } = createDatabase();
+  const response = await handleVisualExecutionPlanReviewRoute(
+    createRequest("/api/visual-execution-plans/42/preflight"),
+    createEnv(db)
+  );
+  assert.equal(response.status, 200);
+  const missing = await response.json();
+  assert.equal(missing.preflight.status, "owner_review_required");
+  assert.equal(missing.preflight.reason, "owner_review_missing");
+
+  reviews.push({
+    id: 1,
+    execution_plan_task_id: 42,
+    decision: "approved",
+    reviewed_by: "owner",
+    review_note: "Private review note must not be exposed.",
+    plan_fingerprint: await fingerprint(createTask().output_data),
+    created_at: "2026-12-05T00:02:00.000Z"
+  });
+  const approvedResponse = await handleVisualExecutionPlanReviewRoute(
+    createRequest("/api/visual-execution-plans/42/preflight"),
+    createEnv(db)
+  );
+  const approved = await approvedResponse.json();
+  assert.equal(approvedResponse.status, 200);
+  assert.equal(approved.preflight.status, "review_gate_satisfied");
+  assert.equal(approved.preflight.latestReview.decision, "approved");
+  assert.equal(approved.preflight.latestReview.matchesCurrentPlan, true);
+  assert.equal(Object.hasOwn(approved.preflight.latestReview, "review_note"), false);
+  assert.equal(approved.preflight.generationAuthorized, false);
+  assert.equal(approved.preflight.executionInvoked, false);
+  assert.equal(approved.preflight.queuePublished, false);
+  assert.equal(approved.preflight.providerInvocation, false);
+});
+
+test("preflight endpoint treats the newest stale or rejected review as authoritative", async () => {
+  const { db, reviews } = createDatabase();
+  reviews.push(
+    { id: 1, execution_plan_task_id: 42, decision: "approved", plan_fingerprint: await fingerprint(createTask().output_data), created_at: "2026-12-05T00:02:00.000Z" },
+    { id: 2, execution_plan_task_id: 42, decision: "rejected", plan_fingerprint: "0".repeat(64), created_at: "2026-12-05T00:03:00.000Z" }
+  );
+  const response = await handleVisualExecutionPlanReviewRoute(
+    createRequest("/api/visual-execution-plans/42/preflight"),
+    createEnv(db)
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.preflight.status, "owner_review_required");
+  assert.equal(body.preflight.reason, "latest_review_is_stale");
+});
+
+test("preflight endpoint is GET-only and preserves the existing authorization boundary", async () => {
+  const { db } = createDatabase();
+  const methodResponse = await handleVisualExecutionPlanReviewRoute(
+    createRequest("/api/visual-execution-plans/42/preflight", { method: "POST" }),
+    createEnv(db)
+  );
+  assert.equal(methodResponse.status, 405);
+  const authResponse = await handleVisualExecutionPlanReviewRoute(
+    createRequest("/api/visual-execution-plans/42/preflight", { token: null }),
+    createEnv(db)
+  );
+  assert.equal(authResponse.status, 401);
+});

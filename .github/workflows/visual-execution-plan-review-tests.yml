@@ -8,6 +8,9 @@ on:
     paths:
       - "src/agents/visual-execution-plan-list-route.js"
       - "src/agents/visual-execution-plan-review-route.js"
+      - "src/agents/visual-execution-plan-preflight.js"
+      - "tests/visual-execution-plan-preflight.test.mjs"
+      - "docs/visual-execution-plan-preflight-contract.md"
       - "migrations/0012_bind_visual_plan_reviews_to_version.sql"
       - "docs/visual-execution-plan-review-version-binding.md"
       - "src/agents/visual-execution-plan-review-dashboard-page.js"
@@ -25,6 +28,9 @@ on:
     paths:
       - "src/agents/visual-execution-plan-list-route.js"
       - "src/agents/visual-execution-plan-review-route.js"
+      - "src/agents/visual-execution-plan-preflight.js"
+      - "tests/visual-execution-plan-preflight.test.mjs"
+      - "docs/visual-execution-plan-preflight-contract.md"
       - "migrations/0012_bind_visual_plan_reviews_to_version.sql"
       - "docs/visual-execution-plan-review-version-binding.md"
       - "src/agents/visual-execution-plan-review-dashboard-page.js"
@@ -60,6 +66,9 @@ jobs:
 
       - name: Run Visual Execution Plan Review Route tests
         run: node --experimental-default-type=module tests/visual-execution-plan-review-route.test.mjs
+
+      - name: Run Visual Execution Plan Preflight tests
+        run: node --experimental-default-type=module tests/visual-execution-plan-preflight.test.mjs
 
       - name: Run Visual Execution Plan Review Dashboard tests
         run: node --experimental-default-type=module tests/visual-execution-plan-review-dashboard-page.test.mjs
