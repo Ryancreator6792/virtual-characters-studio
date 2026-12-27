@@ -36,7 +36,7 @@ node scripts/validate-d1-independent-restore-package.mjs \
 
 The package validator recomputes SHA-256 and byte sizes from every retained input. It rejects mismatched rehearsal IDs, database identities, metadata fingerprints, target-preflight identity/query/timestamp, source/target export fingerprints, or a failed structural validation report. It also requires the plan and preflight report to preserve their non-executing and approval-gated safety declarations.
 
-The resulting manifest contains fingerprints and sizes, not SQL row values or credential material. Keep all seven original input files beside the manifest; the manifest is a reconciliation index, not a replacement for the artifacts.
+The resulting manifest contains the exact seven-key artifact inventory, each retained input's safe basename, SHA-256 fingerprint, and byte size, not SQL row values or credential material. Basenames must be unique and contain no directory separators or path traversal. Keep all seven original input files beside the manifest; the manifest is a reconciliation index, not a replacement for the artifacts. The recorded basenames make the retained file set unambiguous without embedding absolute operator paths.
 
 ## Acceptance and limitations
 

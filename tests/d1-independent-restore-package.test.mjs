@@ -46,13 +46,13 @@ function fixture(overrides = {}) {
     validation: { status: "passed", errorCode: null }
   };
   const artifacts = {
-    metadata: { sha256: metadataHash, sizeBytes: metadataBytes.length },
-    plan: { sha256: sha("plan"), sizeBytes: 4 },
-    preflightReport: { sha256: sha("preflight"), sizeBytes: 8 },
-    sourceExport: { sha256: sha(sourceBytes), sizeBytes: sourceBytes.length },
-    targetExport: { sha256: sha(targetBytes), sizeBytes: targetBytes.length },
-    evidence: { sha256: sha("evidence"), sizeBytes: 8 },
-    evidenceValidation: { sha256: sha("validation"), sizeBytes: 10 }
+    metadata: { sha256: metadataHash, sizeBytes: metadataBytes.length, fileName: "metadata.json" },
+    plan: { sha256: sha("plan"), sizeBytes: 4, fileName: "plan.json" },
+    preflightReport: { sha256: sha("preflight"), sizeBytes: 8, fileName: "preflight.json" },
+    sourceExport: { sha256: sha(sourceBytes), sizeBytes: sourceBytes.length, fileName: "source.sql" },
+    targetExport: { sha256: sha(targetBytes), sizeBytes: targetBytes.length, fileName: "target.sql" },
+    evidence: { sha256: sha("evidence"), sizeBytes: 8, fileName: "evidence.json" },
+    evidenceValidation: { sha256: sha("validation"), sizeBytes: 10, fileName: "validation.json" }
   };
   return {
     metadata, plan, preflightReport, evidence, evidenceValidation,
@@ -155,4 +155,22 @@ test("rejects a source region mismatch across the operator plan", () => {
   const value = fixture();
   value.plan.sourceDatabase = { ...source, region: "WEUR" };
   assert.throws(() => validatePackage(value), /operator_plan_mismatch/);
+});
+
+test("rejects duplicate artifact filenames that make a retained package ambiguous", () => {
+  const value = fixture();
+  value.artifacts.targetExport.fileName = value.artifacts.sourceExport.fileName;
+  assert.throws(() => validatePackage(value), /artifact_inventory_invalid/);
+});
+
+test("rejects unsafe artifact filenames instead of recording paths", () => {
+  const value = fixture();
+  value.artifacts.sourceExport.fileName = "../source.sql";
+  assert.throws(() => validatePackage(value), /artifact_inventory_invalid/);
+});
+
+test("rejects unexpected or missing artifact inventory entries", () => {
+  const value = fixture();
+  delete value.artifacts.preflightReport;
+  assert.throws(() => validatePackage(value), /artifact_inventory_invalid/);
 });
