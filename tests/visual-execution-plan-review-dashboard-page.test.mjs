@@ -157,3 +157,34 @@ console.log("Visual Execution Plan Review Dashboard tests passed.");
 console.log("Dashboard routing and security headers verified.");
 console.log("Owner review controls and token handling verified.");
 console.log("Generation, paid AI and publishing remain disabled.");
+
+
+test("review dashboard displays read-only current-version preflight provenance", async () => {
+  const response =
+    await handleVisualExecutionPlanReviewDashboardPageRoute(
+      createRequest("/visual-execution-plan-review")
+    );
+
+  const html = await response.text();
+
+  assert.match(html, /id="preflightPanel"/);
+  assert.match(html, /id="preflightStatus"/);
+  assert.match(html, /id="preflightProvenance"/);
+  assert.match(html, /\/api\/visual-execution-plans\/" \+ taskId \+ "\/preflight/);
+  assert.match(html, /generationAuthorized !== false/);
+  assert.match(html, /separateGenerationAuthorizationRequired !== true/);
+  assert.match(html, /Separate generation authorization is still required/);
+  assert.match(html, /Do not infer approval/);
+});
+
+test("review dashboard refreshes preflight after owner review history changes", async () => {
+  const response =
+    await handleVisualExecutionPlanReviewDashboardPageRoute(
+      createRequest("/visual-execution-plan-review")
+    );
+
+  const html = await response.text();
+
+  assert.match(html, /await loadPreflight\(currentTaskId, currentToken\)/);
+  assert.match(html, /await loadPreflight\(taskId, token\)/);
+});
