@@ -5,33 +5,28 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { REQUIRED_MIGRATIONS } from "../scripts/d1-required-migration-ledger.mjs";
 
 const collectorPath = fileURLToPath(new URL("../scripts/collect-d1-independent-restore-evidence.mjs", import.meta.url));
 const validatorPath = fileURLToPath(new URL("../scripts/validate-d1-independent-restore-evidence.mjs", import.meta.url));
 
 const sourceDatabase = {
-  name: "vcs-source-fixture",
-  id: "1732c15a-699c-46c7-bb8b-53955dc4a124",
-  region: "EEUR",
-  identityAssurance: "wrangler_info_verified"
+  name: "vcs-source-fixture", id: "1732c15a-699c-46c7-bb8b-53955dc4a124",
+  region: "EEUR", identityAssurance: "wrangler_info_verified"
 };
 const targetDatabase = {
-  name: "vcs-target-fixture",
-  id: "2732c15a-699c-46c7-bb8b-53955dc4a124",
-  region: "EEUR",
-  identityAssurance: "wrangler_info_verified"
+  name: "vcs-target-fixture", id: "2732c15a-699c-46c7-bb8b-53955dc4a124",
+  region: "EEUR", identityAssurance: "wrangler_info_verified"
 };
 
-function sqlFixture({ extraTask = false, reclaimLegacy = false } = {}) {
+function sqlFixture({ extraTask = false, reclaimLegacy = false, missingMigration = null } = {}) {
+  const migrations = REQUIRED_MIGRATIONS.filter(name => name !== missingMigration)
+    .map(name => "('" + name + "')").join(",\n  ");
   return `
 CREATE TABLE d1_migrations (name TEXT PRIMARY KEY);
 CREATE TABLE agent_tasks (
-  id INTEGER PRIMARY KEY,
-  status TEXT NOT NULL,
-  recovery_state TEXT NOT NULL,
-  lease_token TEXT,
-  lease_expires_at TEXT,
-  lease_generation INTEGER NOT NULL
+  id INTEGER PRIMARY KEY, status TEXT NOT NULL, recovery_state TEXT NOT NULL,
+  lease_token TEXT, lease_expires_at TEXT, lease_generation INTEGER NOT NULL
 );
 CREATE TABLE agent_task_events (event_id TEXT PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES agent_tasks(id));
 CREATE TABLE agent_task_outbox (event_id TEXT PRIMARY KEY REFERENCES agent_task_events(event_id), task_id INTEGER NOT NULL REFERENCES agent_tasks(id));
@@ -46,10 +41,8 @@ CREATE TABLE owner_reconciliation_approval_audit (id INTEGER PRIMARY KEY);
 CREATE TABLE owner_reconciliation_resolution_commits (id INTEGER PRIMARY KEY);
 CREATE TABLE owner_manual_resume_authorizations (id INTEGER PRIMARY KEY);
 CREATE TABLE owner_manual_resume_authorization_audit (id INTEGER PRIMARY KEY);
-
 INSERT INTO d1_migrations(name) VALUES
-  ('0006_durable_agent_task_recovery.sql'),
-  ('0008_durable_agent_task_effect_journal.sql');
+  ${migrations};
 INSERT INTO agent_tasks(id, status, recovery_state, lease_token, lease_expires_at, lease_generation)
   VALUES (1, 'completed', 'ready', NULL, NULL, 1);
 INSERT INTO agent_tasks(id, status, recovery_state, lease_token, lease_expires_at, lease_generation)
@@ -64,18 +57,11 @@ INSERT INTO agent_task_effect_events(event_id, effect_id, task_id) VALUES ('effe
 
 function metadata(overrides = {}) {
   return {
-    schemaVersion: "1.0.0",
-    rehearsalId: "vcs-independent-restore-fixture-01",
-    environment: "non-production",
-    sourceDatabase: { ...sourceDatabase },
-    targetDatabase: { ...targetDatabase },
+    schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-fixture-01",
+    environment: "non-production", sourceDatabase: { ...sourceDatabase }, targetDatabase: { ...targetDatabase },
     restore: {
-      completed: true,
-      method: "wrangler_d1_execute_remote_sql_file",
-      queriesProcessed: 25,
-      rowsRead: 120,
-      rowsWritten: 118,
-      bookmarkBefore: "00000001-00000000-0000514c",
+      completed: true, method: "wrangler_d1_execute_remote_sql_file", queriesProcessed: 25,
+      rowsRead: 120, rowsWritten: 118, bookmarkBefore: "00000001-00000000-0000514c",
       bookmarkAfter: "00000008-00000006-0000514d"
     },
     ...overrides
@@ -92,17 +78,14 @@ function runCollector({ sourceSql = sqlFixture(), targetSql = sourceSql, metadat
   fs.writeFileSync(targetPath, targetSql);
   fs.writeFileSync(metadataPath, JSON.stringify(metadataValue));
   const result = spawnSync(process.execPath, [
-    collectorPath,
-    "--source-export", sourcePath,
-    "--target-export", targetPath,
-    "--metadata", metadataPath,
-    "--output", evidencePath
+    collectorPath, "--source-export", sourcePath, "--target-export", targetPath,
+    "--metadata", metadataPath, "--output", evidencePath
   ], { encoding: "utf8" });
   const evidence = fs.existsSync(evidencePath) ? JSON.parse(fs.readFileSync(evidencePath, "utf8")) : null;
   return { directory, result, evidence, evidencePath };
 }
 
-test("collects real local schema, ledger, table counts, integrity and invariant evidence accepted by the structural gate", () => {
+test("collects complete migration ledger, schema, table counts, integrity and invariant evidence accepted by the structural gate", () => {
   const run = runCollector();
   try {
     assert.equal(run.result.status, 0, run.result.stderr);
@@ -112,21 +95,17 @@ test("collects real local schema, ledger, table counts, integrity and invariant 
     assert.equal(run.evidence.comparison.integrityCheck, "ok");
     assert.equal(run.evidence.comparison.foreignKeyViolationCount, 0);
     assert.equal(run.evidence.verification.checkedInvariantCount, 4);
+    assert.deepEqual(run.evidence.comparison.sourceMigrationLedger, REQUIRED_MIGRATIONS);
     assert.equal(run.evidence.comparison.sourceTableCounts.agent_tasks, 2);
     assert.equal(run.evidence.comparison.targetTableCounts.agent_tasks, 2);
-
     const validation = spawnSync(process.execPath, [
-      validatorPath,
-      "--input", run.evidencePath,
-      "--output", path.join(run.directory, "validation.json")
+      validatorPath, "--input", run.evidencePath, "--output", path.join(run.directory, "validation.json")
     ], { encoding: "utf8" });
     assert.equal(validation.status, 0, validation.stderr);
     const report = JSON.parse(fs.readFileSync(path.join(run.directory, "validation.json"), "utf8"));
     assert.equal(report.validation.status, "passed");
     assert.equal(report.assurance, "structural_consistency_only");
-  } finally {
-    fs.rmSync(run.directory, { recursive: true, force: true });
-  }
+  } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
 test("rejects a source and target export with different required-table row counts", () => {
@@ -135,9 +114,7 @@ test("rejects a source and target export with different required-table row count
     assert.equal(run.result.status, 1);
     assert.match(run.result.stderr, /table_count_comparison_failed/);
     assert.equal(run.evidence, null);
-  } finally {
-    fs.rmSync(run.directory, { recursive: true, force: true });
-  }
+  } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
 test("rejects a legacy processing row carrying lease metadata", () => {
@@ -146,22 +123,26 @@ test("rejects a legacy processing row carrying lease metadata", () => {
     assert.equal(run.result.status, 1);
     assert.match(run.result.stderr, /read_only_invariant_failed/);
     assert.equal(run.evidence, null);
-  } finally {
-    fs.rmSync(run.directory, { recursive: true, force: true });
-  }
+  } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects matching source and target exports when either omits a required migration", () => {
+  const incomplete = sqlFixture({ missingMigration: REQUIRED_MIGRATIONS.at(-1) });
+  const run = runCollector({ sourceSql: incomplete, targetSql: incomplete });
+  try {
+    assert.equal(run.result.status, 1);
+    assert.match(run.result.stderr, /migration_ledger_incomplete/);
+    assert.equal(run.evidence, null);
+  } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
 test("rejects identical source and target database identity metadata", () => {
-  const run = runCollector({
-    metadataValue: metadata({ targetDatabase: { ...sourceDatabase } })
-  });
+  const run = runCollector({ metadataValue: metadata({ targetDatabase: { ...sourceDatabase } }) });
   try {
     assert.equal(run.result.status, 1);
     assert.match(run.result.stderr, /independent_target_required/);
     assert.equal(run.evidence, null);
-  } finally {
-    fs.rmSync(run.directory, { recursive: true, force: true });
-  }
+  } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
 test("rejects remote restore metadata without distinct bookmarks", () => {
@@ -171,7 +152,5 @@ test("rejects remote restore metadata without distinct bookmarks", () => {
     assert.equal(run.result.status, 1);
     assert.match(run.result.stderr, /restore_metadata_invalid/);
     assert.equal(run.evidence, null);
-  } finally {
-    fs.rmSync(run.directory, { recursive: true, force: true });
-  }
+  } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });

@@ -1,30 +1,21 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasCompleteMigrationLedger } from "./d1-required-migration-ledger.mjs";
 
 const MAX_EVIDENCE_BYTES = 1024 * 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
 const REQUIRED_INVARIANTS = Object.freeze([
-  "legacy_processing_rows_not_reclaimed",
-  "lease_metadata_consistent",
-  "effect_event_identity_consistent",
-  "outbox_event_identity_consistent"
+  "legacy_processing_rows_not_reclaimed", "lease_metadata_consistent",
+  "effect_event_identity_consistent", "outbox_event_identity_consistent"
 ]);
 const REQUIRED_TABLES = Object.freeze([
-  "d1_migrations",
-  "agent_tasks",
-  "agent_task_queue_inbox",
-  "agent_task_effects",
-  "agent_task_effect_events",
-  "agent_task_recovery_audit",
-  "agent_task_reconciliation_leases",
-  "agent_task_reconciliation_audit",
-  "owner_reconciliation_approvals",
-  "owner_reconciliation_approval_audit",
-  "owner_reconciliation_resolution_commits",
-  "owner_manual_resume_authorizations",
-  "owner_manual_resume_authorization_audit"
+  "d1_migrations", "agent_tasks", "agent_task_queue_inbox", "agent_task_effects",
+  "agent_task_effect_events", "agent_task_recovery_audit", "agent_task_reconciliation_leases",
+  "agent_task_reconciliation_audit", "owner_reconciliation_approvals",
+  "owner_reconciliation_approval_audit", "owner_reconciliation_resolution_commits",
+  "owner_manual_resume_authorizations", "owner_manual_resume_authorization_audit"
 ]);
 
 function parseArguments(argv) {
@@ -89,10 +80,9 @@ function validateEvidence(evidence) {
       !SHA256_PATTERN.test(String(comparison.sourceSchemaSha256 || "")) ||
       !SHA256_PATTERN.test(String(comparison.targetSchemaSha256 || "")) ||
       comparison.sourceSchemaSha256 !== comparison.targetSchemaSha256) return "schema_comparison_failed";
-  if (!Array.isArray(comparison.sourceMigrationLedger) || comparison.sourceMigrationLedger.length < 1 ||
-      !Array.isArray(comparison.targetMigrationLedger) ||
-      JSON.stringify(comparison.sourceMigrationLedger) !== JSON.stringify(comparison.targetMigrationLedger) ||
-      comparison.sourceMigrationLedger.some(item => typeof item !== "string" || !/^[0-9]{4}_[a-z0-9_]+\.sql$/.test(item))) {
+  if (!hasCompleteMigrationLedger(comparison.sourceMigrationLedger) ||
+      !hasCompleteMigrationLedger(comparison.targetMigrationLedger) ||
+      JSON.stringify(comparison.sourceMigrationLedger) !== JSON.stringify(comparison.targetMigrationLedger)) {
     return "migration_ledger_mismatch";
   }
   if (!isRecord(comparison.sourceTableCounts) || !isRecord(comparison.targetTableCounts)) return "table_count_comparison_failed";
@@ -117,13 +107,9 @@ function validateEvidence(evidence) {
   const verification = evidence.verification;
   if (!isRecord(verification) || verification.readOnlyCompleted !== true ||
       verification.selectedInvariantsMatched !== true ||
-      verification.checkedInvariantCount !== REQUIRED_INVARIANTS.length) {
-    return "read_only_verification_failed";
-  }
+      verification.checkedInvariantCount !== REQUIRED_INVARIANTS.length) return "read_only_verification_failed";
   if (!Array.isArray(evidence.limitations) || evidence.limitations.length < 1 ||
-      evidence.limitations.some(item => typeof item !== "string" || item.length < 8 || item.length > 500)) {
-    return "limitations_required";
-  }
+      evidence.limitations.some(item => typeof item !== "string" || item.length < 8 || item.length > 500)) return "limitations_required";
   return null;
 }
 
@@ -176,12 +162,7 @@ function main() {
     return;
   }
 
-  process.stdout.write(JSON.stringify({
-    status: report.validation.status,
-    reportPath: args.outputPath,
-    rehearsalId: report.rehearsalId,
-    errorCode
-  }) + "\n");
+  process.stdout.write(JSON.stringify({ status: report.validation.status, reportPath: args.outputPath, rehearsalId: report.rehearsalId, errorCode }) + "\n");
   if (errorCode) process.exitCode = 1;
 }
 

@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "scripts/d1-required-migration-ledger.mjs"
       - "scripts/validate-d1-sqlite-export.mjs"
       - "tests/d1-sql-export-validator.test.mjs"
       - "docs/d1-sql-export-local-validation.md"
@@ -21,6 +22,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "scripts/d1-required-migration-ledger.mjs"
       - "scripts/validate-d1-sqlite-export.mjs"
       - "tests/d1-sql-export-validator.test.mjs"
       - "docs/d1-sql-export-local-validation.md"

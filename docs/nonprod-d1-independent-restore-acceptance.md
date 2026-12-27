@@ -13,6 +13,12 @@ A qualifying rehearsal must use two separately verified Non-Production D1 databa
 
 The export must pass the existing `durable-task` profile. The synthetic `backup-restore-probe` profile and the previously recorded same-database table recreation do not qualify.
 
+## Migration ledger acceptance
+
+The canonical ordered migration ledger is defined once in `scripts/d1-required-migration-ledger.mjs`. The collector and structural validator both require an exact match to that contract: all 17 repository migrations, in order, with no missing, duplicate, unknown, or reordered entries.
+
+When a new root migration is added, update the canonical list in the same pull request and extend the positive and negative ledger tests. This is an explicit compatibility gate: a restore evidence record created against an older schema contract must not be silently accepted as proof of the current schema.
+
 ## Operator-supplied metadata
 
 After the separately approved remote restore, capture Wrangler identity output for both databases and the restore command's counters and before/after bookmarks. Create a metadata file:
@@ -68,12 +74,12 @@ node scripts/collect-d1-independent-restore-evidence.mjs \
 The collector imports both exports into separate in-memory SQLite databases and independently computes:
 
 - SHA-256 and byte size of the source export.
-- Normalized schema fingerprints and ordered migration ledgers.
+- Normalized schema fingerprints and the exact ordered 17-migration ledger.
 - Aggregate row counts for every required durable-task table.
 - SQLite integrity and foreign-key checks.
 - Selected read-only invariants: legacy processing rows remain unreclaimed; lease metadata is internally consistent; effect-event/task identity matches; and outbox/event/task identity matches.
 
-It rejects differences and invariant violations before writing an evidence manifest. It records separate source and target export SHA-256 fingerprints and the exact four invariant counts. It does not copy row values into the manifest.
+It rejects differences, incomplete migration ledgers, and invariant violations before writing an evidence manifest. It records separate source and target export SHA-256 fingerprints and the exact four invariant counts. It does not copy row values into the manifest.
 
 Then run the existing structural gate:
 
@@ -89,7 +95,7 @@ node scripts/validate-d1-independent-restore-evidence.mjs \
 2. A remote D1 export is recorded with SHA-256 and byte length; the full durable-task profile is used.
 3. The recorded restore completes against the independent target; command counters and before/after bookmarks are retained.
 4. Normalized source and target schema fingerprints match.
-5. Ordered migration filename lists match exactly.
+5. Both ordered migration ledgers exactly match the canonical 17-migration contract.
 6. Aggregate row counts match for every required durable-task table.
 7. Both exports pass `PRAGMA integrity_check`; both return zero `PRAGMA foreign_key_check` violations.
 8. All selected read-only invariants pass in both exports.
