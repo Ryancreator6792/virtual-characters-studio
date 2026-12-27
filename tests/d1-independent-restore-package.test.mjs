@@ -88,10 +88,9 @@ test("rejects a preflight report that does not prove a read-only empty target", 
   assert.throws(() => validatePackage(value), /preflight_report_mismatch/);
 });
 
-test("rejects a preflight report with a different query fingerprint", () => {
+test("rejects restore evidence with a different target preflight query fingerprint", () => {
   const value = fixture();
-  value.preflightReport.targetPreflight.querySha256 = "b".repeat(64);
-  value.plan.targetPreflight.querySha256 = "b".repeat(64);
+  value.evidence.targetPreflight.querySha256 = "b".repeat(64);
   assert.throws(() => validatePackage(value), /restore_evidence_mismatch/);
 });
 
