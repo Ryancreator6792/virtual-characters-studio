@@ -67,6 +67,12 @@ test("returns a bounded, privacy-minimized reconciliation queue with provenance"
   assert.equal(JSON.stringify(result).includes("leaseToken"), false);
 });
 
+test("accepts valid UTC timestamps with or without fractional seconds", async () => {
+  const row = { ...ROW, effect_created_at: "2026-12-27T18:00:00Z", effect_updated_at: "2026-12-27T18:05:00Z" };
+  const result = await getOwnerReconciliationQueue({ db: database([row]), now: NOW });
+  assert.equal(result.items[0].createdAt, row.effect_created_at);
+});
+
 test("returns an empty queue without inventing candidates", async () => {
   const result = await getOwnerReconciliationQueue({ db: database([]), now: NOW });
   assert.deepEqual(result.items, []);

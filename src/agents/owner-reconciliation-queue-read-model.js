@@ -14,8 +14,8 @@ const QUEUE_SQL = [
 
 function validTimestamp(value) {
   return typeof value === "string" &&
-    Number.isFinite(Date.parse(value)) &&
-    new Date(value).toISOString() === value;
+    /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$/.test(value) &&
+    Number.isFinite(Date.parse(value));
 }
 
 function validRow(row) {
