@@ -110,6 +110,8 @@ function validatePackage(input) {
       metadataPreflight.identityAssurance !== "wrangler_info_verified" ||
       metadataPreflight.readOnly !== true || metadataPreflight.userTableCount !== 0 ||
       metadataPreflight.query !== EMPTY_TARGET_QUERY ||
+      typeof metadataPreflight.observedAt !== "string" ||
+      !/(?:Z|[+-]\d{2}:\d{2})$/.test(metadataPreflight.observedAt) ||
       !Number.isFinite(Date.parse(metadataPreflight.observedAt))) {
     throw new Error("metadata_preflight_mismatch");
   }
