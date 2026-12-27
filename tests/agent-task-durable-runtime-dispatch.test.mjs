@@ -158,6 +158,72 @@ test("durable opt-in cannot bypass owner approval for restricted tasks", async (
 });
 
 
+test("durable deterministic screenplay atomically fans out one production shot-plan child", async () => {
+  const { native, db } = setup();
+  try {
+    native.prepare(
+      "UPDATE agent_tasks SET agent_role = 'scriptwriter', task_type = 'episode_screenplay_template_draft', input_data = ? WHERE id = 1"
+    ).run(JSON.stringify({
+      outline: {
+        documentType: "episode_outline",
+        schemaVersion: "1.1.0",
+        title: "The Signal Beneath the City",
+        topic: "A lost signal beneath an ancient city",
+        genre: "Fantasy",
+        targetAudience: "Young adults",
+        language: "English",
+        durationMinutes: 12
+      }
+    }));
+
+    const result = await runAgentTask({
+      db,
+      env: { DURABLE_AGENT_EXECUTOR_ENABLED: "true" },
+      taskId: 1,
+      agentId: "scriptwriter"
+    });
+
+    assert.equal(result.executed, true);
+    assert.equal(result.task.status, "completed");
+    assert.equal(result.task.outputData.documentType, "episode_screenplay");
+    assert.equal(result.task.outputData.generationMode, "deterministic_template");
+    assert.equal(db.legacyClaimWrites, 0);
+
+    const child = native.prepare(
+      "SELECT id, agent_role, task_type, status, input_data, idempotency_scope, idempotency_key FROM agent_tasks WHERE id <> 1"
+    ).get();
+    assert.ok(child);
+    assert.equal(child.agent_role, "production_manager");
+    assert.equal(child.task_type, "episode_shot_plan_create");
+    assert.equal(child.status, "queued");
+    assert.equal(JSON.parse(child.input_data).sourceScreenplayTaskId, 1);
+    assert.equal(child.idempotency_scope, "workflow-child-v1");
+    assert.ok(child.idempotency_key);
+
+    const event = native.prepare(
+      "SELECT event_type, correlation_id, stage_key FROM agent_task_events WHERE task_id = ?"
+    ).get(child.id);
+    assert.equal(event.event_type, "child_task_queued");
+    assert.equal(event.correlation_id, "1");
+    assert.equal(event.stage_key, "screenplay-shot-plan");
+
+    const outbox = native.prepare(
+      "SELECT task_id, event_type, delivery_state FROM agent_task_outbox WHERE task_id = ?"
+    ).get(child.id);
+    assert.equal(outbox.event_type, "agent_task_dispatch");
+    assert.equal(outbox.delivery_state, "pending");
+
+    const parent = native.prepare(
+      "SELECT status, stage_key, lease_token FROM agent_tasks WHERE id = 1"
+    ).get();
+    assert.equal(parent.status, "completed");
+    assert.equal(parent.stage_key, "screenplay-shot-plan");
+    assert.equal(parent.lease_token, null);
+  } finally {
+    native.close();
+  }
+});
+
 test("durable Scriptwriter outline atomically fans out one deterministic screenplay child", async () => {
   const { native, db } = setup();
   try {
