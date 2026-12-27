@@ -268,7 +268,7 @@ function createVisualPackExecutionPlanFanOutCapability({ db, task, leaseIdentity
       throw new Error("A valid deterministic Visual Director production pack is required for execution-plan fan-out.");
     }
     const plan = await planAtomicAgentTaskFanOut({
-      parentTask: task, creatorAgentId: "visual_director",
+      parentTask: task, creatorAgentId: "production_manager",
       leaseToken: leaseIdentity.leaseToken, leaseGeneration: leaseIdentity.leaseGeneration,
       stageKey: "visual-pack-execution-plan", stageVersion: "1", contractVersion: "1",
       children: [{ agentId: "visual_director", taskType: "episode_visual_execution_plan_create",
