@@ -40,7 +40,7 @@ button.secondary{background:#344362}
 .job{background:#10182b;border:1px solid #344362;border-radius:11px;padding:14px;margin:12px 0}
 .prompt{white-space:pre-wrap;direction:ltr;text-align:left;background:#0b1020;padding:12px;border-radius:8px;line-height:1.7;overflow-wrap:anywhere;font-size:13px}
 .history{border-bottom:1px solid #293653;padding:12px 0;line-height:1.8}
-.history:last-child{border:0}
+.history:last-child{border:0}\n.history.stale{border-left:3px solid #f4bd59;padding-left:10px}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .notice{background:#10182b;border:1px solid #344362;border-radius:10px;padding:14px;line-height:1.9}
 </style>
@@ -322,11 +322,16 @@ function renderHistory(reviews) {
 
   element.innerHTML = reviews.map(review => {
     const approved = review.decision === "approved";
+    const stale = review.matchesCurrentPlan !== true;
+    const statusClass = stale ? "warn" : (approved ? "good" : "bad");
+    const staleMarker = stale
+      ? '<span class="warn" role="img" aria-label="Stale review version" title="This decision applies to a different plan version."> ⚠</span>'
+      : "";
 
-    return '<div class="history">' +
-      '<strong class="' + (approved ? "good" : "bad") + '">' +
+    return '<div class="history' + (stale ? ' stale' : '') + '">' +
+      '<strong class="' + statusClass + '">' +
         (approved ? "Approved" : "Rejected") +
-      '</strong>' +
+      '</strong>' + staleMarker +
       '<div class="muted">Reviewer: ' +
         safe(review.reviewed_by) +
         ' | ' + timestamp(review.created_at) +

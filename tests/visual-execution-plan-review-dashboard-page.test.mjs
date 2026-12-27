@@ -138,7 +138,21 @@ test("review dashboard rejects non-GET requests", async () => {
   );
 });
 
-console.log("Visual Execution Plan Review Dashboard tests passed.");
+
+test("review dashboard marks decisions without an explicit current-version match as stale", async () => {
+  const response =
+    await handleVisualExecutionPlanReviewDashboardPageRoute(
+      createRequest("/visual-execution-plan-review")
+    );
+
+  const html = await response.text();
+
+  assert.match(html, /review\.matchesCurrentPlan !== true/);
+  assert.match(html, /Stale review version/);
+  assert.match(html, /different plan version/);
+  assert.match(html, /history\.stale/);
+});
+\nconsole.log("Visual Execution Plan Review Dashboard tests passed.");
 console.log("Dashboard routing and security headers verified.");
 console.log("Owner review controls and token handling verified.");
 console.log("Generation, paid AI and publishing remain disabled.");
