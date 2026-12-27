@@ -10,10 +10,11 @@ This contract defines the next isolated implementation unit after the idempotenc
 2. Every child has a deterministic identity derived from the parent task ID, stage key, assigned agent role, task type, and contract version.
 3. Replaying the same fan-out request reuses the same child task and must not create a second child or second logical dispatch intent.
 4. Reusing a child idempotency key with a different immutable request fingerprint is a hard conflict. It must not silently reuse or overwrite the child.
-5. Child task insertion, append-only event insertion, outbox intent insertion, and the fenced parent stage/completion update must be one D1 atomic batch.
-6. If the parent lease is stale or expired, the batch must make no changes. The caller must treat this as a lost lease, not as a transient success.
-7. Outbox delivery is at-least-once. Dispatchers and consumers must deduplicate by stable event/dedupe identity.
-8. External side effects are never assumed safe to retry merely because task creation is idempotent. Unknown provider outcomes enter reconciliation.
+5. Child task insertion, append-only event insertion, outbox intent insertion, and the fenced parent stage transition must be one D1 atomic batch.
+6. Every outbox row must have a matching event row with the same event ID and task ID. A child outbox event is not eligible for delivery or dead-letter exhaustion while its correlated parent is not completed. The dispatcher must resolve the correlation ID as a canonical positive integer and fail closed for missing, malformed, non-canonical, mismatched, or unknown identities.
+7. If the parent lease is stale or expired, the batch must make no changes. The caller must treat this as a lost lease, not as a transient success.
+8. Outbox delivery is at-least-once. Dispatchers and consumers must deduplicate by stable event/dedupe identity.
+9. External side effects are never assumed safe to retry merely because task creation is idempotent. Unknown provider outcomes enter reconciliation.
 
 ## Transaction/batch design
 

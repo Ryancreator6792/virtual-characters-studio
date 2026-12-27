@@ -339,3 +339,161 @@ test("concurrent exhausted-outbox cleanup creates one audit event and one termin
   assert.equal(native.prepare("SELECT COUNT(*) AS count FROM agent_task_events WHERE event_type = ?").get("outbox_dead_lettered").count, 1);
   native.close();
 });
+
+
+function seedChildOutbox(native, { parentStatus = "processing", correlationId = "1", detailsJson = '{"parentTaskId":1}', attemptCount = 0 } = {}) {
+  native.prepare("UPDATE agent_tasks SET status = ? WHERE id = 1").run(parentStatus);
+  native.prepare("UPDATE agent_task_outbox SET delivery_state = 'delivered' WHERE event_id = 'evt_dispatch_test_0001'").run();
+  native.prepare(
+    "INSERT INTO agent_tasks (id, agent_role, task_type, input_data, status, priority, attempts, recovery_state) " +
+    "VALUES (2, 'production_manager', 'episode_shot_plan_create', '{}', 'queued', 5, 0, 'ready')"
+  ).run();
+  native.prepare(
+    "INSERT INTO agent_task_events (event_id, task_id, event_type, correlation_id, details_json) " +
+    "VALUES ('evt_child_dispatch_0001', 2, 'child_task_queued', ?, ?)"
+  ).run(correlationId, detailsJson);
+  native.prepare(
+    "INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at, attempt_count) " +
+    "VALUES ('evt_child_dispatch_0001', 2, 'dedupe-child-0001', 'agent_task_dispatch', '{\"schemaVersion\":\"1\"}', '2026-12-19T10:00:00.000Z', ?)"
+  ).run(attemptCount);
+}
+
+test("holds child outbox delivery until its correlated parent is completed", async () => {
+  const { native, db } = setup();
+  seedChildOutbox(native, { parentStatus: "processing", correlationId: "1" });
+
+  const blocked = await claimNextAgentTaskOutbox({
+    db,
+    now: "2026-12-19T10:00:00.000Z",
+    cryptoProvider: fixedCrypto
+  });
+  assert.equal(blocked, null);
+  const pending = native.prepare(
+    "SELECT delivery_state, attempt_count FROM agent_task_outbox WHERE event_id = 'evt_child_dispatch_0001'"
+  ).get();
+  assert.equal(pending.delivery_state, "pending");
+  assert.equal(pending.attempt_count, 0);
+
+  native.prepare("UPDATE agent_tasks SET status = 'completed', completed_at = ? WHERE id = 1")
+    .run("2026-12-19T10:00:01.000Z");
+  const released = await claimNextAgentTaskOutbox({
+    db,
+    now: "2026-12-19T10:00:02.000Z",
+    cryptoProvider: fixedCrypto
+  });
+  assert.equal(released.event_id, "evt_child_dispatch_0001");
+  assert.equal(released.task_id, 2);
+  assert.equal(released.attempt_count, 1);
+  native.close();
+});
+
+test("does not dead-letter an exhausted child event while its parent is still processing", async () => {
+  const { native, db } = setup();
+  seedChildOutbox(native, {
+    parentStatus: "processing",
+    correlationId: "1",
+    attemptCount: 8
+  });
+
+  const blocked = await claimNextAgentTaskOutbox({
+    db,
+    now: "2026-12-19T10:00:00.000Z",
+    maxAttempts: 8,
+    cryptoProvider: fixedCrypto
+  });
+  assert.equal(blocked, null);
+  let childOutbox = native.prepare(
+    "SELECT delivery_state, attempt_count FROM agent_task_outbox WHERE event_id = 'evt_child_dispatch_0001'"
+  ).get();
+  assert.equal(childOutbox.delivery_state, "pending");
+  assert.equal(childOutbox.attempt_count, 8);
+  assert.equal(
+    native.prepare("SELECT status FROM agent_tasks WHERE id = 2").get().status,
+    "queued"
+  );
+
+  native.prepare("UPDATE agent_tasks SET status = 'completed', completed_at = ? WHERE id = 1")
+    .run("2026-12-19T10:00:01.000Z");
+  const afterParentCompletion = await claimNextAgentTaskOutbox({
+    db,
+    now: "2026-12-19T10:00:02.000Z",
+    maxAttempts: 8,
+    cryptoProvider: fixedCrypto
+  });
+  assert.equal(afterParentCompletion, null);
+  childOutbox = native.prepare(
+    "SELECT delivery_state, attempt_count FROM agent_task_outbox WHERE event_id = 'evt_child_dispatch_0001'"
+  ).get();
+  assert.equal(childOutbox.delivery_state, "dead_letter");
+  assert.equal(childOutbox.attempt_count, 8);
+  assert.equal(
+    native.prepare("SELECT status, recovery_state FROM agent_tasks WHERE id = 2").get().status,
+    "failed"
+  );
+  assert.equal(
+    native.prepare("SELECT COUNT(*) AS count FROM agent_task_events WHERE event_type = 'outbox_dead_lettered'").get().count,
+    1
+  );
+  native.close();
+});
+
+test("malformed or missing child-parent correlation identities fail closed", async () => {
+  for (const candidate of [
+    { correlationId: null },
+    { correlationId: "" },
+    { correlationId: "not-a-task-id" },
+    { correlationId: "01" },
+    { correlationId: "999" },
+    { correlationId: "1", detailsJson: '{"parentTaskId":2}' },
+    { correlationId: "1", detailsJson: "{not-json" }
+  ]) {
+    const { native, db } = setup();
+    seedChildOutbox(native, { parentStatus: "completed", ...candidate });
+
+    const claimed = await claimNextAgentTaskOutbox({
+      db,
+      now: "2026-12-19T10:00:00.000Z",
+      cryptoProvider: fixedCrypto
+    });
+    assert.equal(claimed, null, String(candidate.correlationId));
+    assert.equal(
+      native.prepare("SELECT delivery_state FROM agent_task_outbox WHERE event_id = 'evt_child_dispatch_0001'").get().delivery_state,
+      "pending"
+    );
+    native.close();
+  }
+});
+
+
+test("schema rejects outbox rows without matching event provenance", async () => {
+  const { native } = setup();
+  assert.throws(() => native.prepare(
+    "INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) " +
+    "VALUES ('evt_orphan_outbox_0001', 1, 'dedupe-orphan-0001', 'agent_task_dispatch', '{\"schemaVersion\":\"1\"}', '2026-12-19T10:00:00.000Z')"
+  ).run(), /FOREIGN KEY constraint failed/);
+  native.close();
+});
+
+test("child event and outbox task IDs must match before dispatch", async () => {
+  const { native, db } = setup();
+  seedChildOutbox(native, { parentStatus: "completed", correlationId: "1" });
+  native.prepare(
+    "INSERT INTO agent_tasks (id, agent_role, task_type, input_data, status, priority, attempts, recovery_state) " +
+    "VALUES (3, 'production_manager', 'episode_shot_plan_create', '{}', 'queued', 5, 0, 'ready')"
+  ).run();
+  native.prepare(
+    "UPDATE agent_task_outbox SET task_id = 3 WHERE event_id = 'evt_child_dispatch_0001'"
+  ).run();
+
+  const claimed = await claimNextAgentTaskOutbox({
+    db,
+    now: "2026-12-19T10:00:00.000Z",
+    cryptoProvider: fixedCrypto
+  });
+  assert.equal(claimed, null);
+  assert.equal(
+    native.prepare("SELECT delivery_state FROM agent_task_outbox WHERE event_id = 'evt_child_dispatch_0001'").get().delivery_state,
+    "pending"
+  );
+  native.close();
+});
