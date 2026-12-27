@@ -444,7 +444,8 @@ test("malformed or missing child-parent correlation identities fail closed", asy
     { correlationId: "not-a-task-id" },
     { correlationId: "01" },
     { correlationId: "999" },
-    { correlationId: "1", detailsJson: '{"parentTaskId":2}' }
+    { correlationId: "1", detailsJson: '{"parentTaskId":2}' },
+    { correlationId: "1", detailsJson: "{not-json" }
   ]) {
     const { native, db } = setup();
     seedChildOutbox(native, { parentStatus: "completed", ...candidate });
@@ -476,6 +477,27 @@ test("outbox rows without matching event and task provenance are not claimable",
   assert.equal(claimed, null);
   assert.equal(
     native.prepare("SELECT delivery_state FROM agent_task_outbox WHERE event_id = 'evt_dispatch_test_0001'").get().delivery_state,
+    "pending"
+  );
+  native.close();
+});
+
+
+test("child event and outbox task IDs must match before dispatch", async () => {
+  const { native, db } = setup();
+  seedChildOutbox(native, { parentStatus: "completed", correlationId: "1" });
+  native.prepare(
+    "UPDATE agent_task_outbox SET task_id = 3 WHERE event_id = 'evt_child_dispatch_0001'"
+  ).run();
+
+  const claimed = await claimNextAgentTaskOutbox({
+    db,
+    now: "2026-12-19T10:00:00.000Z",
+    cryptoProvider: fixedCrypto
+  });
+  assert.equal(claimed, null);
+  assert.equal(
+    native.prepare("SELECT delivery_state FROM agent_task_outbox WHERE event_id = 'evt_child_dispatch_0001'").get().delivery_state,
     "pending"
   );
   native.close();
