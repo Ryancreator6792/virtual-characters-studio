@@ -15,6 +15,14 @@ import {
 } from "./agent-task-durable-allowlist.js";
 
 import {
+  planAtomicAgentTaskFanOut
+} from "./agent-task-fanout-planner.js";
+
+import {
+  commitAtomicAgentTaskFanOut
+} from "./agent-task-atomic-fanout-store.js";
+
+import {
   prepareAgentTaskEffect,
   transitionAgentTaskEffect,
   listAgentTaskEffects
@@ -88,6 +96,54 @@ function validLease(lease) {
   );
 }
 
+function createOutlineScreenplayFanOutCapability({ db, task, leaseIdentity, clock }) {
+  let committed = false;
+
+  return async ({ outline } = {}) => {
+    if (committed) {
+      return { committed: true, childCount: 1, reused: true };
+    }
+    if (
+      task?.taskType !== "episode_outline_draft" ||
+      task?.agentId !== "scriptwriter" ||
+      !outline ||
+      typeof outline !== "object" ||
+      Array.isArray(outline) ||
+      outline.documentType !== "episode_outline" ||
+      outline.schemaVersion !== "1.1.0"
+    ) {
+      throw new Error("A valid Scriptwriter outline is required for durable screenplay fan-out.");
+    }
+
+    const plan = await planAtomicAgentTaskFanOut({
+      parentTask: task,
+      creatorAgentId: "production_manager",
+      leaseToken: leaseIdentity.leaseToken,
+      leaseGeneration: leaseIdentity.leaseGeneration,
+      stageKey: "outline-screenplay",
+      stageVersion: "1",
+      contractVersion: "1",
+      children: [{
+        agentId: "scriptwriter",
+        taskType: "episode_screenplay_template_draft",
+        inputData: { outline },
+        priority: task.priority
+      }]
+    });
+
+    const result = await commitAtomicAgentTaskFanOut({
+      db,
+      plan,
+      now: clock()
+    });
+    if (result?.committed !== true || !Array.isArray(result.children) || result.children.length !== 1) {
+      throw new Error("Durable Scriptwriter screenplay fan-out did not commit exactly one child.");
+    }
+    committed = true;
+    return { committed: true, childCount: 1 };
+  };
+}
+
 function createEffectJournalContext({ db, leaseIdentity, clock }) {
   const transition = (effectId, expectedState, nextState, extra = {}) =>
     transitionAgentTaskEffect({
@@ -132,9 +188,9 @@ function createEffectJournalContext({ db, leaseIdentity, clock }) {
 /**
  * Runs one explicitly allowlisted task under a durable, fenced D1 lease.
  *
- * This module is deliberately not connected to the HTTP task runner or a Queue.
- * The caller supplies a trusted server-side task loader and handler registry.
- * Lease credentials remain inside closures and are never passed to handlers.
+ * This module is deliberately not connected to a public HTTP route or a Queue
+ * producer. The caller supplies a trusted server-side task loader and handler
+ * registry. Lease credentials remain inside closures and are never passed to handlers.
  */
 export async function runAllowlistedDurableAgentTask({
   db,
@@ -327,7 +383,17 @@ export async function runAllowlistedDurableAgentTask({
         stageVersion,
         checkpoint,
         now: clock()
-      })
+      }),
+    ...(existingTask.taskType === "episode_outline_draft"
+      ? {
+          enqueueScreenplayFromOutline: createOutlineScreenplayFanOutCapability({
+            db,
+            task: withoutLeaseMetadata(claim.task),
+            leaseIdentity,
+            clock
+          })
+        }
+      : {})
   };
 
   try {
