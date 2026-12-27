@@ -39,7 +39,8 @@ function createEvidence(overrides = {}) {
       completed: true, method: "wrangler_d1_execute_remote_sql_file",
       sourceDatabaseId: source.id, targetDatabaseId: target.id, targetDatabaseName: target.name,
       queriesProcessed: 25, rowsRead: 120, rowsWritten: 118, bookmarkBefore: "00000001-00000000-0000514c",
-      bookmarkAfter: "00000008-00000006-0000514d"
+      bookmarkAfter: "00000008-00000006-0000514d",
+      startedAt: "2026-12-26T10:00:00.000Z", completedAt: "2026-12-26T10:01:00.000Z"
     },
     comparison: {
       schemaMatched: true, sourceSchemaSha256: "b".repeat(64), targetSchemaSha256: "b".repeat(64),
