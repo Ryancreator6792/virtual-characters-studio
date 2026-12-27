@@ -13,7 +13,7 @@ function fixture(overrides = {}) {
   const targetBytes = Buffer.from("target sql export");
   const metadataHash = sha(metadataBytes);
   const preflight = { databaseName: target.name, databaseId: target.id, identityAssurance: "wrangler_info_verified", observedAt: "2026-12-27T10:00:00.000Z", readOnly: true, userTableCount: 0, querySha256: "a".repeat(64) };
-  const metadata = { schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-package-01", environment: "non-production", sourceDatabase: source, targetDatabase: target };
+  const metadata = { schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-package-01", environment: "non-production", sourceDatabase: source, targetDatabase: target, targetPreflight: { ...preflight, query: "SELECT 1" } };
   const plan = {
     schemaVersion: "1.0.0", planType: "nonprod-d1-independent-restore-operator-plan",
     rehearsalId: metadata.rehearsalId, environment: "non-production", assurance: "operator_preflight_only",
@@ -143,4 +143,16 @@ test("rejects metadata artifact size drift even when its digest is unchanged", (
   const value = fixture();
   value.evidence.metadataArtifact.sizeBytes += 1;
   assert.throws(() => validatePackage(value), /metadata_fingerprint_mismatch/);
+});
+
+test("rejects metadata whose target preflight query differs from the validated reports", () => {
+  const value = fixture();
+  value.metadata.targetPreflight.query = "SELECT 1";
+  assert.throws(() => validatePackage(value), /metadata_preflight_mismatch/);
+});
+
+test("rejects a source region mismatch across the operator plan", () => {
+  const value = fixture();
+  value.plan.sourceDatabase = { ...source, region: "WEUR" };
+  assert.throws(() => validatePackage(value), /operator_plan_mismatch/);
 });

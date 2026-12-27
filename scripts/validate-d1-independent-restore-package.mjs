@@ -77,6 +77,16 @@ function validatePackage(input) {
   const target = metadata.targetDatabase;
   if (!validateDatabase(source) || !validateDatabase(target) ||
       source.id === target.id || source.name === target.name) throw new Error("database_identity_invalid");
+  const metadataPreflight = metadata.targetPreflight;
+  if (!isRecord(metadataPreflight) || metadataPreflight.databaseId !== target.id ||
+      metadataPreflight.databaseName !== target.name ||
+      metadataPreflight.identityAssurance !== "wrangler_info_verified" ||
+      metadataPreflight.readOnly !== true || metadataPreflight.userTableCount !== 0 ||
+      typeof metadataPreflight.query !== "string" ||
+      !requireDigest(digest(Buffer.from(metadataPreflight.query, "utf8"))) ||
+      !Number.isFinite(Date.parse(metadataPreflight.observedAt))) {
+    throw new Error("metadata_preflight_mismatch");
+  }
 
   const metadataArtifact = artifacts.metadata;
   if (!isRecord(metadataArtifact) || !requireDigest(metadataArtifact.sha256) ||
@@ -97,12 +107,14 @@ function validatePackage(input) {
       plan.executionPolicy?.remoteMutationsPerformed !== false ||
       plan.executionPolicy?.explicitApprovalRequiredBeforeRemoteExecution !== true ||
       plan.executionPolicy?.targetRestoreIsDestructive !== true ||
-      plan.sourceDatabase?.id !== source.id || plan.sourceDatabase?.name !== source.name ||
-      plan.targetDatabase?.id !== target.id || plan.targetDatabase?.name !== target.name ||
+      plan.sourceDatabase?.id !== source.id || plan.sourceDatabase?.name !== source.name || plan.sourceDatabase?.region !== source.region ||
+      plan.targetDatabase?.id !== target.id || plan.targetDatabase?.name !== target.name || plan.targetDatabase?.region !== target.region ||
       plan.targetPreflight?.databaseId !== target.id ||
       plan.targetPreflight?.databaseName !== target.name ||
       plan.targetPreflight?.readOnly !== true || plan.targetPreflight?.userTableCount !== 0 ||
       plan.targetPreflight?.querySha256 !== preflightReport.targetPreflight?.querySha256 ||
+      plan.targetPreflight?.querySha256 !== digest(Buffer.from(metadataPreflight.query, "utf8")) ||
+      Date.parse(metadataPreflight.observedAt) !== Date.parse(plan.targetPreflight?.observedAt) ||
       Date.parse(plan.targetPreflight?.observedAt) !== Date.parse(preflightReport.targetPreflight?.observedAt)) {
     throw new Error("operator_plan_mismatch");
   }
@@ -118,7 +130,10 @@ function validatePackage(input) {
       preflightReport.executionPolicy?.explicitApprovalRequiredForRemoteRestore !== true ||
       preflightReport.targetDatabase?.id !== target.id ||
       preflightReport.targetDatabase?.name !== target.name ||
+      preflightReport.targetDatabase?.region !== target.region ||
       preflightReport.sourceDatabase?.id !== source.id ||
+      preflightReport.sourceDatabase?.name !== source.name ||
+      preflightReport.sourceDatabase?.region !== source.region ||
       preflightReport.targetPreflight?.databaseId !== target.id ||
       preflightReport.targetPreflight?.databaseName !== target.name ||
       preflightReport.targetPreflight?.readOnly !== true ||
@@ -134,14 +149,18 @@ function validatePackage(input) {
       evidence.profile !== "durable-task" ||
       evidence.sourceDatabase?.id !== source.id ||
       evidence.sourceDatabase?.name !== source.name ||
+      evidence.sourceDatabase?.region !== source.region ||
       evidence.targetDatabase?.id !== target.id ||
       evidence.targetDatabase?.name !== target.name ||
+      evidence.targetDatabase?.region !== target.region ||
       evidence.targetPreflight?.databaseId !== target.id ||
       evidence.targetPreflight?.databaseName !== target.name ||
       evidence.targetPreflight?.identityAssurance !== "wrangler_info_verified" ||
       evidence.targetPreflight?.readOnly !== true ||
       evidence.targetPreflight?.userTableCount !== 0 ||
       evidence.targetPreflight?.querySha256 !== preflightReport.targetPreflight.querySha256 ||
+      evidence.targetPreflight?.querySha256 !== digest(Buffer.from(metadataPreflight.query, "utf8")) ||
+      Date.parse(evidence.targetPreflight?.observedAt) !== Date.parse(metadataPreflight.observedAt) ||
       Date.parse(evidence.targetPreflight?.observedAt) !== Date.parse(preflightReport.targetPreflight.observedAt)) {
     throw new Error("restore_evidence_mismatch");
   }
