@@ -18,7 +18,7 @@ Prepare a separate Cloudflare Worker entrypoint for the already-provisioned Nonp
 - No Queue producer binding is configured; this Worker cannot enqueue tasks through a producer binding.
 - No routes, public hostname, AI binding, R2 binding, secrets, or Production identifiers are configured.
 - Queue batch handling is delegated to the fixed trusted executor and its read-only System Observer allowlist.
-- Malformed/untrusted envelopes are acknowledged without D1 access and do not trigger recovery.
+- Malformed/untrusted envelopes are acknowledged without inbox reservation and do not trigger recovery; a syntactically valid envelope must also match the persisted outbox identity before it can trigger recovery.
 - After a batch containing a valid dispatch envelope is durably handled, the Worker runs one bounded recovery pass (maximum 10 candidates by default). Expired leases are classified into retry_wait; a later valid Queue event may execute a due retry through the same private allowlist and atomic lease claim.
 - Recovery failures are reported with a stable reason and do not reverse or duplicate the Queue batch's already committed inbox disposition.
 
