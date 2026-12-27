@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
+import { EMPTY_TARGET_QUERY } from "./validate-d1-independent-target-preflight.mjs";
 import { fileURLToPath } from "node:url";
 import { hasCompleteMigrationLedger } from "./d1-required-migration-ledger.mjs";
 
 const MAX_EVIDENCE_BYTES = 1024 * 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
+const TARGET_PREFLIGHT_QUERY_SHA256 = crypto.createHash("sha256").update(EMPTY_TARGET_QUERY).digest("hex");
 const REQUIRED_INVARIANTS = Object.freeze([
   "legacy_processing_rows_not_reclaimed", "lease_metadata_consistent",
   "effect_event_identity_consistent", "outbox_event_identity_consistent"
@@ -79,9 +82,10 @@ function validateEvidence(evidence) {
   const restore = evidence.restore;
   const preflight = evidence.targetPreflight;
   if (!isRecord(preflight) || preflight.databaseId !== target.id ||
-      preflight.databaseName !== target.name || preflight.readOnly !== true ||
-      preflight.userTableCount !== 0 ||
-      !SHA256_PATTERN.test(String(preflight.querySha256 || "")) ||
+      preflight.databaseName !== target.name ||
+      preflight.identityAssurance !== "wrangler_info_verified" ||
+      preflight.readOnly !== true || preflight.userTableCount !== 0 ||
+      preflight.querySha256 !== TARGET_PREFLIGHT_QUERY_SHA256 ||
       typeof preflight.observedAt !== "string" ||
       !/(?:Z|[+-]\d{2}:\d{2})$/.test(preflight.observedAt) ||
       !Number.isFinite(Date.parse(preflight.observedAt))) return "invalid_target_preflight";

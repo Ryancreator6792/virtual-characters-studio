@@ -93,7 +93,7 @@ The collector imports both exports into separate in-memory SQLite databases and 
 - SQLite integrity and foreign-key checks.
 - Selected read-only invariants: legacy processing rows remain unreclaimed; lease metadata is internally consistent; effect-event/task identity matches; and outbox/event/task identity matches.
 
-It rejects differences, incomplete migration ledgers, and invariant violations before writing an evidence manifest. It records separate source and target export SHA-256 fingerprints and byte sizes, a SHA-256 fingerprint and byte size for the operator metadata file, the target-preflight identity/query fingerprint and observation time, restore start/completion timestamps, and the exact four invariant counts. The structural validator binds each export fingerprint to its corresponding artifact record. These digests improve evidence traceability but do not authenticate the operator or remote Cloudflare actions. It does not copy row values into the manifest.
+It rejects differences, incomplete migration ledgers, and invariant violations before writing an evidence manifest. It records separate source and target export SHA-256 fingerprints and byte sizes, a SHA-256 fingerprint and byte size for the operator metadata file, the target-preflight identity assurance/query fingerprint and observation time, restore start/completion timestamps, and the exact four invariant counts. The structural validator independently requires the target-preflight identity assurance marker and recomputes the canonical empty-target query SHA-256; a merely well-formed but unrelated digest is rejected. It also binds each export fingerprint to its corresponding artifact record. These digests improve evidence traceability but do not authenticate the operator or remote Cloudflare actions. It does not copy row values into the manifest.
 
 Then run the existing structural gate:
 
@@ -108,7 +108,7 @@ node scripts/validate-d1-independent-restore-evidence.mjs \
 1. Source and target are both Non-Production; Wrangler identity evidence is recorded for each; UUIDs and names differ.
 2. A remote D1 export is recorded with SHA-256 and byte length; the full durable-task profile is used.
 3. The recorded restore completes against the independent target; command counters and before/after bookmarks are retained.
-4. The target-empty preflight is bound to the exact target UUID/name, uses the canonical read-only query, reports zero user tables, and is no older than 15 minutes when the plan is generated; the query is repeated immediately before restore.
+4. The target-empty preflight is bound to the exact target UUID/name with `wrangler_info_verified` identity assurance, uses the canonical read-only query whose SHA-256 is independently recomputed by the structural validator, reports zero user tables, and is no older than 15 minutes at restore start; the query is repeated immediately before restore.
 5. Normalized source and target schema fingerprints match.
 6. Both ordered migration ledgers exactly match the canonical 17-migration contract.
 7. Aggregate row counts match for every required durable-task table.
