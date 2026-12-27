@@ -51,10 +51,6 @@ function readFile(filePath, maxBytes) {
   return fs.readFileSync(filePath);
 }
 
-function readJson(filePath) {
-  return JSON.parse(readFile(filePath, MAX_JSON_BYTES).toString("utf8"));
-}
-
 function validateDatabase(database) {
   return isRecord(database) && typeof database.name === "string" &&
     /^[A-Za-z0-9._-]{1,128}$/.test(database.name) &&
