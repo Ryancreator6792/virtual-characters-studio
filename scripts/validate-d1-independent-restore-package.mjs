@@ -83,7 +83,10 @@ function validatePackage(input) {
       metadataArtifact.sha256 !== plan.metadataArtifact?.sha256 ||
       metadataArtifact.sha256 !== preflightReport.metadataArtifact?.sha256 ||
       metadataArtifact.sha256 !== evidence.metadataArtifact?.sha256 ||
-      !Number.isSafeInteger(metadataArtifact.sizeBytes) || metadataArtifact.sizeBytes < 1) {
+      !Number.isSafeInteger(metadataArtifact.sizeBytes) || metadataArtifact.sizeBytes < 1 ||
+      metadataArtifact.sizeBytes !== plan.metadataArtifact?.sizeBytes ||
+      metadataArtifact.sizeBytes !== preflightReport.metadataArtifact?.sizeBytes ||
+      metadataArtifact.sizeBytes !== evidence.metadataArtifact?.sizeBytes) {
     throw new Error("metadata_fingerprint_mismatch");
   }
 
@@ -100,7 +103,7 @@ function validatePackage(input) {
       plan.targetPreflight?.databaseName !== target.name ||
       plan.targetPreflight?.readOnly !== true || plan.targetPreflight?.userTableCount !== 0 ||
       plan.targetPreflight?.querySha256 !== preflightReport.targetPreflight?.querySha256 ||
-      plan.targetPreflight?.observedAt !== preflightReport.targetPreflight?.observedAt) {
+      Date.parse(plan.targetPreflight?.observedAt) !== Date.parse(preflightReport.targetPreflight?.observedAt)) {
     throw new Error("operator_plan_mismatch");
   }
 
@@ -139,7 +142,7 @@ function validatePackage(input) {
       evidence.targetPreflight?.readOnly !== true ||
       evidence.targetPreflight?.userTableCount !== 0 ||
       evidence.targetPreflight?.querySha256 !== preflightReport.targetPreflight.querySha256 ||
-      evidence.targetPreflight?.observedAt !== preflightReport.targetPreflight.observedAt) {
+      Date.parse(evidence.targetPreflight?.observedAt) !== Date.parse(preflightReport.targetPreflight.observedAt)) {
     throw new Error("restore_evidence_mismatch");
   }
 

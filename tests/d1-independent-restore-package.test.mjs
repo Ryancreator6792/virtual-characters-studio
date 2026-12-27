@@ -132,3 +132,15 @@ test("rejects missing package components without throwing an unclassified runtim
   value.plan = null;
   assert.throws(() => validatePackage(value), /package_components_invalid/);
 });
+
+test("accepts equivalent timezone-offset timestamps across preflight reports", () => {
+  const value = fixture();
+  value.preflightReport.targetPreflight.observedAt = "2026-12-27T13:00:00.000+03:00";
+  assert.equal(validatePackage(value).verification.preflightEvidenceMatchedAcrossReports, true);
+});
+
+test("rejects metadata artifact size drift even when its digest is unchanged", () => {
+  const value = fixture();
+  value.evidence.metadataArtifact.sizeBytes += 1;
+  assert.throws(() => validatePackage(value), /metadata_fingerprint_mismatch/);
+});
