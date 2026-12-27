@@ -80,7 +80,7 @@ function setup({ agentId = "system_observer", taskType = "task_queue_summary" } 
 
 const fixedNow = "2026-12-19T12:00:00.000Z";
 
-test("durable executor uses the single read-only System Observer allowlist", () => {
+test("durable executor exposes only the bounded Observer and Scriptwriter allowlist", () => {
   const expected = [
     { taskType: "system_health_check", agentId: "system_observer" },
     { taskType: "agent_registry_snapshot", agentId: "system_observer" },
@@ -247,7 +247,7 @@ test("invalid persisted checkpoint metadata is quarantined before handler execut
 });
 
 test("does not claim a task type outside the durable allowlist", async () => {
-  const { native, db, loadTask } = setup({ agentId: "scriptwriter", taskType: "episode_outline_draft" });
+  const { native, db, loadTask } = setup({ agentId: "scriptwriter", taskType: "episode_screenplay_generate" });
   const result = await runAllowlistedDurableAgentTask({
     db,
     taskId: 1,
@@ -307,15 +307,15 @@ test("agent mismatch is rejected before a durable lease is claimed", async () =>
 });
 
 test("revalidates the claimed database task type before invoking a handler", async () => {
-  const { native, db, loadTask } = setup({ agentId: "system_observer", taskType: "episode_outline_draft" });
+  const { native, db, loadTask } = setup({ agentId: "scriptwriter", taskType: "episode_outline_draft" });
   let handlerCalled = false;
   const result = await runAllowlistedDurableAgentTask({
     db,
     taskId: 1,
-    agentId: "system_observer",
-    loadTask: async args => ({ ...(await loadTask(args)), taskType: "task_queue_summary" }),
+    agentId: "scriptwriter",
+    loadTask: async args => ({ ...(await loadTask(args)), taskType: "episode_screenplay_template_draft" }),
     handlers: {
-      task_queue_summary: async () => {
+      episode_screenplay_template_draft: async () => {
         handlerCalled = true;
         return { queued: 0 };
       }
