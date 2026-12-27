@@ -232,3 +232,35 @@ test("independently rejects restore evidence with a stale target preflight", () 
   value.evidence.restore.completedAt = "2026-12-27T10:21:00.000Z";
   assert.throws(() => validatePackage(value), /restore_evidence_invalid_restore_execution/);
 });
+
+test("canonical package fingerprint rejects incomplete artifact inventories", () => {
+  const value = fixture().artifacts;
+  delete value.evidenceValidation;
+  assert.throws(() => computePackageFingerprint(value), /artifact_inventory_invalid/);
+});
+
+test("canonical package fingerprint rejects unexpected artifact inventory keys", () => {
+  const value = { ...fixture().artifacts, extra: { sha256: "a".repeat(64), sizeBytes: 1, fileName: "extra.bin" } };
+  assert.throws(() => computePackageFingerprint(value), /artifact_inventory_invalid/);
+});
+
+test("canonical package fingerprint rejects duplicate retained basenames", () => {
+  const value = fixture().artifacts;
+  value.targetExport.fileName = value.sourceExport.fileName;
+  assert.throws(() => computePackageFingerprint(value), /artifact_inventory_invalid/);
+});
+
+test("canonical package fingerprint rejects path-like artifact names", () => {
+  const value = fixture().artifacts;
+  value.sourceExport.fileName = "../source.sql";
+  assert.throws(() => computePackageFingerprint(value), /artifact_inventory_invalid/);
+});
+
+test("canonical package fingerprint rejects invalid digest and byte-size metadata", () => {
+  const invalidDigest = fixture().artifacts;
+  invalidDigest.plan.sha256 = "not-a-digest";
+  assert.throws(() => computePackageFingerprint(invalidDigest), /artifact_inventory_invalid/);
+  const invalidSize = fixture().artifacts;
+  invalidSize.plan.sizeBytes = 0;
+  assert.throws(() => computePackageFingerprint(invalidSize), /artifact_inventory_invalid/);
+});
