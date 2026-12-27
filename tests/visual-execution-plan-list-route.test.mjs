@@ -253,7 +253,8 @@ test("list route returns valid completed execution plans", async () => {
     totalAssets: 8,
     reviewOnly: true,
     generationEnabled: false,
-    paidGenerationEnabled: false
+    paidGenerationEnabled: false,
+    reviewStatus: "pending"
   });
 
   assert.equal(body.readOnly, true);
