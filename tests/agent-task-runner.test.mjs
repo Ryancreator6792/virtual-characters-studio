@@ -322,9 +322,9 @@ test("durable executor mode fails closed instead of falling back to legacy execu
   const created = await createAgentTask({
     db,
     creatorAgentId: "production_manager",
-    agentId: "scriptwriter",
-    taskType: "episode_outline_draft",
-    inputData: { topic: "Durable execution boundary test" }
+    agentId: "production_manager",
+    taskType: "episode_shot_plan_create",
+    inputData: { sourceScreenplayTaskId: 999 }
   });
   let aiCalls = 0;
 
@@ -340,7 +340,7 @@ test("durable executor mode fails closed instead of falling back to legacy execu
       }
     },
     taskId: created.task.id,
-    agentId: "scriptwriter"
+    agentId: "production_manager"
   });
 
   assert.equal(result.executed, false);
