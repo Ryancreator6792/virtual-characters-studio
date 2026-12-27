@@ -16,7 +16,7 @@ Retain the exact files from one rehearsal:
 - Independent restore evidence manifest.
 - Structural validation report for that evidence manifest.
 
-All seven inputs must describe the same rehearsal ID and exact source/target database identities. The metadata file SHA-256 and byte size must agree across the plan, preflight report, and restore evidence. The source and target SQL export fingerprints must match the artifact records in the restore evidence.
+All seven inputs must describe the same rehearsal ID and exact source/target database identities. The metadata file SHA-256 and byte size must agree across the plan, preflight report, and restore evidence. The source and target SQL export fingerprints must match the artifact records in the restore evidence. The evidence validator also requires the source and target table-count objects to contain exactly the canonical required durable-task table keys, with non-negative safe-integer counts and equal values; omitted or unexpected keys are rejected.
 
 ## Local package validation
 

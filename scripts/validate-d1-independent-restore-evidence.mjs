@@ -116,12 +116,18 @@ function validateEvidence(evidence) {
       JSON.stringify(comparison.sourceMigrationLedger) !== JSON.stringify(comparison.targetMigrationLedger)) {
     return "migration_ledger_mismatch";
   }
-  if (!isRecord(comparison.sourceTableCounts) || !isRecord(comparison.targetTableCounts)) return "table_count_comparison_failed";
+  const expectedTableCountKeys = [...REQUIRED_TABLES].sort();
+  const hasExactTableCountInventory = counts => isRecord(counts) &&
+    Object.keys(counts).sort().length === expectedTableCountKeys.length &&
+    expectedTableCountKeys.every((tableName, index) =>
+      Object.keys(counts).sort()[index] === tableName &&
+      Number.isSafeInteger(counts[tableName]) && counts[tableName] >= 0);
+  if (!hasExactTableCountInventory(comparison.sourceTableCounts) ||
+      !hasExactTableCountInventory(comparison.targetTableCounts)) return "table_count_comparison_failed";
   for (const tableName of REQUIRED_TABLES) {
-    const sourceCount = comparison.sourceTableCounts[tableName];
-    const targetCount = comparison.targetTableCounts[tableName];
-    if (!Number.isSafeInteger(sourceCount) || sourceCount < 0 ||
-        !Number.isSafeInteger(targetCount) || targetCount !== sourceCount) return "table_count_comparison_failed";
+    if (comparison.sourceTableCounts[tableName] !== comparison.targetTableCounts[tableName]) {
+      return "table_count_comparison_failed";
+    }
   }
   if (comparison.sourceIntegrityCheck !== "ok" || comparison.targetIntegrityCheck !== "ok" ||
       !Number.isSafeInteger(comparison.sourceForeignKeyViolationCount) || comparison.sourceForeignKeyViolationCount !== 0 ||
