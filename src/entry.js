@@ -32,6 +32,7 @@ import { handleOwnerManualResumeAuthorizationRoute, handleOwnerManualResumeAutho
 import { handleOwnerManualResumeCommitRoute } from "./companion/owner-manual-resume-commit-route.js";
 import { handleOwnerCompanionOverviewRoute } from "./companion/owner-companion-overview-route.js";
 import { handleOwnerRecoveryInspectionRoute } from "./companion/owner-recovery-inspection-route.js";
+import { handleOwnerManualResumePreflightRoute } from "./companion/owner-manual-resume-preflight-route.js";
 import { handleOwnerCompanionPermissionsRoute } from "./companion/owner-companion-permissions-route.js";
 import { handleOwnerCompanionProjectMetadataRoute } from "./companion/owner-companion-project-metadata-route.js";
 import { handleOwnerCompanionCharacterProfileRoute } from "./companion/owner-companion-character-profile-route.js";
@@ -438,6 +439,15 @@ export default {
     );
     if (ownerRecoveryInspectionResponse) {
       return ownerRecoveryInspectionResponse;
+    }
+
+    const ownerManualResumePreflightResponse = await handleOwnerManualResumePreflightRoute(
+      request,
+      env,
+      ctx?.access
+    );
+    if (ownerManualResumePreflightResponse) {
+      return ownerManualResumePreflightResponse;
     }
 
     const ownerCompanionPermissionsResponse =
