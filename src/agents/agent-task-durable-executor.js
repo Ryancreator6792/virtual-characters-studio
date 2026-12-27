@@ -536,7 +536,7 @@ export async function runAllowlistedDurableAgentTask({
       now: clock()
     });
     return { executed: true, task: withoutLeaseMetadata(completed.task) };
-  } catch {
+  } catch (error) {
     try {
       // A dispatch intent without an authoritative terminal provider result is
       // ambiguous. Normalize it before quarantining the task; if lease fencing
@@ -574,6 +574,7 @@ export async function runAllowlistedDurableAgentTask({
         executed: false,
         failed: true,
         reason: "task_requires_reconciliation",
+        diagnostic: error instanceof Error ? error.message : "unknown_executor_error",
         task: withoutLeaseMetadata(failed.task)
       };
     } catch {
