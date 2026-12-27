@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { EMPTY_TARGET_QUERY } from "./validate-d1-independent-target-preflight.mjs";
 
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_SQL_BYTES = 128 * 1024 * 1024;
@@ -82,7 +83,7 @@ function validatePackage(input) {
       metadataPreflight.databaseName !== target.name ||
       metadataPreflight.identityAssurance !== "wrangler_info_verified" ||
       metadataPreflight.readOnly !== true || metadataPreflight.userTableCount !== 0 ||
-      typeof metadataPreflight.query !== "string" || metadataPreflight.query.length < 1 ||
+      metadataPreflight.query !== EMPTY_TARGET_QUERY ||
       !Number.isFinite(Date.parse(metadataPreflight.observedAt))) {
     throw new Error("metadata_preflight_mismatch");
   }
