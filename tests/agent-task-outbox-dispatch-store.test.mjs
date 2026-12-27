@@ -454,7 +454,7 @@ test("malformed or missing child-parent correlation identities fail closed", asy
       now: "2026-12-19T10:00:00.000Z",
       cryptoProvider: fixedCrypto
     });
-    assert.equal(claimed, null, String(correlationId));
+    assert.equal(claimed, null, String(candidate.correlationId));
     assert.equal(
       native.prepare("SELECT delivery_state FROM agent_task_outbox WHERE event_id = 'evt_child_dispatch_0001'").get().delivery_state,
       "pending"
