@@ -20,6 +20,33 @@ function createLeaseToken(cryptoProvider) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * Child fan-out events remain ineligible until their correlated parent task
+ * has reached completed. Malformed or missing parent identities fail closed.
+ */
+function parentCompletionEligibilitySql(outboxAlias) {
+  return `(
+    NOT EXISTS (
+      SELECT 1 FROM agent_task_events AS child_event
+      WHERE child_event.event_id = ${outboxAlias}.event_id
+        AND child_event.event_type = 'child_task_queued'
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM agent_task_events AS child_event
+      INNER JOIN agent_tasks AS parent
+        ON parent.id = CAST(child_event.correlation_id AS INTEGER)
+      WHERE child_event.event_id = ${outboxAlias}.event_id
+        AND child_event.event_type = 'child_task_queued'
+        AND child_event.correlation_id IS NOT NULL
+        AND child_event.correlation_id <> ''
+        AND child_event.correlation_id NOT GLOB '*[^0-9]*'
+        AND CAST(parent.id AS TEXT) = child_event.correlation_id
+        AND parent.status = 'completed'
+    )
+  )`;
+}
+
 async function createDeadLetterEventId(eventId, cryptoProvider) {
   if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
     throw new Error("A cryptographic digest source is required for dead-letter audit identity.");
@@ -68,11 +95,12 @@ async function deadLetterExhaustedOutbox({ db, now, maxAttempts, cryptoProvider,
   let processed = 0;
   for (let index = 0; index < limit; index += 1) {
     const candidate = await db.prepare(
-      "SELECT event_id, attempt_count FROM agent_task_outbox " +
-      "WHERE attempt_count >= ? AND (" +
-      "delivery_state = 'pending' OR " +
-      "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)" +
-      ") ORDER BY available_at, created_at, event_id LIMIT 1"
+      "SELECT outbox.event_id, outbox.attempt_count FROM agent_task_outbox AS outbox " +
+      "WHERE outbox.attempt_count >= ? AND (" +
+      "outbox.delivery_state = 'pending' OR " +
+      "(outbox.delivery_state = 'delivering' AND outbox.lease_expires_at IS NOT NULL AND outbox.lease_expires_at <= ?)" +
+      ") AND " + parentCompletionEligibilitySql("outbox") +
+      " ORDER BY outbox.available_at, outbox.created_at, outbox.event_id LIMIT 1"
     ).bind(maxAttempts, now).first();
 
     if (!candidate) break;
@@ -83,7 +111,8 @@ async function deadLetterExhaustedOutbox({ db, now, maxAttempts, cryptoProvider,
     const auditEventId = await createDeadLetterEventId(candidate.event_id, cryptoProvider);
     const eligibilitySql =
       "attempt_count >= ? AND (delivery_state = 'pending' OR " +
-      "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?))";
+      "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)) " +
+      "AND " + parentCompletionEligibilitySql("agent_task_outbox");
     const eligibilityValues = [maxAttempts, now];
     const results = await db.batch([
       deadLetterAuditInsert(db, {
@@ -118,7 +147,8 @@ async function deadLetterClaimedOutbox({
   }
   const auditEventId = await createDeadLetterEventId(eventId, cryptoProvider);
   const eligibilitySql =
-    "delivery_state = 'delivering' AND lease_token = ? AND lease_expires_at > ? AND attempt_count >= ?";
+    "delivery_state = 'delivering' AND lease_token = ? AND lease_expires_at > ? AND attempt_count >= ? " +
+    "AND " + parentCompletionEligibilitySql("agent_task_outbox");
   const eligibilityValues = [leaseToken, now, maxAttempts];
   const results = await db.batch([
     deadLetterAuditInsert(db, {
@@ -232,15 +262,17 @@ export async function claimNextAgentTaskOutbox({
     "UPDATE agent_task_outbox SET delivery_state = 'delivering', " +
     "lease_token = ?, lease_expires_at = ?, attempt_count = attempt_count + 1 " +
     "WHERE event_id = (" +
-    "SELECT event_id FROM agent_task_outbox " +
-    "WHERE attempt_count < ? AND available_at <= ? AND (" +
-    "delivery_state = 'pending' OR " +
-    "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)) " +
-    "ORDER BY available_at, created_at, event_id LIMIT 1" +
-    ") AND attempt_count < ? AND available_at <= ? AND (" +
-    "delivery_state = 'pending' OR " +
-    "(delivery_state = 'delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)" +
-    ") RETURNING event_id, task_id, dedupe_key, event_type, payload_json, attempt_count, lease_token, lease_expires_at"
+    "SELECT candidate.event_id FROM agent_task_outbox AS candidate " +
+    "WHERE candidate.attempt_count < ? AND candidate.available_at <= ? AND (" +
+    "candidate.delivery_state = 'pending' OR " +
+    "(candidate.delivery_state = 'delivering' AND candidate.lease_expires_at IS NOT NULL AND candidate.lease_expires_at <= ?)) " +
+    "AND " + parentCompletionEligibilitySql("candidate") +
+    " ORDER BY candidate.available_at, candidate.created_at, candidate.event_id LIMIT 1" +
+    ") AND agent_task_outbox.attempt_count < ? AND agent_task_outbox.available_at <= ? AND (" +
+    "agent_task_outbox.delivery_state = 'pending' OR " +
+    "(agent_task_outbox.delivery_state = 'delivering' AND agent_task_outbox.lease_expires_at IS NOT NULL AND agent_task_outbox.lease_expires_at <= ?)" +
+    ") AND " + parentCompletionEligibilitySql("agent_task_outbox") +
+    " RETURNING event_id, task_id, dedupe_key, event_type, payload_json, attempt_count, lease_token, lease_expires_at"
   ).bind(leaseToken, leaseExpiresAt, attemptsLimit, nowIso, nowIso, attemptsLimit, nowIso, nowIso).first();
 
   return row ? { ...row } : null;
