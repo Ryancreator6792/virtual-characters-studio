@@ -92,6 +92,9 @@ test("collects complete migration ledger, schema, table counts, integrity and in
     assert.equal(run.evidence.scope, "independent_database_full_durable_task_restore");
     assert.equal(run.evidence.profile, "durable-task");
     assert.equal(run.evidence.comparison.schemaMatched, true);
+    assert.equal(run.evidence.targetArtifact.sha256, run.evidence.comparison.targetExportSha256);
+    assert.ok(run.evidence.targetArtifact.sizeBytes > 0);
+    assert.ok(run.evidence.metadataArtifact.sha256);
     assert.equal(run.evidence.comparison.integrityCheck, "ok");
     assert.equal(run.evidence.comparison.foreignKeyViolationCount, 0);
     assert.equal(run.evidence.verification.checkedInvariantCount, 4);

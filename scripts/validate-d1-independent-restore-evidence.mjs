@@ -65,6 +65,17 @@ function validateEvidence(evidence) {
       !Number.isSafeInteger(artifact.sizeBytes) || artifact.sizeBytes < 1 ||
       artifact.exportMethod !== "wrangler_d1_export_remote") return "invalid_backup_artifact";
 
+  const targetArtifact = evidence.targetArtifact;
+  if (!isRecord(targetArtifact) || !SHA256_PATTERN.test(String(targetArtifact.sha256 || "")) ||
+      !Number.isSafeInteger(targetArtifact.sizeBytes) || targetArtifact.sizeBytes < 1 ||
+      targetArtifact.exportMethod !== "wrangler_d1_export_remote") return "invalid_target_backup_artifact";
+
+  const metadataArtifact = evidence.metadataArtifact;
+  if (!isRecord(metadataArtifact) || !SHA256_PATTERN.test(String(metadataArtifact.sha256 || "")) ||
+      !Number.isSafeInteger(metadataArtifact.sizeBytes) || metadataArtifact.sizeBytes < 1) {
+    return "invalid_metadata_fingerprint";
+  }
+
   const restore = evidence.restore;
   if (!isRecord(restore) || restore.completed !== true ||
       restore.method !== "wrangler_d1_execute_remote_sql_file" ||
@@ -95,7 +106,8 @@ function validateEvidence(evidence) {
   if (comparison.integrityCheck !== "ok" || comparison.foreignKeyViolationCount !== 0) return "integrity_check_failed";
   if (!SHA256_PATTERN.test(String(comparison.sourceExportSha256 || "")) ||
       !SHA256_PATTERN.test(String(comparison.targetExportSha256 || "")) ||
-      comparison.sourceExportSha256 !== artifact.sha256) return "export_artifact_fingerprint_mismatch";
+      comparison.sourceExportSha256 !== artifact.sha256 ||
+      comparison.targetExportSha256 !== targetArtifact.sha256) return "export_artifact_fingerprint_mismatch";
 
   const invariantCounts = comparison.invariantCounts;
   if (!isRecord(invariantCounts) || Object.keys(invariantCounts).length !== REQUIRED_INVARIANTS.length ||

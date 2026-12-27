@@ -29,6 +29,8 @@ function createEvidence(overrides = {}) {
     environment: "non-production", scope: "independent_database_full_durable_task_restore",
     profile: "durable-task", sourceDatabase: { ...source }, targetDatabase: { ...target },
     artifact: { sha256: "a".repeat(64), sizeBytes: 4096, exportMethod: "wrangler_d1_export_remote" },
+    targetArtifact: { sha256: "c".repeat(64), sizeBytes: 4096, exportMethod: "wrangler_d1_export_remote" },
+    metadataArtifact: { sha256: "e".repeat(64), sizeBytes: 512 },
     restore: {
       completed: true, method: "wrangler_d1_execute_remote_sql_file", queriesProcessed: 25,
       rowsRead: 120, rowsWritten: 118, bookmarkBefore: "00000001-00000000-0000514c",
@@ -170,6 +172,25 @@ test("rejects a malformed target export fingerprint", () => {
   const comparison = { ...createEvidence().comparison, targetExportSha256: "not-a-sha256" };
   const run = runValidator(createEvidence({ comparison }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "export_artifact_fingerprint_mismatch"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects target export fingerprint that is not bound to the target artifact", () => {
+  const comparison = { ...createEvidence().comparison, targetExportSha256: "d".repeat(64) };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "export_artifact_fingerprint_mismatch"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a missing target artifact fingerprint", () => {
+  const run = runValidator(createEvidence({ targetArtifact: null }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_target_backup_artifact"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects missing or malformed metadata provenance fingerprint", () => {
+  const run = runValidator(createEvidence({ metadataArtifact: { sha256: "invalid", sizeBytes: 512 } }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_metadata_fingerprint"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
