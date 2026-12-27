@@ -228,7 +228,7 @@ test("durable screenplay, shot plan, and visual pack execute through atomic chil
       agentId: "production_manager"
     });
 
-    assert.equal(shotPlanResult.executed, true);
+    assert.equal(shotPlanResult.executed, true, JSON.stringify(shotPlanResult));
     assert.equal(shotPlanResult.task.status, "completed");
     assert.equal(shotPlanResult.task.outputData.documentType, "episode_shot_plan");
     assert.equal(shotPlanResult.task.outputData.generationMode, "deterministic_transform");
