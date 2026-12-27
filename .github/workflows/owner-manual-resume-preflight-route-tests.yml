@@ -1,0 +1,47 @@
+name: VCS Owner Manual Resume Read-Only Preflight Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/companion/owner-manual-resume-preflight-route.js"
+      - "src/agents/owner-manual-resume-eligibility-evaluator.js"
+      - "src/entry.js"
+      - "tests/owner-manual-resume-preflight-route.test.mjs"
+      - "tests/owner-manual-resume-eligibility-evaluator.test.mjs"
+      - "docs/owner-manual-resume-preflight-route.md"
+      - "docs/owner-manual-resume-eligibility-policy.md"
+      - ".github/workflows/owner-manual-resume-preflight-route-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/companion/owner-manual-resume-preflight-route.js"
+      - "src/agents/owner-manual-resume-eligibility-evaluator.js"
+      - "src/entry.js"
+      - "tests/owner-manual-resume-preflight-route.test.mjs"
+      - "tests/owner-manual-resume-eligibility-evaluator.test.mjs"
+      - "docs/owner-manual-resume-preflight-route.md"
+      - "docs/owner-manual-resume-eligibility-policy.md"
+      - ".github/workflows/owner-manual-resume-preflight-route-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-owner-manual-resume-preflight
+  cancel-in-progress: false
+
+jobs:
+  owner-manual-resume-preflight:
+    name: Validate owner manual-resume preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Run owner manual-resume preflight route and policy tests
+        run: node --test tests/owner-manual-resume-preflight-route.test.mjs tests/owner-manual-resume-eligibility-evaluator.test.mjs
