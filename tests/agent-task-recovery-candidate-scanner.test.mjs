@@ -52,6 +52,8 @@ test("returns bounded minimal metadata for expired leases and due retries", asyn
   assert.equal(h.calls.length, 1);
   assert.deepEqual(h.calls[0].values, [now, now, 5]);
   assert.match(h.calls[0].sql, /^SELECT /);
+  assert.match(h.calls[0].sql, /status = 'processing' AND recovery_state = 'ready'/);
+  assert.match(h.calls[0].sql, /status = 'queued' AND recovery_state = 'retry_wait'/);
   assert.match(h.calls[0].sql, /UNION ALL/);
   assert.match(h.calls[0].sql, /ORDER BY priority DESC, created_at ASC, task_id ASC LIMIT \?/);
 });
