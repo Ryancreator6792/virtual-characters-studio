@@ -28,6 +28,10 @@ function createEvidence(overrides = {}) {
     schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-2026-12-26",
     environment: "non-production", scope: "independent_database_full_durable_task_restore",
     profile: "durable-task", sourceDatabase: { ...source }, targetDatabase: { ...target },
+    targetPreflight: {
+      databaseName: target.name, databaseId: target.id, observedAt: "2026-12-26T09:55:00.000Z",
+      readOnly: true, userTableCount: 0, querySha256: "f".repeat(64)
+    },
     artifact: { sha256: "a".repeat(64), sizeBytes: 4096, exportMethod: "wrangler_d1_export_remote" },
     targetArtifact: { sha256: "c".repeat(64), sizeBytes: 4096, exportMethod: "wrangler_d1_export_remote" },
     metadataArtifact: { sha256: "e".repeat(64), sizeBytes: 512 },
@@ -35,7 +39,8 @@ function createEvidence(overrides = {}) {
       completed: true, method: "wrangler_d1_execute_remote_sql_file",
       sourceDatabaseId: source.id, targetDatabaseId: target.id, targetDatabaseName: target.name,
       queriesProcessed: 25, rowsRead: 120, rowsWritten: 118, bookmarkBefore: "00000001-00000000-0000514c",
-      bookmarkAfter: "00000008-00000006-0000514d"
+      bookmarkAfter: "00000008-00000006-0000514d",
+      startedAt: "2026-12-26T10:00:00.000Z", completedAt: "2026-12-26T10:01:00.000Z"
     },
     comparison: {
       schemaMatched: true, sourceSchemaSha256: "b".repeat(64), targetSchemaSha256: "b".repeat(64),
@@ -216,5 +221,26 @@ test("requires the exact selected invariant count rather than an arbitrary posit
   const verification = { ...createEvidence().verification, checkedInvariantCount: 3 };
   const run = runValidator(createEvidence({ verification }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_verification_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects target preflight evidence that is stale at restore start", () => {
+  const targetPreflight = { ...createEvidence().targetPreflight, observedAt: "2026-12-26T09:00:00.000Z" };
+  const run = runValidator(createEvidence({ targetPreflight }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_restore_execution"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a restore timeline that completes before it starts", () => {
+  const restore = { ...createEvidence().restore, completedAt: "2026-12-26T09:59:00.000Z" };
+  const run = runValidator(createEvidence({ restore }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_restore_execution"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a target preflight bound to another database", () => {
+  const targetPreflight = { ...createEvidence().targetPreflight, databaseId: source.id };
+  const run = runValidator(createEvidence({ targetPreflight }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_target_preflight"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });

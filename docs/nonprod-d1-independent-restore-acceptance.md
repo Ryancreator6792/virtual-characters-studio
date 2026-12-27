@@ -59,12 +59,14 @@ After separately inspecting both Wrangler database identities and running the ex
     "rowsRead": 1,
     "rowsWritten": 1,
     "bookmarkBefore": "SOURCE_BOOKMARK",
-    "bookmarkAfter": "TARGET_BOOKMARK"
+    "bookmarkAfter": "TARGET_BOOKMARK",
+    "startedAt": "2026-12-27T09:35:00Z",
+    "completedAt": "2026-12-27T09:36:00Z"
   }
 }
 ~~~
 
-Replace every placeholder with the observed value. The restore identity fields must be copied from the exact source and target identities used for the restore command; the collector and validator reject a restore record that names a different target. The metadata file is an operator record, not cryptographic attestation.
+Replace every placeholder with the observed value. The restore identity fields must be copied from the exact source and target identities used for the restore command; the collector and validator reject a restore record that names a different target. Record actual restore start and completion timestamps with timezone offsets. The target preflight must precede restore start by no more than 15 minutes; the collector and validator enforce this ordering and freshness window. The metadata file is an operator record, not cryptographic attestation.
 
 ## Local evidence collection
 
@@ -91,7 +93,7 @@ The collector imports both exports into separate in-memory SQLite databases and 
 - SQLite integrity and foreign-key checks.
 - Selected read-only invariants: legacy processing rows remain unreclaimed; lease metadata is internally consistent; effect-event/task identity matches; and outbox/event/task identity matches.
 
-It rejects differences, incomplete migration ledgers, and invariant violations before writing an evidence manifest. It records separate source and target export SHA-256 fingerprints and byte sizes, a SHA-256 fingerprint and byte size for the operator metadata file, and the exact four invariant counts. The structural validator binds each export fingerprint to its corresponding artifact record. These digests improve evidence traceability but do not authenticate the operator or remote Cloudflare actions. It does not copy row values into the manifest.
+It rejects differences, incomplete migration ledgers, and invariant violations before writing an evidence manifest. It records separate source and target export SHA-256 fingerprints and byte sizes, a SHA-256 fingerprint and byte size for the operator metadata file, the target-preflight identity/query fingerprint and observation time, restore start/completion timestamps, and the exact four invariant counts. The structural validator binds each export fingerprint to its corresponding artifact record. These digests improve evidence traceability but do not authenticate the operator or remote Cloudflare actions. It does not copy row values into the manifest.
 
 Then run the existing structural gate:
 

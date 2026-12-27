@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { REQUIRED_TABLES } from "./validate-d1-independent-restore-evidence.mjs";
 import { hasCompleteMigrationLedger } from "./d1-required-migration-ledger.mjs";
+import { EMPTY_TARGET_QUERY } from "./validate-d1-independent-target-preflight.mjs";
 
 const MAX_SQL_BYTES = 128 * 1024 * 1024;
 const MAX_METADATA_BYTES = 64 * 1024;
@@ -67,6 +68,17 @@ function validateMetadata(metadata) {
   if (metadata.sourceDatabase.id === metadata.targetDatabase.id || metadata.sourceDatabase.name === metadata.targetDatabase.name) {
     throw new Error("independent_target_required");
   }
+  const preflight = metadata.targetPreflight;
+  if (!preflight || typeof preflight !== "object" || Array.isArray(preflight) ||
+      preflight.databaseId !== metadata.targetDatabase.id ||
+      preflight.databaseName !== metadata.targetDatabase.name ||
+      preflight.identityAssurance !== "wrangler_info_verified" ||
+      preflight.readOnly !== true || preflight.userTableCount !== 0 ||
+      preflight.query !== EMPTY_TARGET_QUERY ||
+      typeof preflight.observedAt !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(preflight.observedAt) ||
+      !Number.isFinite(Date.parse(preflight.observedAt))) {
+    throw new Error("target_preflight_invalid");
+  }
   const restore = metadata.restore;
   if (!restore || restore.sourceDatabaseId !== metadata.sourceDatabase.id ||
       restore.targetDatabaseId !== metadata.targetDatabase.id ||
@@ -77,7 +89,13 @@ function validateMetadata(metadata) {
       !Number.isSafeInteger(restore.rowsWritten) || restore.rowsWritten < 1 ||
       typeof restore.bookmarkBefore !== "string" || restore.bookmarkBefore.length < 16 ||
       typeof restore.bookmarkAfter !== "string" || restore.bookmarkAfter.length < 16 ||
-      restore.bookmarkBefore === restore.bookmarkAfter) {
+      restore.bookmarkBefore === restore.bookmarkAfter ||
+      typeof restore.startedAt !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(restore.startedAt) ||
+      typeof restore.completedAt !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(restore.completedAt) ||
+      !Number.isFinite(Date.parse(restore.startedAt)) || !Number.isFinite(Date.parse(restore.completedAt)) ||
+      Date.parse(restore.completedAt) < Date.parse(restore.startedAt) ||
+      Date.parse(preflight.observedAt) > Date.parse(restore.startedAt) ||
+      Date.parse(restore.startedAt) - Date.parse(preflight.observedAt) > 15 * 60 * 1000) {
     throw new Error("restore_metadata_invalid");
   }
   return metadata;
@@ -157,6 +175,14 @@ function main() {
       profile: "durable-task",
       sourceDatabase: metadata.sourceDatabase,
       targetDatabase: metadata.targetDatabase,
+      targetPreflight: {
+        databaseName: metadata.targetPreflight.databaseName,
+        databaseId: metadata.targetPreflight.databaseId,
+        observedAt: new Date(Date.parse(metadata.targetPreflight.observedAt)).toISOString(),
+        readOnly: true,
+        userTableCount: 0,
+        querySha256: crypto.createHash("sha256").update(EMPTY_TARGET_QUERY).digest("hex")
+      },
       artifact: {
         sha256: crypto.createHash("sha256").update(sourceBytes).digest("hex"),
         sizeBytes: sourceBytes.length,
