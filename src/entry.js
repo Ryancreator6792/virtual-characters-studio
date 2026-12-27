@@ -31,6 +31,7 @@ import { handleOwnerCompanionChatRoute } from "./companion/owner-companion-chat-
 import { handleOwnerManualResumeAuthorizationRoute, handleOwnerManualResumeAuthorizationConsumptionRoute } from "./companion/owner-companion-manual-resume-authorization-route.js";
 import { handleOwnerManualResumeCommitRoute } from "./companion/owner-manual-resume-commit-route.js";
 import { handleOwnerCompanionOverviewRoute } from "./companion/owner-companion-overview-route.js";
+import { handleOwnerRecoveryInspectionRoute } from "./companion/owner-recovery-inspection-route.js";
 import { handleOwnerCompanionPermissionsRoute } from "./companion/owner-companion-permissions-route.js";
 import { handleOwnerCompanionProjectMetadataRoute } from "./companion/owner-companion-project-metadata-route.js";
 import { handleOwnerCompanionCharacterProfileRoute } from "./companion/owner-companion-character-profile-route.js";
@@ -428,6 +429,15 @@ export default {
     );
     if (ownerCompanionOverviewResponse) {
       return ownerCompanionOverviewResponse;
+    }
+
+    const ownerRecoveryInspectionResponse = await handleOwnerRecoveryInspectionRoute(
+      request,
+      env,
+      ctx?.access
+    );
+    if (ownerRecoveryInspectionResponse) {
+      return ownerRecoveryInspectionResponse;
     }
 
     const ownerCompanionPermissionsResponse =
