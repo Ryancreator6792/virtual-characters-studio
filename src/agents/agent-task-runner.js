@@ -22,6 +22,14 @@ import {
 } from "./agent-task-durable-executor.js";
 
 import {
+  getAgentTaskForRecovery
+} from "./agent-task-lease-store.js";
+
+import {
+  runDurableTaskRecoveryPass
+} from "./agent-task-recovery-pass.js";
+
+import {
   DURABLE_AGENT_TASK_ALLOWLIST
 } from "./agent-task-durable-allowlist.js";
 
@@ -1067,4 +1075,41 @@ export function createTrustedDurableQueueTaskExecutor({
       signal
     });
   };
+}
+
+
+/**
+ * Runs one trusted, bounded durable-task recovery pass.
+ *
+ * Preview is the default and remains read-only. Mutating recovery and
+ * allowlisted retry execution require an explicit mode="recover" call.
+ * Task loading and handler authority stay inside this module; callers cannot
+ * inject replacement executors or expand the private durable allowlist.
+ *
+ * This function is intentionally not wired to HTTP, Queue, Cron, or a Worker
+ * entrypoint. A caller must explicitly invoke it for each pass.
+ */
+export async function runTrustedDurableTaskRecoveryPass({
+  db,
+  env,
+  now = Date.now(),
+  limit = 10,
+  mode = "preview",
+  clock = () => Date.now()
+} = {}) {
+  validateDatabase(db);
+  if (typeof clock !== "function") {
+    throw new Error("A trusted clock function is required.");
+  }
+
+  return runDurableTaskRecoveryPass({
+    db,
+    env,
+    now,
+    limit,
+    mode,
+    clock,
+    loadTask: getAgentTaskForRecovery,
+    handlers: DURABLE_OBSERVER_HANDLERS
+  });
 }
