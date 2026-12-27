@@ -77,6 +77,14 @@ function validateEvidence(evidence) {
   }
 
   const restore = evidence.restore;
+  const preflight = evidence.targetPreflight;
+  if (!isRecord(preflight) || preflight.databaseId !== target.id ||
+      preflight.databaseName !== target.name || preflight.readOnly !== true ||
+      preflight.userTableCount !== 0 ||
+      !SHA256_PATTERN.test(String(preflight.querySha256 || "")) ||
+      typeof preflight.observedAt !== "string" ||
+      !/(?:Z|[+-]\d{2}:\d{2})$/.test(preflight.observedAt) ||
+      !Number.isFinite(Date.parse(preflight.observedAt))) return "invalid_target_preflight";
   if (!isRecord(restore) || restore.sourceDatabaseId !== source.id ||
       restore.targetDatabaseId !== target.id || restore.targetDatabaseName !== target.name ||
       restore.completed !== true ||
@@ -86,7 +94,13 @@ function validateEvidence(evidence) {
       !Number.isSafeInteger(restore.rowsWritten) || restore.rowsWritten < 1 ||
       typeof restore.bookmarkBefore !== "string" || restore.bookmarkBefore.length < 16 ||
       typeof restore.bookmarkAfter !== "string" || restore.bookmarkAfter.length < 16 ||
-      restore.bookmarkBefore === restore.bookmarkAfter) return "invalid_restore_execution";
+      restore.bookmarkBefore === restore.bookmarkAfter ||
+      typeof restore.startedAt !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(restore.startedAt) ||
+      typeof restore.completedAt !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(restore.completedAt) ||
+      !Number.isFinite(Date.parse(restore.startedAt)) || !Number.isFinite(Date.parse(restore.completedAt)) ||
+      Date.parse(restore.completedAt) < Date.parse(restore.startedAt) ||
+      Date.parse(preflight.observedAt) > Date.parse(restore.startedAt) ||
+      Date.parse(restore.startedAt) - Date.parse(preflight.observedAt) > 15 * 60 * 1000) return "invalid_restore_execution";
 
   const comparison = evidence.comparison;
   if (!isRecord(comparison) || comparison.schemaMatched !== true ||

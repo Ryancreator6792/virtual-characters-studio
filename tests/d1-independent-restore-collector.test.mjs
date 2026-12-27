@@ -59,12 +59,19 @@ function metadata(overrides = {}) {
   return {
     schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-fixture-01",
     environment: "non-production", sourceDatabase: { ...sourceDatabase }, targetDatabase: { ...targetDatabase },
+    targetPreflight: {
+      databaseName: targetDatabase.name, databaseId: targetDatabase.id,
+      identityAssurance: "wrangler_info_verified", observedAt: "2026-12-26T09:55:00.000Z",
+      readOnly: true, userTableCount: 0,
+      query: "SELECT COUNT(*) AS user_table_count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'"
+    },
     restore: {
       completed: true, method: "wrangler_d1_execute_remote_sql_file",
       sourceDatabaseId: sourceDatabase.id, targetDatabaseId: targetDatabase.id,
       targetDatabaseName: targetDatabase.name, queriesProcessed: 25,
       rowsRead: 120, rowsWritten: 118, bookmarkBefore: "00000001-00000000-0000514c",
-      bookmarkAfter: "00000008-00000006-0000514d"
+      bookmarkAfter: "00000008-00000006-0000514d",
+      startedAt: "2026-12-26T10:00:00.000Z", completedAt: "2026-12-26T10:01:00.000Z"
     },
     ...overrides
   };
@@ -168,4 +175,25 @@ test("rejects remote restore metadata without distinct bookmarks", () => {
     assert.match(run.result.stderr, /restore_metadata_invalid/);
     assert.equal(run.evidence, null);
   } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects target preflight metadata with a non-canonical query", () => {
+  const targetPreflight = { ...metadata().targetPreflight, query: "SELECT 1" };
+  const run = runCollector({ metadataValue: metadata({ targetPreflight }) });
+  try { assert.equal(run.result.status, 1); assert.match(run.result.stderr, /target_preflight_invalid/); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a target preflight older than 15 minutes at restore start", () => {
+  const targetPreflight = { ...metadata().targetPreflight, observedAt: "2026-12-26T09:00:00.000Z" };
+  const run = runCollector({ metadataValue: metadata({ targetPreflight }) });
+  try { assert.equal(run.result.status, 1); assert.match(run.result.stderr, /restore_metadata_invalid/); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a restore completion timestamp earlier than its start", () => {
+  const restore = { ...metadata().restore, completedAt: "2026-12-26T09:59:00.000Z" };
+  const run = runCollector({ metadataValue: metadata({ restore }) });
+  try { assert.equal(run.result.status, 1); assert.match(run.result.stderr, /restore_metadata_invalid/); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
