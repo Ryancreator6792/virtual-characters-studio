@@ -758,15 +758,15 @@ const TASK_HANDLERS = {
   }
 };
 
-const DURABLE_OBSERVER_TASK_TYPES = Object.freeze(
+const DURABLE_TASK_TYPES = Object.freeze(
   Object.keys(DURABLE_AGENT_TASK_ALLOWLIST)
 );
 
-// The handler registry is built only from this module's private trusted handlers.
+// The handler registry is built only from this module's private trusted handlers and the immutable durable task allowlist.
 // No request payload or caller-provided function can expand the durable surface.
 const DURABLE_OBSERVER_HANDLERS = Object.freeze(
   Object.fromEntries(
-    DURABLE_OBSERVER_TASK_TYPES.map(taskType => [
+    DURABLE_TASK_TYPES.map(taskType => [
       taskType,
       context => TASK_HANDLERS[taskType].execute(context)
     ])
