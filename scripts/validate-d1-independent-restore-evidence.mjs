@@ -77,7 +77,9 @@ function validateEvidence(evidence) {
   }
 
   const restore = evidence.restore;
-  if (!isRecord(restore) || restore.completed !== true ||
+  if (!isRecord(restore) || restore.sourceDatabaseId !== source.id ||
+      restore.targetDatabaseId !== target.id || restore.targetDatabaseName !== target.name ||
+      restore.completed !== true ||
       restore.method !== "wrangler_d1_execute_remote_sql_file" ||
       !Number.isSafeInteger(restore.queriesProcessed) || restore.queriesProcessed < 1 ||
       !Number.isSafeInteger(restore.rowsRead) || restore.rowsRead < 0 ||
