@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { EMPTY_TARGET_QUERY } from "./validate-d1-independent-target-preflight.mjs";
 
 const MAX_METADATA_BYTES = 64 * 1024;
+const MAX_PREFLIGHT_AGE_MS = 15 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATABASE_NAME = /^[A-Za-z0-9._-]{1,128}$/;
 const PRODUCTION_NAME = /(^|[-_.])(prod|production)([-_.]|$)/i;
@@ -35,7 +37,37 @@ function validateDatabase(database) {
     !PRODUCTION_NAME.test(database.name);
 }
 
-function buildPlan(metadata) {
+function validateTargetPreflight(metadata, target, now) {
+  const preflight = metadata.targetPreflight;
+  if (!preflight || typeof preflight !== "object" || Array.isArray(preflight) ||
+      preflight.databaseId !== target.id || preflight.databaseName !== target.name ||
+      preflight.identityAssurance !== "wrangler_info_verified") {
+    throw new Error("preflight_target_identity_mismatch");
+  }
+  if (preflight.readOnly !== true || preflight.userTableCount !== 0) {
+    throw new Error("target_not_verified_empty");
+  }
+  if (preflight.query !== EMPTY_TARGET_QUERY) throw new Error("preflight_query_mismatch");
+  if (typeof preflight.observedAt !== "string" ||
+      !/(?:Z|[+-]\d{2}:\d{2})$/.test(preflight.observedAt)) {
+    throw new Error("preflight_timestamp_invalid");
+  }
+  const observedAtMs = Date.parse(preflight.observedAt);
+  if (!Number.isFinite(observedAtMs) || observedAtMs > now) throw new Error("preflight_timestamp_invalid");
+  if (now - observedAtMs > MAX_PREFLIGHT_AGE_MS) throw new Error("preflight_evidence_stale");
+  return {
+    databaseName: target.name,
+    databaseId: target.id,
+    observedAt: new Date(observedAtMs).toISOString(),
+    expiresAt: new Date(observedAtMs + MAX_PREFLIGHT_AGE_MS).toISOString(),
+    maxAgeMs: MAX_PREFLIGHT_AGE_MS,
+    readOnly: true,
+    userTableCount: 0,
+    querySha256: crypto.createHash("sha256").update(EMPTY_TARGET_QUERY).digest("hex")
+  };
+}
+
+function buildPlan(metadata, now = Date.now()) {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata) || metadata.schemaVersion !== "1.0.0") {
     throw new Error("metadata_schema_invalid");
   }
@@ -47,6 +79,7 @@ function buildPlan(metadata) {
   const target = metadata.targetDatabase;
   if (!validateDatabase(source) || !validateDatabase(target)) throw new Error("database_identity_unverified");
   if (source.id === target.id || source.name === target.name) throw new Error("independent_target_required");
+  const targetPreflight = validateTargetPreflight(metadata, target, now);
 
   const artifacts = {
     sourceExport: "./artifacts/source-d1-export.sql",
@@ -60,17 +93,20 @@ function buildPlan(metadata) {
     assurance: "operator_preflight_only",
     sourceDatabase: { name: source.name, id: source.id, region: source.region },
     targetDatabase: { name: target.name, id: target.id, region: target.region },
+    targetPreflight,
     executionPolicy: {
       executesCommands: false,
       remoteMutationsPerformed: false,
       explicitApprovalRequiredBeforeRemoteExecution: true,
       targetRestoreIsDestructive: true,
-      confirmationFlagsIncluded: false
+      confirmationFlagsIncluded: false,
+      preflightMustBeRepeatedImmediatelyBeforeRestore: true
     },
     preconditions: [
       "Confirm the active Wrangler account is the intended VCS Non-Production account.",
       "Run Wrangler D1 identity inspection for both names and compare the returned UUIDs and regions with this plan immediately before execution.",
       "Confirm the target is a disposable, isolated Non-Production database with no data that must be retained.",
+      "Repeat the exact read-only target-empty query immediately before restore; stop if the result is not zero or the observation is older than 15 minutes.",
       "Obtain explicit approval naming this exact source and target UUID pair before running any remote command.",
       "Stop if either identity, account, environment, or target isolation check differs."
     ],
@@ -81,10 +117,9 @@ function buildPlan(metadata) {
         databaseName: target.name,
         command: [
           "npx", "wrangler", "d1", "execute", target.name, "--remote",
-          "--command",
-          "SELECT COUNT(*) AS user_table_count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'"
+          "--command", EMPTY_TARGET_QUERY
         ],
-        acceptance: "user_table_count must equal 0 before the restore step is considered safe to run"
+        acceptance: "user_table_count must equal 0; repeat immediately before the restore step"
       },
       {
         id: "export-source",
@@ -115,7 +150,8 @@ function buildPlan(metadata) {
       "Run scripts/validate-d1-independent-restore-evidence.mjs against the resulting evidence manifest."
     ],
     limitations: [
-      "This planner validates operator-supplied identity metadata; it does not authenticate a Cloudflare account or Wrangler session.",
+      "This planner validates operator-supplied identity and target-preflight metadata; it does not authenticate a Cloudflare account or Wrangler session.",
+      "The target-empty observation is freshness-bounded at plan generation but can become stale; repeat the read-only check immediately before restore.",
       "The generated command arrays are instructions only and are never executed by this script.",
       "The target restore command writes the complete source SQL export to the target and must not run without exact-resource approval.",
       "A passing local validation or evidence manifest is not Production disaster-recovery certification."
@@ -153,4 +189,4 @@ function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
 
-export { buildPlan, validateDatabase };
+export { buildPlan, validateDatabase, validateTargetPreflight, MAX_PREFLIGHT_AGE_MS };

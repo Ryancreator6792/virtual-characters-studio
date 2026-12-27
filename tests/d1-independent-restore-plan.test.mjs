@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { buildPlan } from "../scripts/prepare-d1-independent-restore-plan.mjs";
+import { buildPlan, MAX_PREFLIGHT_AGE_MS } from "../scripts/prepare-d1-independent-restore-plan.mjs";
 
 const scriptPath = fileURLToPath(new URL("../scripts/prepare-d1-independent-restore-plan.mjs", import.meta.url));
 const source = {
@@ -20,13 +20,23 @@ const target = {
   region: "EEUR",
   identityAssurance: "wrangler_info_verified"
 };
-function metadata(overrides = {}) {
+const query = "SELECT COUNT(*) AS user_table_count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'";
+function metadata(overrides = {}, now = Date.now()) {
   return {
     schemaVersion: "1.0.0",
     rehearsalId: "vcs-independent-restore-plan-01",
     environment: "non-production",
     sourceDatabase: { ...source },
     targetDatabase: { ...target },
+    targetPreflight: {
+      databaseName: target.name,
+      databaseId: target.id,
+      identityAssurance: "wrangler_info_verified",
+      observedAt: new Date(now - 60_000).toISOString(),
+      readOnly: true,
+      userTableCount: 0,
+      query
+    },
     ...overrides
   };
 }
@@ -40,12 +50,17 @@ function runCli(value) {
   return { directory, result, plan };
 }
 
-test("builds a non-executing plan bound to two distinct verified Non-Production databases", () => {
-  const plan = buildPlan(metadata());
+test("builds a non-executing plan bound to two verified databases and a fresh empty-target observation", () => {
+  const now = Date.now();
+  const plan = buildPlan(metadata({}, now), now);
   assert.equal(plan.assurance, "operator_preflight_only");
   assert.equal(plan.executionPolicy.executesCommands, false);
   assert.equal(plan.executionPolicy.remoteMutationsPerformed, false);
   assert.equal(plan.executionPolicy.explicitApprovalRequiredBeforeRemoteExecution, true);
+  assert.equal(plan.executionPolicy.preflightMustBeRepeatedImmediatelyBeforeRestore, true);
+  assert.equal(plan.targetPreflight.databaseId, target.id);
+  assert.equal(plan.targetPreflight.userTableCount, 0);
+  assert.equal(Date.parse(plan.targetPreflight.expiresAt) - Date.parse(plan.targetPreflight.observedAt), MAX_PREFLIGHT_AGE_MS);
   assert.deepEqual(plan.steps.map(step => step.operation), ["remote_read", "remote_read", "remote_write", "remote_read"]);
   assert.equal(plan.steps[0].id, "verify-target-empty");
   assert.match(plan.steps[0].command.at(-1), /user_table_count/);
@@ -55,6 +70,43 @@ test("builds a non-executing plan bound to two distinct verified Non-Production 
     "./artifacts/source-d1-export.sql"
   ]);
   assert.equal(plan.steps.some(step => step.command.includes("--yes") || step.command.includes("--skip-confirmation")), false);
+});
+
+test("rejects missing target-empty evidence", () => {
+  const value = metadata();
+  delete value.targetPreflight;
+  assert.throws(() => buildPlan(value), /preflight_target_identity_mismatch/);
+});
+
+test("rejects target-empty evidence bound to another target", () => {
+  assert.throws(() => buildPlan(metadata({
+    targetPreflight: { ...metadata().targetPreflight, databaseId: source.id }
+  })), /preflight_target_identity_mismatch/);
+});
+
+test("rejects a non-empty or non-read-only target observation", () => {
+  assert.throws(() => buildPlan(metadata({
+    targetPreflight: { ...metadata().targetPreflight, userTableCount: 1 }
+  })), /target_not_verified_empty/);
+  assert.throws(() => buildPlan(metadata({
+    targetPreflight: { ...metadata().targetPreflight, readOnly: false }
+  })), /target_not_verified_empty/);
+});
+
+test("rejects a changed target-empty query", () => {
+  assert.throws(() => buildPlan(metadata({
+    targetPreflight: { ...metadata().targetPreflight, query: query + " " }
+  })), /preflight_query_mismatch/);
+});
+
+test("rejects stale and future-dated target-empty observations", () => {
+  const now = Date.now();
+  assert.throws(() => buildPlan(metadata({
+    targetPreflight: { ...metadata().targetPreflight, observedAt: new Date(now - MAX_PREFLIGHT_AGE_MS - 1).toISOString() }
+  }, now), now), /preflight_evidence_stale/);
+  assert.throws(() => buildPlan(metadata({
+    targetPreflight: { ...metadata().targetPreflight, observedAt: new Date(now + 1).toISOString() }
+  }, now), now), /preflight_timestamp_invalid/);
 });
 
 test("rejects Production environment metadata", () => {
@@ -91,6 +143,7 @@ test("CLI writes a plan without executing remote commands", () => {
     assert.equal(run.result.status, 0, run.result.stderr);
     assert.equal(run.plan.executionPolicy.executesCommands, false);
     assert.equal(run.plan.executionPolicy.remoteMutationsPerformed, false);
+    assert.equal(run.plan.targetPreflight.userTableCount, 0);
     assert.equal(run.plan.metadataArtifact.sha256.length, 64);
     assert.equal(JSON.parse(run.result.stdout).status, "ready_for_operator_review");
   } finally {
