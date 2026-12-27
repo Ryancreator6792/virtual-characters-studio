@@ -162,6 +162,34 @@ test("rejects mismatched durable-task table counts", () => {
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
+test("rejects extra table-count keys even when source and target agree", () => {
+  const comparison = {
+    ...createEvidence().comparison,
+    sourceTableCounts: { ...createEvidence().comparison.sourceTableCounts, unexpected_table: 0 },
+    targetTableCounts: { ...createEvidence().comparison.targetTableCounts, unexpected_table: 0 }
+  };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "table_count_comparison_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects an incomplete table-count inventory", () => {
+  const targetTableCounts = { ...createEvidence().comparison.targetTableCounts };
+  delete targetTableCounts.owner_manual_resume_authorization_audit;
+  const comparison = { ...createEvidence().comparison, targetTableCounts };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "table_count_comparison_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects non-integer or negative table counts", () => {
+  const sourceTableCounts = { ...createEvidence().comparison.sourceTableCounts, agent_tasks: -1 };
+  const comparison = { ...createEvidence().comparison, sourceTableCounts };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "table_count_comparison_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
 test("rejects source-side integrity failures independently", () => {
   const comparison = { ...createEvidence().comparison, sourceIntegrityCheck: "failed" };
   const run = runValidator(createEvidence({ comparison }));

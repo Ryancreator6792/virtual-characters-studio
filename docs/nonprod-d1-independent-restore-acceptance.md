@@ -89,7 +89,7 @@ The collector imports both exports into separate in-memory SQLite databases and 
 
 - SHA-256 and byte size of the source export.
 - Normalized schema fingerprints and the exact ordered 17-migration ledger.
-- Aggregate row counts for every required durable-task table.
+- Aggregate row counts for the exact required durable-task table inventory; missing or unknown table keys are rejected, and source/target counts must match for every entry.
 - SQLite integrity and foreign-key checks.
 - Selected read-only invariants: legacy processing rows remain unreclaimed; lease metadata is internally consistent; effect-event/task identity matches; and outbox/event/task identity matches.
 
