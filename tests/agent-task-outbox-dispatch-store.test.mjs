@@ -341,7 +341,7 @@ test("concurrent exhausted-outbox cleanup creates one audit event and one termin
 });
 
 
-function seedChildOutbox(native, { parentStatus = "processing", correlationId = "1", attemptCount = 0 } = {}) {
+function seedChildOutbox(native, { parentStatus = "processing", correlationId = "1", detailsJson = '{"parentTaskId":1}', attemptCount = 0 } = {}) {
   native.prepare("UPDATE agent_tasks SET status = ? WHERE id = 1").run(parentStatus);
   native.prepare("UPDATE agent_task_outbox SET delivery_state = 'delivered' WHERE event_id = 'evt_dispatch_test_0001'").run();
   native.prepare(
@@ -350,8 +350,8 @@ function seedChildOutbox(native, { parentStatus = "processing", correlationId = 
   ).run();
   native.prepare(
     "INSERT INTO agent_task_events (event_id, task_id, event_type, correlation_id, details_json) " +
-    "VALUES ('evt_child_dispatch_0001', 2, 'child_task_queued', ?, '{}')"
-  ).run(correlationId);
+    "VALUES ('evt_child_dispatch_0001', 2, 'child_task_queued', ?, ?)"
+  ).run(correlationId, detailsJson);
   native.prepare(
     "INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at, attempt_count) " +
     "VALUES ('evt_child_dispatch_0001', 2, 'dedupe-child-0001', 'agent_task_dispatch', '{\"schemaVersion\":\"1\"}', '2026-12-19T10:00:00.000Z', ?)"
@@ -438,9 +438,16 @@ test("does not dead-letter an exhausted child event while its parent is still pr
 });
 
 test("malformed or missing child-parent correlation identities fail closed", async () => {
-  for (const correlationId of [null, "", "not-a-task-id", "01", "999"]) {
+  for (const candidate of [
+    { correlationId: null },
+    { correlationId: "" },
+    { correlationId: "not-a-task-id" },
+    { correlationId: "01" },
+    { correlationId: "999" },
+    { correlationId: "1", detailsJson: '{"parentTaskId":2}' }
+  ]) {
     const { native, db } = setup();
-    seedChildOutbox(native, { parentStatus: "completed", correlationId });
+    seedChildOutbox(native, { parentStatus: "completed", ...candidate });
 
     const claimed = await claimNextAgentTaskOutbox({
       db,
