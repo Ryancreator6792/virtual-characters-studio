@@ -45,7 +45,7 @@ function validatePreflight(metadata) {
   }
   if (preflight.query !== EMPTY_TARGET_QUERY) throw new Error("preflight_query_mismatch");
   if (typeof preflight.observedAt !== "string" ||
-      !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(preflight.observedAt) ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(preflight.observedAt) ||
       !Number.isFinite(Date.parse(preflight.observedAt))) {
     throw new Error("preflight_timestamp_invalid");
   }
@@ -111,11 +111,11 @@ function main() {
       ]
     };
     fs.mkdirSync(path.dirname(args.outputPath), { recursive: true });
-    fs.writeFileSync(args.outputPath, JSON.stringify(report, null, 2) + "\\n", { flag: "wx" });
-    process.stdout.write(JSON.stringify({ status: "passed", rehearsalId: report.rehearsalId, executesCommands: false, reportPath: args.outputPath }) + "\\n");
+    fs.writeFileSync(args.outputPath, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
+    process.stdout.write(JSON.stringify({ status: "passed", rehearsalId: report.rehearsalId, executesCommands: false, reportPath: args.outputPath }) + "\n");
   } catch (error) {
     const code = String(error?.message || "preflight_validation_failed").replace(/[^a-z0-9_]/gi, "_").slice(0, 80);
-    process.stderr.write("Independent D1 target preflight rejected: " + code + "\\n");
+    process.stderr.write("Independent D1 target preflight rejected: " + code + "\n");
     process.exitCode = 1;
   }
 }
