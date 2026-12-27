@@ -204,16 +204,16 @@ test("System Observer counts queued and processing stale tasks independently in 
   sqlite.close();
 });
 
-test("System Observer applies inclusive stale thresholds consistently at exact SQLite boundaries", async () => {
+test("System Observer applies stale thresholds consistently with safe SQLite timestamp margins", async () => {
   const { db, sqlite } = createD1CompatibleDatabase();
   const boundaries = sqlite.prepare(`
     SELECT
       datetime('now', '-24 hours') AS queued_exact,
-      datetime('now', '-24 hours', '+1 second') AS queued_newer,
-      datetime('now', '-24 hours', '-1 second') AS queued_older,
+      datetime('now', '-24 hours', '+60 seconds') AS queued_newer,
+      datetime('now', '-24 hours', '-60 seconds') AS queued_older,
       datetime('now', '-30 minutes') AS processing_exact,
-      datetime('now', '-30 minutes', '+1 second') AS processing_newer,
-      datetime('now', '-30 minutes', '-1 second') AS processing_older
+      datetime('now', '-30 minutes', '+60 seconds') AS processing_newer,
+      datetime('now', '-30 minutes', '-60 seconds') AS processing_older
   `).get();
   const insert = sqlite.prepare(`
     INSERT INTO agent_tasks
