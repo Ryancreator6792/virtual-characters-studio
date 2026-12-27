@@ -10,6 +10,10 @@ import {
   validateAgentTaskDispatchEnvelope
 } from "./agent-task-queue-message-contract.js";
 
+import {
+  loadTrustedAgentTaskDispatch
+} from "./agent-task-queue-inbox-store.js";
+
 /**
  * Creates the Worker-side Queue event adapter around the fixed trusted
  * executor composition.
@@ -49,10 +53,26 @@ export function createTrustedDurableQueueWorkerEventHandler({
 
   return async function handleQueueBatch(batch) {
     const result = await handleBatch(batch);
-    const hasTrustedDispatch = Array.isArray(batch?.messages) &&
-      batch.messages.some(message =>
-        validateAgentTaskDispatchEnvelope(message?.body).valid
-      );
+    let hasTrustedDispatch = false;
+    if (Array.isArray(batch?.messages)) {
+      for (const message of batch.messages) {
+        const validation = validateAgentTaskDispatchEnvelope(message?.body);
+        if (!validation.valid) continue;
+
+        try {
+          const dispatch = await loadTrustedAgentTaskDispatch({
+            db: env.DB,
+            ...validation.message
+          });
+          if (dispatch) {
+            hasTrustedDispatch = true;
+            break;
+          }
+        } catch {
+          // A failed identity lookup cannot authorize a recovery scan.
+        }
+      }
+    }
 
     if (!hasTrustedDispatch) {
       return result;
