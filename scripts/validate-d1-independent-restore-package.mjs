@@ -3,6 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { EMPTY_TARGET_QUERY } from "./validate-d1-independent-target-preflight.mjs";
+import { validateEvidence } from "./validate-d1-independent-restore-evidence.mjs";
 
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_SQL_BYTES = 128 * 1024 * 1024;
@@ -171,6 +172,9 @@ function validatePackage(input) {
       restore.completed !== true || restore.method !== "wrangler_d1_execute_remote_sql_file") {
     throw new Error("restore_identity_mismatch");
   }
+
+  const evidenceError = validateEvidence(evidence);
+  if (evidenceError) throw new Error("restore_evidence_" + evidenceError);
 
   if (!isRecord(evidenceValidation) ||
       evidenceValidation.validationType !== "independent-non-production-d1-durable-task-restore-evidence" ||

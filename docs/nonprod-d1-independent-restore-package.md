@@ -34,7 +34,7 @@ node scripts/validate-d1-independent-restore-package.mjs \
   --output ./artifacts/independent-restore-package.json
 ```
 
-The package validator recomputes SHA-256 and byte sizes from every retained input. It rejects mismatched rehearsal IDs, database identities, metadata fingerprints, target-preflight identity/query/timestamp, source/target export fingerprints, or a failed structural validation report. It also requires the plan and preflight report to preserve their non-executing and approval-gated safety declarations.
+The package validator recomputes SHA-256 and byte sizes from every retained input. It rejects mismatched rehearsal IDs, database identities, metadata fingerprints, target-preflight identity/query/timestamp, source/target export fingerprints, or a failed structural validation report. It also independently reruns the full restore-evidence semantic validator against the evidence JSON rather than trusting a caller-supplied `passed` report alone. The plan and preflight report must preserve their non-executing and approval-gated safety declarations.
 
 The resulting manifest contains the exact seven-key artifact inventory, each retained input's safe basename, SHA-256 fingerprint, and byte size, not SQL row values or credential material. Basenames must be unique and contain no directory separators or path traversal. Keep all seven original input files beside the manifest; the manifest is a reconciliation index, not a replacement for the artifacts. The recorded basenames make the retained file set unambiguous without embedding absolute operator paths.
 
@@ -42,4 +42,4 @@ The resulting manifest contains the exact seven-key artifact inventory, each ret
 
 A passing package means the local artifacts are internally reconciled and the supplied structural evidence report passed. It does not authenticate Cloudflare or Wrangler, prove that a remote command actually ran, establish operator identity, or independently verify remote resource state. The evidence remains operator-supplied.
 
-A passing package is not Production disaster-recovery certification and does not authorize remote operations. Any actual independent-target rehearsal still requires explicit approval naming the exact source and target UUIDs before remote execution.
+A passing package is not Production disaster-recovery certification and does not authorize remote operations. Independent semantic revalidation strengthens consistency checks but does not authenticate operator-supplied database identities, restore counters, bookmarks, timestamps, or Cloudflare activity. Any actual independent-target rehearsal still requires explicit approval naming the exact source and target UUIDs before remote execution.

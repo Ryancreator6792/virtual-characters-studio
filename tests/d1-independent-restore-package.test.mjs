@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { validatePackage } from "../scripts/validate-d1-independent-restore-package.mjs";
+import { REQUIRED_MIGRATIONS } from "../scripts/d1-required-migration-ledger.mjs";
+import { REQUIRED_TABLES } from "../scripts/validate-d1-independent-restore-evidence.mjs";
 
 const source = { name: "vcs-durable-task-source-lab", id: "1732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
 const target = { name: "vcs-durable-task-restore-target", id: "2732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
@@ -35,9 +37,31 @@ function fixture(overrides = {}) {
     sourceDatabase: source, targetDatabase: target,
     targetPreflight: { ...preflight, observedAt: preflight.observedAt },
     metadataArtifact: { sha256: metadataHash, sizeBytes: metadataBytes.length },
-    artifact: { sha256: sha(sourceBytes), sizeBytes: sourceBytes.length },
-    targetArtifact: { sha256: sha(targetBytes), sizeBytes: targetBytes.length },
-    restore: { sourceDatabaseId: source.id, targetDatabaseId: target.id, targetDatabaseName: target.name, completed: true, method: "wrangler_d1_execute_remote_sql_file" }
+    artifact: { sha256: sha(sourceBytes), sizeBytes: sourceBytes.length, exportMethod: "wrangler_d1_export_remote" },
+    targetArtifact: { sha256: sha(targetBytes), sizeBytes: targetBytes.length, exportMethod: "wrangler_d1_export_remote" },
+    restore: {
+      sourceDatabaseId: source.id, targetDatabaseId: target.id, targetDatabaseName: target.name,
+      completed: true, method: "wrangler_d1_execute_remote_sql_file", queriesProcessed: 12,
+      rowsRead: 0, rowsWritten: 12, bookmarkBefore: "bookmark-before-restore-001",
+      bookmarkAfter: "bookmark-after-restore-002",
+      startedAt: "2026-12-27T10:05:00.000Z", completedAt: "2026-12-27T10:06:00.000Z"
+    },
+    comparison: {
+      schemaMatched: true, sourceSchemaSha256: sha("schema"), targetSchemaSha256: sha("schema"),
+      sourceMigrationLedger: REQUIRED_MIGRATIONS, targetMigrationLedger: REQUIRED_MIGRATIONS,
+      sourceTableCounts: Object.fromEntries(REQUIRED_TABLES.map(name => [name, 0])),
+      targetTableCounts: Object.fromEntries(REQUIRED_TABLES.map(name => [name, 0])),
+      sourceIntegrityCheck: "ok", targetIntegrityCheck: "ok",
+      sourceForeignKeyViolationCount: 0, targetForeignKeyViolationCount: 0,
+      sourceExportSha256: sha(sourceBytes), targetExportSha256: sha(targetBytes),
+      sourceInvariantCounts: Object.fromEntries(["legacy_processing_rows_not_reclaimed", "lease_metadata_consistent", "effect_event_identity_consistent", "outbox_event_identity_consistent"].map(name => [name, 0])),
+      targetInvariantCounts: Object.fromEntries(["legacy_processing_rows_not_reclaimed", "lease_metadata_consistent", "effect_event_identity_consistent", "outbox_event_identity_consistent"].map(name => [name, 0]))
+    },
+    verification: { readOnlyCompleted: true, selectedInvariantsMatched: true, checkedInvariantCount: 4 },
+    limitations: [
+      "The local fixture does not authenticate Cloudflare operations.",
+      "Structural evidence does not prove every business invariant."
+    ]
   };
   const evidenceValidation = {
     validationType: "independent-non-production-d1-durable-task-restore-evidence",
@@ -173,4 +197,17 @@ test("rejects unexpected or missing artifact inventory entries", () => {
   const value = fixture();
   delete value.artifacts.preflightReport;
   assert.throws(() => validatePackage(value), /artifact_inventory_invalid/);
+});
+
+test("independently revalidates evidence integrity instead of trusting a passed report", () => {
+  const value = fixture();
+  value.evidence.comparison.targetForeignKeyViolationCount = 1;
+  assert.throws(() => validatePackage(value), /restore_evidence_integrity_check_failed/);
+});
+
+test("independently rejects restore evidence with a stale target preflight", () => {
+  const value = fixture();
+  value.evidence.restore.startedAt = "2026-12-27T10:20:01.000Z";
+  value.evidence.restore.completedAt = "2026-12-27T10:21:00.000Z";
+  assert.throws(() => validatePackage(value), /restore_evidence_invalid_restore_execution/);
 });
