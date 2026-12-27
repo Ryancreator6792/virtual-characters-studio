@@ -281,6 +281,55 @@ test("durable screenplay, shot plan, and visual pack execute through atomic chil
     assert.equal(visualResult.task.outputData.productionSafety.paidGenerationEnabled, false);
     assert.equal(visualResult.task.outputData.productionSafety.publishingEnabled, false);
     assert.equal(visualResult.task.outputData.productionSafety.requiresHumanReview, true);
+
+    const executionChild = native.prepare(
+      "SELECT id, agent_role, task_type, status, input_data, idempotency_scope, idempotency_key FROM agent_tasks WHERE id NOT IN (1, ?, ?)"
+    ).get(child.id, visualChild.id);
+    assert.ok(executionChild);
+    assert.equal(executionChild.agent_role, "visual_director");
+    assert.equal(executionChild.task_type, "episode_visual_execution_plan_create");
+    assert.equal(executionChild.status, "queued");
+    assert.equal(JSON.parse(executionChild.input_data).sourceVisualPackTaskId, visualChild.id);
+    assert.equal(executionChild.idempotency_scope, "workflow-child-v1");
+    assert.ok(executionChild.idempotency_key);
+
+    const executionEvent = native.prepare(
+      "SELECT event_type, correlation_id, stage_key FROM agent_task_events WHERE task_id = ?"
+    ).get(executionChild.id);
+    assert.equal(executionEvent.event_type, "child_task_queued");
+    assert.equal(executionEvent.correlation_id, String(visualChild.id));
+    assert.equal(executionEvent.stage_key, "visual-pack-execution-plan");
+
+    const executionOutbox = native.prepare(
+      "SELECT event_type, delivery_state FROM agent_task_outbox WHERE task_id = ?"
+    ).get(executionChild.id);
+    assert.equal(executionOutbox.event_type, "agent_task_dispatch");
+    assert.equal(executionOutbox.delivery_state, "pending");
+
+    const visualParent = native.prepare(
+      "SELECT status, stage_key, lease_token FROM agent_tasks WHERE id = ?"
+    ).get(visualChild.id);
+    assert.equal(visualParent.status, "completed");
+    assert.equal(visualParent.stage_key, "visual-pack-execution-plan");
+    assert.equal(visualParent.lease_token, null);
+
+    const executionResult = await runAgentTask({
+      db,
+      env: { DURABLE_AGENT_EXECUTOR_ENABLED: "true" },
+      taskId: executionChild.id,
+      agentId: "visual_director"
+    });
+    assert.equal(executionResult.executed, true, JSON.stringify(executionResult));
+    assert.equal(executionResult.task.status, "completed");
+    assert.equal(executionResult.task.outputData.documentType, "episode_visual_execution_plan");
+    assert.equal(executionResult.task.outputData.generationMode, "deterministic_transform");
+    assert.equal(executionResult.task.outputData.executionPolicy.executionEnabled, false);
+    assert.equal(executionResult.task.outputData.executionPolicy.generationEnabled, false);
+    assert.equal(executionResult.task.outputData.executionPolicy.externalAiCallsEnabled, false);
+    assert.equal(executionResult.task.outputData.executionPolicy.paidGenerationEnabled, false);
+    assert.equal(executionResult.task.outputData.executionPolicy.publishingEnabled, false);
+    assert.equal(executionResult.task.outputData.executionPolicy.requiresHumanReview, true);
+    assert.equal(executionResult.task.outputData.executionSummary.approvedJobs, 0);
     assert.equal(db.legacyClaimWrites, 0);
   } finally {
     native.close();

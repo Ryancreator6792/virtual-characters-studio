@@ -27,10 +27,6 @@ import {
 } from "./scriptwriter-screenplay-validator.js";
 
 import {
-  createVisualExecutionPlan
-} from "./visual-execution-plan-generator.js";
-
-import {
   prepareAgentTaskEffect,
   transitionAgentTaskEffect,
   listAgentTaskEffects
