@@ -8,6 +8,11 @@ import {
 
 const TOKEN = "test-admin-token";
 
+async function fingerprint(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function createPlan(overrides = {}) {
   return {
     documentType: "episode_visual_execution_plan",
@@ -370,7 +375,8 @@ test("list route includes the latest approved owner review", async () => {
       latest_review_decision: "approved",
       latest_reviewed_by: " owner ",
       latest_review_note: "  Looks good.  ",
-      latest_review_created_at: "2026-12-08T10:00:00.000Z"
+      latest_review_created_at: "2026-12-08T10:00:00.000Z",
+      latest_review_plan_fingerprint: await fingerprint(createTask().output_data)
     })
   ]);
 
@@ -383,7 +389,9 @@ test("list route includes the latest approved owner review", async () => {
 
   const body = await response.json();
 
+  assert.equal(body.plans[0].reviewStatus, "approved");
   assert.deepEqual(body.plans[0].latestReview, {
+    versionMatches: true,
     decision: "approved",
     reviewedBy: "owner",
     note: "Looks good.",
@@ -399,7 +407,8 @@ test("list route includes the latest rejected owner review", async () => {
       latest_review_decision: "rejected",
       latest_reviewed_by: "owner",
       latest_review_note: "Needs revisions.",
-      latest_review_created_at: "2026-12-08T11:00:00.000Z"
+      latest_review_created_at: "2026-12-08T11:00:00.000Z",
+      latest_review_plan_fingerprint: await fingerprint(createTask().output_data)
     })
   ]);
 
@@ -412,7 +421,9 @@ test("list route includes the latest rejected owner review", async () => {
 
   const body = await response.json();
 
+  assert.equal(body.plans[0].reviewStatus, "rejected");
   assert.deepEqual(body.plans[0].latestReview, {
+    versionMatches: true,
     decision: "rejected",
     reviewedBy: "owner",
     note: "Needs revisions.",
@@ -449,6 +460,7 @@ test("list route omits latest review when no valid review exists", async () => {
   const body = await response.json();
 
   assert.equal(body.plans.length, 2);
+  assert.equal(body.plans[0].reviewStatus, "pending");
   assert.equal(
     Object.hasOwn(body.plans[0], "latestReview"),
     false
@@ -493,3 +505,13 @@ console.log("Visual Execution Plan List Route tests passed.");
 console.log("Owner authorization and safe plan filtering verified.");
 console.log("Latest owner review mapping verified.");
 console.log("Read-only behavior and generation safety verified.");
+
+
+test("list route marks a legacy approval without a matching fingerprint as stale", async () => {
+  const { db } = createDatabase([createTask({ latest_review_decision: "approved", latest_reviewed_by: "owner", latest_review_note: "Legacy approval.", latest_review_created_at: "2026-12-08T10:00:00.000Z", latest_review_plan_fingerprint: null })]);
+  const response = await handleVisualExecutionPlanListRoute(createRequest(), createEnv(db));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.plans[0].reviewStatus, "stale");
+  assert.equal(body.plans[0].latestReview.versionMatches, false);
+});

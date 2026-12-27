@@ -2,6 +2,11 @@
 const MAX_BODY_LENGTH = 10000;
 const MAX_NOTE_LENGTH = 2000;
 
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -125,6 +130,7 @@ async function loadReviewHistory(db, taskId) {
       decision,
       reviewed_by,
       review_note,
+      plan_fingerprint,
       created_at
     FROM visual_execution_plan_reviews
     WHERE execution_plan_task_id = ?
@@ -225,17 +231,10 @@ export async function handleVisualExecutionPlanReviewRoute(
     }
 
     if (action === "reviews") {
-      const reviews = await loadReviewHistory(
-        env.DB,
-        taskId
-      );
-
-      return jsonResponse({
-        success: true,
-        task: taskSummary(task, plan),
-        latestReview: reviews[0] ?? null,
-        reviews
-      });
+      const reviews = await loadReviewHistory(env.DB, taskId);
+      const currentFingerprint = await sha256Hex(task.output_data);
+      const versionedReviews = reviews.map(review => ({ ...review, matchesCurrentPlan: review.plan_fingerprint === currentFingerprint }));
+      return jsonResponse({ success: true, task: taskSummary(task, plan), currentPlanFingerprint: currentFingerprint, latestReview: versionedReviews[0] ?? null, reviews: versionedReviews });
     }
 
     const body = await readRequestBody(request);
@@ -286,19 +285,12 @@ export async function handleVisualExecutionPlanReviewRoute(
       }, 400);
     }
 
+    const planFingerprint = await sha256Hex(task.output_data);
     await env.DB.prepare(`
       INSERT INTO visual_execution_plan_reviews (
-        execution_plan_task_id,
-        decision,
-        reviewed_by,
-        review_note
-      )
-      VALUES (?, ?, 'owner', ?)
-    `).bind(
-      taskId,
-      body.decision,
-      note
-    ).run();
+        execution_plan_task_id, decision, reviewed_by, review_note, plan_fingerprint
+      ) VALUES (?, ?, 'owner', ?, ?)
+    `).bind(taskId, body.decision, note, planFingerprint).run();
 
     const reviews = await loadReviewHistory(
       env.DB,

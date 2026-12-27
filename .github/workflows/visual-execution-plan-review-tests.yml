@@ -8,6 +8,8 @@ on:
     paths:
       - "src/agents/visual-execution-plan-list-route.js"
       - "src/agents/visual-execution-plan-review-route.js"
+      - "migrations/0012_bind_visual_plan_reviews_to_version.sql"
+      - "docs/visual-execution-plan-review-version-binding.md"
       - "src/agents/visual-execution-plan-review-dashboard-page.js"
       - "src/i18n/visual-execution-plan-review-dashboard-page.js"
       - "tests/visual-execution-plan-list-route.test.mjs"

@@ -8,6 +8,11 @@ import {
 
 const TOKEN = "test-admin-token";
 
+async function fingerprint(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function createPlan() {
   return {
     documentType: "episode_visual_execution_plan",
@@ -122,11 +127,7 @@ function createDatabase({
               "INSERT INTO visual_execution_plan_reviews"
             )
           ) {
-            const [
-              taskId,
-              decision,
-              note
-            ] = values;
+            const [taskId, decision, note, planFingerprint] = values;
 
             reviews.push({
               id: nextReviewId++,
@@ -134,6 +135,7 @@ function createDatabase({
               decision,
               reviewed_by: "owner",
               review_note: note,
+              plan_fingerprint: planFingerprint,
               created_at: "2026-12-05T00:02:00.000Z"
             });
 
@@ -311,6 +313,7 @@ test("review history endpoint returns task and review history", async () => {
     decision: "approved",
     reviewed_by: "owner",
     review_note: "Reviewed.",
+    plan_fingerprint: await fingerprint(createTask().output_data),
     created_at: "2026-12-05T00:02:00.000Z"
   });
 
@@ -327,6 +330,8 @@ test("review history endpoint returns task and review history", async () => {
   assert.equal(body.task.id, 42);
   assert.equal(body.task.title, "Test Episode");
   assert.equal(body.latestReview.decision, "approved");
+  assert.equal(body.latestReview.matchesCurrentPlan, true);
+  assert.equal(body.currentPlanFingerprint, await fingerprint(createTask().output_data));
   assert.equal(body.reviews.length, 1);
 });
 
@@ -391,6 +396,7 @@ test("owner can reject a plan and append review history", async () => {
   assert.equal(reviews.length, 1);
   assert.equal(reviews[0].decision, "rejected");
   assert.equal(reviews[0].review_note, "Needs revisions.");
+  assert.equal(reviews[0].plan_fingerprint, await fingerprint(createTask().output_data));
 });
 
 test("review route rejects unsupported decisions", async () => {
@@ -475,3 +481,13 @@ test("review route reports a missing migration safely", async () => {
 console.log("Visual Execution Plan Review Route tests passed.");
 console.log("Owner authorization and review history verified.");
 console.log("Approval does not enable generation, external AI or publishing.");
+
+
+test("review history marks decisions for a changed plan version as stale", async () => {
+  const { db, reviews } = createDatabase();
+  reviews.push({ id: 1, execution_plan_task_id: 42, decision: "approved", reviewed_by: "owner", review_note: "Old approval.", plan_fingerprint: "0".repeat(64), created_at: "2026-12-05T00:02:00.000Z" });
+  const response = await handleVisualExecutionPlanReviewRoute(createRequest("/api/visual-execution-plans/42/reviews"), createEnv(db));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.latestReview.matchesCurrentPlan, false);
+});
