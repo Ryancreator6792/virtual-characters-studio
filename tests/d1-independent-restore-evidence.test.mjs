@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { REQUIRED_MIGRATIONS } from "../scripts/d1-required-migration-ledger.mjs";
 
 const scriptPath = fileURLToPath(new URL("../scripts/validate-d1-independent-restore-evidence.mjs", import.meta.url));
 const tables = [
@@ -24,13 +25,9 @@ const target = { name: "vcs-durable-task-restore-target", id: "2732c15a-699c-46c
 function createEvidence(overrides = {}) {
   const counts = Object.fromEntries(tables.map(name => [name, 2]));
   return {
-    schemaVersion: "1.0.0",
-    rehearsalId: "vcs-independent-restore-2026-12-26",
-    environment: "non-production",
-    scope: "independent_database_full_durable_task_restore",
-    profile: "durable-task",
-    sourceDatabase: { ...source },
-    targetDatabase: { ...target },
+    schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-2026-12-26",
+    environment: "non-production", scope: "independent_database_full_durable_task_restore",
+    profile: "durable-task", sourceDatabase: { ...source }, targetDatabase: { ...target },
     artifact: { sha256: "a".repeat(64), sizeBytes: 4096, exportMethod: "wrangler_d1_export_remote" },
     restore: {
       completed: true, method: "wrangler_d1_execute_remote_sql_file", queriesProcessed: 25,
@@ -39,8 +36,7 @@ function createEvidence(overrides = {}) {
     },
     comparison: {
       schemaMatched: true, sourceSchemaSha256: "b".repeat(64), targetSchemaSha256: "b".repeat(64),
-      sourceMigrationLedger: ["0001_initial.sql", "0006_durable_agent_task_recovery.sql"],
-      targetMigrationLedger: ["0001_initial.sql", "0006_durable_agent_task_recovery.sql"],
+      sourceMigrationLedger: [...REQUIRED_MIGRATIONS], targetMigrationLedger: [...REQUIRED_MIGRATIONS],
       sourceTableCounts: { ...counts }, targetTableCounts: { ...counts },
       integrityCheck: "ok", foreignKeyViolationCount: 0,
       sourceExportSha256: "a".repeat(64), targetExportSha256: "c".repeat(64),
@@ -102,7 +98,33 @@ test("rejects schema fingerprint mismatch", () => {
 });
 
 test("rejects migration ledger mismatch", () => {
-  const comparison = { ...createEvidence().comparison, targetMigrationLedger: ["0001_initial.sql"] };
+  const comparison = { ...createEvidence().comparison, targetMigrationLedger: REQUIRED_MIGRATIONS.slice(0, -1) };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "migration_ledger_mismatch"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a matching but incomplete migration ledger", () => {
+  const incomplete = REQUIRED_MIGRATIONS.slice(0, -1);
+  const comparison = { ...createEvidence().comparison, sourceMigrationLedger: incomplete, targetMigrationLedger: [...incomplete] };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "migration_ledger_mismatch"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a migration ledger with duplicate entries", () => {
+  const duplicate = [...REQUIRED_MIGRATIONS];
+  duplicate[duplicate.length - 1] = duplicate[duplicate.length - 2];
+  const comparison = { ...createEvidence().comparison, sourceMigrationLedger: duplicate, targetMigrationLedger: [...duplicate] };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "migration_ledger_mismatch"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a migration ledger with entries in the wrong order", () => {
+  const reordered = [...REQUIRED_MIGRATIONS];
+  [reordered[0], reordered[1]] = [reordered[1], reordered[0]];
+  const comparison = { ...createEvidence().comparison, sourceMigrationLedger: reordered, targetMigrationLedger: [...reordered] };
   const run = runValidator(createEvidence({ comparison }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "migration_ledger_mismatch"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
@@ -137,7 +159,6 @@ test("rejects missing read-only invariant verification", () => {
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
-
 test("rejects source export fingerprint that is not bound to the artifact", () => {
   const comparison = { ...createEvidence().comparison, sourceExportSha256: "d".repeat(64) };
   const run = runValidator(createEvidence({ comparison }));
@@ -155,10 +176,7 @@ test("rejects a malformed target export fingerprint", () => {
 test("rejects missing, extra, or nonzero selected invariant evidence", () => {
   const comparison = {
     ...createEvidence().comparison,
-    invariantCounts: {
-      ...createEvidence().comparison.invariantCounts,
-      lease_metadata_consistent: 1
-    }
+    invariantCounts: { ...createEvidence().comparison.invariantCounts, lease_metadata_consistent: 1 }
   };
   const run = runValidator(createEvidence({ comparison }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_invariant_evidence_invalid"); }
