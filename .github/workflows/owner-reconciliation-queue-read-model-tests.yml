@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "src/agents/owner-reconciliation-queue-read-model.js"
+      - "src/agents/agent-task-recovery-candidate-scanner.js"
+      - "tests/agent-task-recovery-candidate-scanner.test.mjs"
+      - "docs/owner-recovery-candidate-overview.md"
       - "src/companion/owner-companion-overview-route.js"
       - "tests/owner-reconciliation-queue-read-model.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
@@ -14,6 +17,9 @@ on:
     branches: [main]
     paths:
       - "src/agents/owner-reconciliation-queue-read-model.js"
+      - "src/agents/agent-task-recovery-candidate-scanner.js"
+      - "tests/agent-task-recovery-candidate-scanner.test.mjs"
+      - "docs/owner-recovery-candidate-overview.md"
       - "src/companion/owner-companion-overview-route.js"
       - "tests/owner-reconciliation-queue-read-model.test.mjs"
       - "tests/owner-companion-overview-route.test.mjs"
@@ -40,4 +46,4 @@ jobs:
         with:
           node-version: 22
       - name: Run owner reconciliation queue read-model tests
-        run: node --test tests/owner-reconciliation-queue-read-model.test.mjs tests/owner-companion-overview-route.test.mjs
+        run: node --test tests/owner-reconciliation-queue-read-model.test.mjs tests/agent-task-recovery-candidate-scanner.test.mjs tests/owner-companion-overview-route.test.mjs

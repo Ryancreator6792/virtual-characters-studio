@@ -92,6 +92,9 @@ test("overview exposes reconciliation as an independently statused read-only sec
   assert.equal(response.status, 200);
   assert.equal(data.sections.reconciliation.status, "unavailable");
   assert.equal(data.sections.reconciliation.data, null);
+  assert.equal(data.sections.recoveryCandidates.status, "unavailable");
+  assert.equal(data.sections.recoveryCandidates.data, null);
   assert.equal(data.safety.readOnly, true);
   assert.equal(data.safety.reconciliationMutation, false);
+  assert.equal(data.safety.recoveryExecution, false);
 });
