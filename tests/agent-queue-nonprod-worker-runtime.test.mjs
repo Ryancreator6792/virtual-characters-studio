@@ -85,7 +85,7 @@ test("actual Nonprod Worker entrypoint routes a valid envelope into trusted D1 l
 
   assert.deepEqual(result, { received: 1, acknowledged: 1, retried: 0 });
   assert.deepEqual(message.calls, ["ack"]);
-  assert.equal(statements.length, 1);
-  assert.match(statements[0], /FROM agent_task_outbox/);
-  assert.match(statements[0], /INNER JOIN agent_tasks/);
+  assert.equal(statements.length, 2);
+  assert.ok(statements.some(sql => /FROM agent_task_outbox/.test(sql) && /INNER JOIN agent_tasks/.test(sql)));
+  assert.ok(statements.some(sql => /FROM agent_tasks/.test(sql) && /lease_expires_at/.test(sql)));
 });
