@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The owner-only preflight endpoint reports whether the latest owner review approves the exact current serialized visual execution plan. It is a read-only readiness signal for the review gate only.
+The authorized preflight endpoint reports whether the latest owner review approves the exact current serialized visual execution plan. It is a read-only readiness signal for the review gate only.
 
 ## Endpoint
 

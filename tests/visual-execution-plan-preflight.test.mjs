@@ -27,6 +27,7 @@ function plan(overrides = {}) {
 function review(decision = "approved", planFingerprint = fingerprint) {
   return {
     decision,
+    reviewed_by: "owner",
     created_at: "2026-12-27T19:20:00.000Z",
     plan_fingerprint: planFingerprint
   };
@@ -102,4 +103,14 @@ test("fails closed for malformed inputs and never grants generation authority", 
     assert.equal(result.generationAuthorized, false);
     assert.equal(result.executionInvoked, false);
   }
+});
+
+
+test("rejects a current-version review without the owner principal", () => {
+  const result = evaluate([{
+    ...review(),
+    reviewed_by: "unknown"
+  }]);
+  assert.equal(result.status, "blocked");
+  assert.equal(result.reason, "latest_review_principal_invalid");
 });

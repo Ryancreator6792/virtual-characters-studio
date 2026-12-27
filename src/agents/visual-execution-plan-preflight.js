@@ -83,6 +83,15 @@ export function evaluateVisualExecutionPlanPreflight({
     });
   }
 
+  if (latest.reviewed_by !== "owner") {
+    return result("blocked", "latest_review_principal_invalid", {
+      taskId,
+      observedAt,
+      planFingerprint,
+      latestReview: review
+    });
+  }
+
   if (latest.decision !== "approved") {
     return result("blocked", latest.decision === "rejected"
       ? "latest_review_rejected"
