@@ -196,6 +196,18 @@ test("rejects metadata whose target preflight query differs from the validated r
   assert.throws(() => validatePackage(value), /metadata_preflight_mismatch/);
 });
 
+test("rejects metadata target-preflight timestamps without an explicit timezone", () => {
+  const value = fixture();
+  value.metadata.targetPreflight.observedAt = "2026-12-27T10:00:00.000";
+  assert.throws(() => validatePackage(value), /metadata_preflight_mismatch/);
+});
+
+test("accepts equivalent timezone-offset metadata timestamps across package evidence", () => {
+  const value = fixture();
+  value.metadata.targetPreflight.observedAt = "2026-12-27T13:00:00.000+03:00";
+  assert.equal(validatePackage(value).verification.preflightEvidenceMatchedAcrossReports, true);
+});
+
 test("rejects a source region mismatch across the operator plan", () => {
   const value = fixture();
   value.plan.sourceDatabase = { ...source, region: "WEUR" };
