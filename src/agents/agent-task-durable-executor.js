@@ -23,6 +23,10 @@ import {
 } from "./agent-task-atomic-fanout-store.js";
 
 import {
+  validateEpisodeScreenplay
+} from "./scriptwriter-screenplay-validator.js";
+
+import {
   prepareAgentTaskEffect,
   transitionAgentTaskEffect,
   listAgentTaskEffects
@@ -138,6 +142,50 @@ function createOutlineScreenplayFanOutCapability({ db, task, leaseIdentity, cloc
     });
     if (result?.committed !== true || !Array.isArray(result.children) || result.children.length !== 1) {
       throw new Error("Durable Scriptwriter screenplay fan-out did not commit exactly one child.");
+    }
+    committed = true;
+    return { committed: true, childCount: 1 };
+  };
+}
+
+function createScreenplayShotPlanFanOutCapability({ db, task, leaseIdentity, clock }) {
+  let committed = false;
+
+  return async ({ screenplay } = {}) => {
+    if (committed) {
+      return { committed: true, childCount: 1, reused: true };
+    }
+    if (
+      task?.taskType !== "episode_screenplay_template_draft" ||
+      task?.agentId !== "scriptwriter" ||
+      !validateEpisodeScreenplay(screenplay).valid
+    ) {
+      throw new Error("A valid deterministic Scriptwriter screenplay is required for durable shot-plan fan-out.");
+    }
+
+    const plan = await planAtomicAgentTaskFanOut({
+      parentTask: task,
+      creatorAgentId: "production_manager",
+      leaseToken: leaseIdentity.leaseToken,
+      leaseGeneration: leaseIdentity.leaseGeneration,
+      stageKey: "screenplay-shot-plan",
+      stageVersion: "1",
+      contractVersion: "1",
+      children: [{
+        agentId: "production_manager",
+        taskType: "episode_shot_plan_create",
+        inputData: { sourceScreenplayTaskId: task.id },
+        priority: task.priority
+      }]
+    });
+
+    const result = await commitAtomicAgentTaskFanOut({
+      db,
+      plan,
+      now: clock()
+    });
+    if (result?.committed !== true || !Array.isArray(result.children) || result.children.length !== 1) {
+      throw new Error("Durable screenplay shot-plan fan-out did not commit exactly one child.");
     }
     committed = true;
     return { committed: true, childCount: 1 };
@@ -387,6 +435,16 @@ export async function runAllowlistedDurableAgentTask({
     ...(existingTask.taskType === "episode_outline_draft"
       ? {
           enqueueScreenplayFromOutline: createOutlineScreenplayFanOutCapability({
+            db,
+            task: withoutLeaseMetadata(claim.task),
+            leaseIdentity,
+            clock
+          })
+        }
+      : {}),
+    ...(existingTask.taskType === "episode_screenplay_template_draft"
+      ? {
+          enqueueShotPlanFromScreenplay: createScreenplayShotPlanFanOutCapability({
             db,
             task: withoutLeaseMetadata(claim.task),
             leaseIdentity,
