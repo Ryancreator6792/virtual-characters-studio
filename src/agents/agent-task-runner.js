@@ -662,17 +662,26 @@ const TASK_HANDLERS = {
 
   episode_screenplay_template_draft: {
     agentId: "scriptwriter",
-    execute: async ({ db, task }) => {
+    execute: async ({ db, task, enqueueShotPlanFromScreenplay }) => {
       const context = await getAgentContext({
         db,
         projectId: task.projectId ?? null,
         characterId: task.characterId ?? null
       });
 
-      return createDeterministicEpisodeScreenplay({
+      const screenplay = createDeterministicEpisodeScreenplay({
         task,
         context
       });
+      const validation = validateEpisodeScreenplay(screenplay);
+      if (!validation.valid) {
+        throw new Error("Episode screenplay validation failed.");
+      }
+
+      if (typeof enqueueShotPlanFromScreenplay === "function") {
+        await enqueueShotPlanFromScreenplay({ screenplay });
+      }
+      return screenplay;
     }
   },
 
