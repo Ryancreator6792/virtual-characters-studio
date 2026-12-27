@@ -4,7 +4,7 @@
 
 This document closes the policy-definition gap identified by the atomic manual-resume contract. It defines a conservative, deny-by-default eligibility boundary for a future owner-authorized resume transition.
 
-This is a design contract only. It adds no runtime eligibility function, route, permission, migration, task mutation, dispatch intent, Queue publication, Worker deployment, or provider execution. The current inspection report must continue to return `safeToResume: false`, and current authorization issuance/consumption must not be interpreted as permission to execute.
+The pure runtime eligibility evaluator and owner-authenticated read-only preflight route are implemented. The evaluator is deny-by-default; the route exposes only a privacy-minimized policy result. The current recovery inspection report continues to return `safeToResume: false`. A positive policy result remains informational only and does not authorize execution.
 
 ## Decision model
 
