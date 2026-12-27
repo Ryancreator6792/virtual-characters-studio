@@ -79,7 +79,7 @@ The collector imports both exports into separate in-memory SQLite databases and 
 - SQLite integrity and foreign-key checks.
 - Selected read-only invariants: legacy processing rows remain unreclaimed; lease metadata is internally consistent; effect-event/task identity matches; and outbox/event/task identity matches.
 
-It rejects differences, incomplete migration ledgers, and invariant violations before writing an evidence manifest. It records separate source and target export SHA-256 fingerprints and the exact four invariant counts. It does not copy row values into the manifest.
+It rejects differences, incomplete migration ledgers, and invariant violations before writing an evidence manifest. It records separate source and target export SHA-256 fingerprints and byte sizes, a SHA-256 fingerprint and byte size for the operator metadata file, and the exact four invariant counts. The structural validator binds each export fingerprint to its corresponding artifact record. These digests improve evidence traceability but do not authenticate the operator or remote Cloudflare actions. It does not copy row values into the manifest.
 
 Then run the existing structural gate:
 
