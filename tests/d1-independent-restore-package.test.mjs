@@ -115,3 +115,18 @@ test("rejects a validation report fingerprinted against a different evidence fil
   value.evidenceValidation.evidenceArtifact.sha256 = "d".repeat(64);
   assert.throws(() => validatePackage(value), /evidence_validation_not_passed/);
 });
+
+test("rejects an operator plan with stale or unrelated target preflight evidence", () => {
+  const value = fixture();
+  value.plan.targetPreflight = {
+    databaseId: target.id, databaseName: target.name, readOnly: true,
+    userTableCount: 0, querySha256: "f".repeat(64), observedAt: "2026-12-27T09:00:00.000Z"
+  };
+  assert.throws(() => validatePackage(value), /operator_plan_mismatch/);
+});
+
+test("rejects missing package components without throwing an unclassified runtime error", () => {
+  const value = fixture();
+  value.plan = null;
+  assert.throws(() => validatePackage(value), /package_components_invalid/);
+});

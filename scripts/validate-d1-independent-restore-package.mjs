@@ -65,6 +65,8 @@ function requireDigest(value) {
 
 function validatePackage(input) {
   const { metadata, plan, preflightReport, evidence, evidenceValidation, artifacts } = input;
+  if (!isRecord(plan) || !isRecord(preflightReport) || !isRecord(evidence) ||
+      !isRecord(evidenceValidation) || !isRecord(artifacts)) throw new Error("package_components_invalid");
   if (!isRecord(metadata) || metadata.schemaVersion !== "1.0.0" ||
       metadata.environment !== "non-production" ||
       typeof metadata.rehearsalId !== "string" ||
@@ -93,7 +95,12 @@ function validatePackage(input) {
       plan.executionPolicy?.explicitApprovalRequiredBeforeRemoteExecution !== true ||
       plan.executionPolicy?.targetRestoreIsDestructive !== true ||
       plan.sourceDatabase?.id !== source.id || plan.sourceDatabase?.name !== source.name ||
-      plan.targetDatabase?.id !== target.id || plan.targetDatabase?.name !== target.name) {
+      plan.targetDatabase?.id !== target.id || plan.targetDatabase?.name !== target.name ||
+      plan.targetPreflight?.databaseId !== target.id ||
+      plan.targetPreflight?.databaseName !== target.name ||
+      plan.targetPreflight?.readOnly !== true || plan.targetPreflight?.userTableCount !== 0 ||
+      plan.targetPreflight?.querySha256 !== preflightReport.targetPreflight?.querySha256 ||
+      plan.targetPreflight?.observedAt !== preflightReport.targetPreflight?.observedAt) {
     throw new Error("operator_plan_mismatch");
   }
 
