@@ -27,7 +27,7 @@ function report() {
       nextAttemptAt: null, createdAt: "2026-12-27T09:00:00.000Z",
       updatedAt: "2026-12-27T09:30:00.000Z"
     },
-    executionPolicy: { registryVersion: "1", resumePolicyVersion: "1", maxAttempts: 2 },
+    executionPolicy: { registryVersion: "1", resumePolicyVersion: "1", maxAttempts: 2, secretFutureField: "private-policy-data" },
     evidence: {
       verified: true, effectCount: 1, auditCount: 1, unknownEffectCount: 1,
       effects: [{ effectId: 3, state: "unknown", operationType: "observer.read",
@@ -42,7 +42,7 @@ function report() {
       unmatchedCount: 0, reservedCount: 0, completedCount: 1, releasedCount: 0,
       unmatched: [{ reservationId: 10, requestKey: "private-request-key" }] },
     commits: { count: 0, outcomes: [] },
-    sections: { task: { source: "agent_tasks", observedAt: "2026-12-27T10:00:00.000Z", records: 1 } }
+    sections: { task: { source: "agent_tasks", observedAt: "2026-12-27T10:00:00.000Z", records: 1, secretFutureField: "private-section-data" } }
   };
 }
 
@@ -108,6 +108,8 @@ test("returns a privacy-minimized inspection without mutation or execution", asy
   assert.equal(JSON.stringify(body).includes("private-actor"), false);
   assert.equal(JSON.stringify(body).includes("private-approval-id"), false);
   assert.equal(JSON.stringify(body).includes("private-request-key"), false);
+  assert.equal(JSON.stringify(body).includes("private-policy-data"), false);
+  assert.equal(JSON.stringify(body).includes("private-section-data"), false);
   assert.equal(JSON.stringify(body).includes("reservationId"), false);
 });
 
