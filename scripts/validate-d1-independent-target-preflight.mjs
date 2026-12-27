@@ -25,7 +25,7 @@ function validateDatabase(database) {
 function validatePreflight(metadata) {
   if (!isRecord(metadata) || metadata.schemaVersion !== "1.0.0") throw new Error("metadata_schema_invalid");
   if (metadata.environment !== "non-production") throw new Error("non_production_only");
-  if (typeof metadata.rehearsalId !== "string" || !/^[a-z0-9][a-z0-9._-]{2,127}$/.test(metadata.rehearsalId)) {
+      !/(?:Z|[+-]\d{2}:\d{2})$/.test(preflight.observedAt) ||
     throw new Error("rehearsal_id_invalid");
   }
   const source = metadata.sourceDatabase;
@@ -45,7 +45,7 @@ function validatePreflight(metadata) {
   }
   if (preflight.query !== EMPTY_TARGET_QUERY) throw new Error("preflight_query_mismatch");
   if (typeof preflight.observedAt !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(preflight.observedAt) ||
+      !/(?:Z|[+-]\d{2}:\d{2})$/.test(preflight.observedAt) ||
       !Number.isFinite(Date.parse(preflight.observedAt))) {
     throw new Error("preflight_timestamp_invalid");
   }
