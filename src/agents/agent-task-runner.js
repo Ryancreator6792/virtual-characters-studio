@@ -637,17 +637,26 @@ const TASK_HANDLERS = {
 
   episode_outline_draft: {
     agentId: "scriptwriter",
-    execute: async ({ db, task }) => {
+    execute: async ({ db, task, enqueueScreenplayFromOutline }) => {
       const context = await getAgentContext({
         db,
         projectId: task.projectId ?? null,
         characterId: task.characterId ?? null
       });
 
-      return createEpisodeOutline({
+      const outline = createEpisodeOutline({
         task,
         context
       });
+      const validation = validateEpisodeOutline(outline);
+      if (!validation.valid) {
+        throw new Error("Episode outline validation failed.");
+      }
+
+      if (typeof enqueueScreenplayFromOutline === "function") {
+        await enqueueScreenplayFromOutline({ outline });
+      }
+      return outline;
     }
   },
 
