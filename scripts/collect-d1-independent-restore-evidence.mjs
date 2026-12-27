@@ -68,7 +68,10 @@ function validateMetadata(metadata) {
     throw new Error("independent_target_required");
   }
   const restore = metadata.restore;
-  if (!restore || restore.completed !== true || restore.method !== "wrangler_d1_execute_remote_sql_file" ||
+  if (!restore || restore.sourceDatabaseId !== metadata.sourceDatabase.id ||
+      restore.targetDatabaseId !== metadata.targetDatabase.id ||
+      restore.targetDatabaseName !== metadata.targetDatabase.name ||
+      restore.completed !== true || restore.method !== "wrangler_d1_execute_remote_sql_file" ||
       !Number.isSafeInteger(restore.queriesProcessed) || restore.queriesProcessed < 1 ||
       !Number.isSafeInteger(restore.rowsRead) || restore.rowsRead < 0 ||
       !Number.isSafeInteger(restore.rowsWritten) || restore.rowsWritten < 1 ||

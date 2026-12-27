@@ -32,8 +32,9 @@ function createEvidence(overrides = {}) {
     targetArtifact: { sha256: "c".repeat(64), sizeBytes: 4096, exportMethod: "wrangler_d1_export_remote" },
     metadataArtifact: { sha256: "e".repeat(64), sizeBytes: 512 },
     restore: {
-      completed: true, method: "wrangler_d1_execute_remote_sql_file", queriesProcessed: 25,
-      rowsRead: 120, rowsWritten: 118, bookmarkBefore: "00000001-00000000-0000514c",
+      completed: true, method: "wrangler_d1_execute_remote_sql_file",
+      sourceDatabaseId: source.id, targetDatabaseId: target.id, targetDatabaseName: target.name,
+      queriesProcessed: 25, rowsRead: 120, rowsWritten: 118, bookmarkBefore: "00000001-00000000-0000514c",
       bookmarkAfter: "00000008-00000006-0000514d"
     },
     comparison: {
@@ -77,6 +78,13 @@ test("accepts structurally complete independent Non-Production durable-task rest
 test("rejects Production evidence", () => {
   const run = runValidator(createEvidence({ environment: "production" }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "non_production_only"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects restore metadata bound to a different target database", () => {
+  const restore = { ...createEvidence().restore, targetDatabaseId: source.id, targetDatabaseName: source.name };
+  const run = runValidator(createEvidence({ restore }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_restore_execution"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
