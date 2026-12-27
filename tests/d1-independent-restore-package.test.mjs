@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { validatePackage } from "../scripts/validate-d1-independent-restore-package.mjs";
+import { validatePackage, computePackageFingerprint } from "../scripts/validate-d1-independent-restore-package.mjs";
 import { REQUIRED_MIGRATIONS } from "../scripts/d1-required-migration-ledger.mjs";
 import { REQUIRED_TABLES } from "../scripts/validate-d1-independent-restore-evidence.mjs";
 
@@ -92,6 +92,27 @@ test("accepts a coherent non-production restore package and records its limits",
   assert.equal(result.verification.preflightBoundToExactTarget, true);
   assert.equal(result.verification.structuralEvidenceValidationPassed, true);
   assert.equal(result.verification.remoteOperationsAuthenticated, false);
+});
+
+test("emits a deterministic fingerprint for the exact retained artifact inventory", () => {
+  const value = fixture();
+  const result = validatePackage(value);
+  assert.equal(result.packageFingerprintAlgorithm, "sha256-canonical-artifact-inventory-v1");
+  assert.equal(result.packageFingerprint, computePackageFingerprint(result.artifacts));
+  assert.equal(result.verification.packageFingerprintRecomputable, true);
+});
+
+test("canonical package fingerprint is independent of object insertion order", () => {
+  const value = fixture().artifacts;
+  const reversed = Object.fromEntries(Object.entries(value).reverse());
+  assert.equal(computePackageFingerprint(value), computePackageFingerprint(reversed));
+});
+
+test("canonical package fingerprint changes when a retained artifact changes", () => {
+  const value = fixture().artifacts;
+  const changed = structuredClone(value);
+  changed.sourceExport.sha256 = "e".repeat(64);
+  assert.notEqual(computePackageFingerprint(value), computePackageFingerprint(changed));
 });
 
 test("rejects metadata fingerprints that differ between reports", () => {
