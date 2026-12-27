@@ -156,6 +156,32 @@ test("stale lease identity changes neither task state nor audit history", async 
   }
 });
 
+test("commit-time recovery-state fence rejects a task that left ready state", async () => {
+  const { sqlite, db } = fixture();
+  try {
+    sqlite.prepare("UPDATE agent_tasks SET recovery_state = 'awaiting_reconciliation' WHERE id = 41").run();
+    const result = await commitExpiredLeaseRecoveryWithAudit({
+      db, expected,
+      transition: {
+        decision: "dead_letter",
+        reason: "unspecified",
+        nextAttemptAt: null
+      },
+      now, eventIdFactory
+    });
+    assert.equal(result.committed, false);
+    assert.equal(result.reason, "lease_changed_or_already_recovered");
+    const task = sqlite.prepare("SELECT status, recovery_state, lease_token, lease_generation FROM agent_tasks WHERE id = 41").get();
+    assert.equal(task.status, "processing");
+    assert.equal(task.recovery_state, "awaiting_reconciliation");
+    assert.equal(task.lease_token, expected.leaseToken);
+    assert.equal(task.lease_generation, expected.leaseGeneration);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_recovery_audit").get().count, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
 test("audit insert failure rolls back the preceding task mutation", async () => {
   const { sqlite, db } = fixture();
   try {

@@ -133,6 +133,16 @@ export async function coordinateDurableTaskRecoveryBatch({
     }
 
     const task = snapshot.task;
+    if (task.status === "processing" && task.recoveryState !== "ready") {
+      results.push({
+        taskId: snapshot.taskId,
+        agentId: snapshot.agentId,
+        action: "skipped",
+        reason: "task_not_recovery_eligible"
+      });
+      continue;
+    }
+
     if (task.status === "processing") {
       const evidence = await inspectRecoveryEvidence({ verifyEvidence, db, taskId: snapshot.taskId });
       if (!evidence.verified) {
