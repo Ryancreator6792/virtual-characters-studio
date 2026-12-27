@@ -45,6 +45,7 @@ The current baseline is the main branch at the commit from which this document i
 - Every child task needs a deterministic identity scoped to its parent, workflow stage, child role/type, and contract version.
 - Bind each idempotency identity to an immutable request fingerprint. Reusing an identity with a different request is a hard conflict and must not mutate state.
 - Parent stage transition, child inserts, event rows, and outbox rows must commit atomically through the fenced fan-out store.
+- Child outbox delivery and dead-letter exhaustion must remain blocked until the exact correlated parent task is completed. Missing or malformed parent correlation identities fail closed.
 - A workflow must not create children through legacy `createAgentTask` and separately complete its parent after it has migrated to durable fan-out.
 - Propagate the outbox deduplication key as the downstream delivery idempotency key. Delivery is at-least-once, never claim exactly-once external side effects.
 - A duplicate queue message must be deduplicated by a durable inbox record before task execution.
