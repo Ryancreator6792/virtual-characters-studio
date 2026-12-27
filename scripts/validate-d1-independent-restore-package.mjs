@@ -183,11 +183,23 @@ function validatePackage(input) {
     throw new Error("evidence_validation_not_passed");
   }
 
-  for (const key of ["sourceExport", "targetExport", "evidence", "plan", "preflightReport", "evidenceValidation"]) {
-    if (!isRecord(artifacts[key]) || !requireDigest(artifacts[key].sha256) ||
-        !Number.isSafeInteger(artifacts[key].sizeBytes) || artifacts[key].sizeBytes < 1) {
-      throw new Error("artifact_fingerprint_invalid");
+  const expectedArtifactKeys = ["metadata", "plan", "preflightReport", "sourceExport", "targetExport", "evidence", "evidenceValidation"];
+  const actualArtifactKeys = Object.keys(artifacts).sort();
+  if (actualArtifactKeys.length !== expectedArtifactKeys.length ||
+      expectedArtifactKeys.some(key => !Object.hasOwn(artifacts, key))) {
+    throw new Error("artifact_inventory_invalid");
+  }
+  const artifactNames = new Set();
+  for (const key of expectedArtifactKeys) {
+    const artifact = artifacts[key];
+    if (!isRecord(artifact) || !requireDigest(artifact.sha256) ||
+        !Number.isSafeInteger(artifact.sizeBytes) || artifact.sizeBytes < 1 ||
+        typeof artifact.fileName !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(artifact.fileName) ||
+        artifactNames.has(artifact.fileName)) {
+      throw new Error("artifact_inventory_invalid");
     }
+    artifactNames.add(artifact.fileName);
   }
   if (artifacts.sourceExport.sha256 !== evidence.artifact?.sha256 ||
       artifacts.sourceExport.sizeBytes !== evidence.artifact?.sizeBytes ||
@@ -234,7 +246,7 @@ function main() {
       if (!["sourceExport", "targetExport"].includes(key)) json[key] = JSON.parse(bytes[key].toString("utf8"));
     }
     const artifacts = Object.fromEntries(Object.entries(bytes).map(([key, value]) => [
-      key, { sha256: digest(value), sizeBytes: value.length }
+      key, { sha256: digest(value), sizeBytes: value.length, fileName: path.basename(paths[key]) }
     ]));
     const manifest = validatePackage({
       metadata: json.metadata,
