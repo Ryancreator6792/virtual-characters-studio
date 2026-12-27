@@ -9,6 +9,8 @@ const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_SQL_BYTES = 128 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[0-9a-f]{64}$/i;
+const PACKAGE_ARTIFACT_KEYS = Object.freeze(["metadata", "plan", "preflightReport", "sourceExport", "targetExport", "evidence", "evidenceValidation"]);
+const SAFE_ARTIFACT_BASENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/;
 const INPUTS = Object.freeze([
   ["--metadata", "metadata"],
   ["--plan", "plan"],
@@ -67,13 +69,22 @@ function requireDigest(value) {
 
 function computePackageFingerprint(artifacts) {
   if (!isRecord(artifacts)) throw new Error("artifact_inventory_invalid");
-  const inventory = Object.keys(artifacts).sort().map(key => {
+  const keys = Object.keys(artifacts).sort();
+  const expectedKeys = [...PACKAGE_ARTIFACT_KEYS].sort();
+  if (keys.length !== expectedKeys.length ||
+      expectedKeys.some((key, index) => keys[index] !== key)) {
+    throw new Error("artifact_inventory_invalid");
+  }
+  const fileNames = new Set();
+  const inventory = expectedKeys.map(key => {
     const artifact = artifacts[key];
     if (!isRecord(artifact) || !requireDigest(artifact.sha256) ||
         !Number.isSafeInteger(artifact.sizeBytes) || artifact.sizeBytes < 1 ||
-        typeof artifact.fileName !== "string") {
+        typeof artifact.fileName !== "string" || !SAFE_ARTIFACT_BASENAME.test(artifact.fileName) ||
+        fileNames.has(artifact.fileName)) {
       throw new Error("artifact_inventory_invalid");
     }
+    fileNames.add(artifact.fileName);
     return [key, artifact.fileName, artifact.sha256.toLowerCase(), artifact.sizeBytes];
   });
   return digest(Buffer.from(JSON.stringify(inventory), "utf8"));
@@ -201,7 +212,7 @@ function validatePackage(input) {
     throw new Error("evidence_validation_not_passed");
   }
 
-  const expectedArtifactKeys = ["metadata", "plan", "preflightReport", "sourceExport", "targetExport", "evidence", "evidenceValidation"];
+  const expectedArtifactKeys = PACKAGE_ARTIFACT_KEYS;
   const actualArtifactKeys = Object.keys(artifacts).sort();
   if (actualArtifactKeys.length !== expectedArtifactKeys.length ||
       expectedArtifactKeys.some(key => !Object.hasOwn(artifacts, key))) {
@@ -213,7 +224,7 @@ function validatePackage(input) {
     if (!isRecord(artifact) || !requireDigest(artifact.sha256) ||
         !Number.isSafeInteger(artifact.sizeBytes) || artifact.sizeBytes < 1 ||
         typeof artifact.fileName !== "string" ||
-        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(artifact.fileName) ||
+        !SAFE_ARTIFACT_BASENAME.test(artifact.fileName) ||
         artifactNames.has(artifact.fileName)) {
       throw new Error("artifact_inventory_invalid");
     }
