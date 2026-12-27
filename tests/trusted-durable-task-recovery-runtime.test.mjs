@@ -6,7 +6,7 @@ import { getAgentTaskForRecovery } from "../src/agents/agent-task-lease-store.js
 import { runTrustedDurableTaskRecoveryPass } from "../src/agents/agent-task-runner.js";
 
 const now = "2026-12-27T16:00:00.000Z";
-const dueNow = "2026-12-27T16:01:00.000Z";
+const dueNow = "2026-12-27T16:10:00.000Z";
 const migrationPaths = [
   "../migrations/0006_durable_agent_task_recovery.sql",
   "../migrations/0008_durable_agent_task_effect_journal.sql",
