@@ -102,6 +102,8 @@ test("collects complete migration ledger, schema, table counts, integrity and in
     assert.equal(run.evidence.profile, "durable-task");
     assert.equal(run.evidence.comparison.schemaMatched, true);
     assert.equal(run.evidence.targetArtifact.sha256, run.evidence.comparison.targetExportSha256);
+    assert.equal(run.evidence.targetPreflight.identityAssurance, "wrangler_info_verified");
+    assert.equal(run.evidence.targetPreflight.querySha256, "4185e597216464b7a2b1967d6283f8050bd487f55765baebac99550da62bdd1b");
     assert.ok(run.evidence.targetArtifact.sizeBytes > 0);
     assert.ok(run.evidence.metadataArtifact.sha256);
     assert.equal(run.evidence.comparison.integrityCheck, "ok");

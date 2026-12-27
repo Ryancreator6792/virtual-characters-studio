@@ -178,6 +178,7 @@ function main() {
       targetPreflight: {
         databaseName: metadata.targetPreflight.databaseName,
         databaseId: metadata.targetPreflight.databaseId,
+        identityAssurance: metadata.targetPreflight.identityAssurance,
         observedAt: new Date(Date.parse(metadata.targetPreflight.observedAt)).toISOString(),
         readOnly: true,
         userTableCount: 0,

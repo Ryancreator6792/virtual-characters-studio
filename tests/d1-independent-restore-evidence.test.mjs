@@ -29,8 +29,9 @@ function createEvidence(overrides = {}) {
     environment: "non-production", scope: "independent_database_full_durable_task_restore",
     profile: "durable-task", sourceDatabase: { ...source }, targetDatabase: { ...target },
     targetPreflight: {
-      databaseName: target.name, databaseId: target.id, observedAt: "2026-12-26T09:55:00.000Z",
-      readOnly: true, userTableCount: 0, querySha256: "f".repeat(64)
+      databaseName: target.name, databaseId: target.id, identityAssurance: "wrangler_info_verified",
+      observedAt: "2026-12-26T09:55:00.000Z", readOnly: true, userTableCount: 0,
+      querySha256: "4185e597216464b7a2b1967d6283f8050bd487f55765baebac99550da62bdd1b"
     },
     artifact: { sha256: "a".repeat(64), sizeBytes: 4096, exportMethod: "wrangler_d1_export_remote" },
     targetArtifact: { sha256: "c".repeat(64), sizeBytes: 4096, exportMethod: "wrangler_d1_export_remote" },
@@ -221,6 +222,20 @@ test("requires the exact selected invariant count rather than an arbitrary posit
   const verification = { ...createEvidence().verification, checkedInvariantCount: 3 };
   const run = runValidator(createEvidence({ verification }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_verification_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects a target preflight query fingerprint that is not the canonical empty-target query", () => {
+  const targetPreflight = { ...createEvidence().targetPreflight, querySha256: "f".repeat(64) };
+  const run = runValidator(createEvidence({ targetPreflight }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_target_preflight"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects target preflight without verified Wrangler identity assurance", () => {
+  const targetPreflight = { ...createEvidence().targetPreflight, identityAssurance: "caller_asserted" };
+  const run = runValidator(createEvidence({ targetPreflight }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "invalid_target_preflight"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
