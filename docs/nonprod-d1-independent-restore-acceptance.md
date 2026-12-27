@@ -41,6 +41,9 @@ After the separately approved remote restore, capture Wrangler identity output f
     "identityAssurance": "wrangler_info_verified"
   },
   "restore": {
+    "sourceDatabaseId": "SOURCE_DATABASE_UUID",
+    "targetDatabaseId": "TARGET_DATABASE_UUID",
+    "targetDatabaseName": "TARGET_DATABASE_NAME",
     "completed": true,
     "method": "wrangler_d1_execute_remote_sql_file",
     "queriesProcessed": 1,
@@ -52,7 +55,7 @@ After the separately approved remote restore, capture Wrangler identity output f
 }
 ~~~
 
-Replace every placeholder with the observed value. The metadata file is an operator record, not cryptographic attestation.
+Replace every placeholder with the observed value. The restore identity fields must be copied from the exact source and target identities used for the restore command; the collector and validator reject a restore record that names a different target. The metadata file is an operator record, not cryptographic attestation.
 
 ## Local evidence collection
 
