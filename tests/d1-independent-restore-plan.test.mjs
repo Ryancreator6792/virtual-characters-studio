@@ -46,8 +46,11 @@ test("builds a non-executing plan bound to two distinct verified Non-Production 
   assert.equal(plan.executionPolicy.executesCommands, false);
   assert.equal(plan.executionPolicy.remoteMutationsPerformed, false);
   assert.equal(plan.executionPolicy.explicitApprovalRequiredBeforeRemoteExecution, true);
-  assert.deepEqual(plan.steps.map(step => step.operation), ["remote_read", "remote_write", "remote_read"]);
-  assert.deepEqual(plan.steps[1].command, [
+  assert.deepEqual(plan.steps.map(step => step.operation), ["remote_read", "remote_read", "remote_write", "remote_read"]);
+  assert.equal(plan.steps[0].id, "verify-target-empty");
+  assert.match(plan.steps[0].command.at(-1), /user_table_count/);
+  assert.match(plan.steps[0].acceptance, /equal 0/);
+  assert.deepEqual(plan.steps[2].command, [
     "npx", "wrangler", "d1", "execute", target.name, "--remote", "--file",
     "./artifacts/source-d1-export.sql"
   ]);

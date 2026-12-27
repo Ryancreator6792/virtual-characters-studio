@@ -76,6 +76,17 @@ function buildPlan(metadata) {
     ],
     steps: [
       {
+        id: "verify-target-empty",
+        operation: "remote_read",
+        databaseName: target.name,
+        command: [
+          "npx", "wrangler", "d1", "execute", target.name, "--remote",
+          "--command",
+          "SELECT COUNT(*) AS user_table_count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'"
+        ],
+        acceptance: "user_table_count must equal 0 before the restore step is considered safe to run"
+      },
+      {
         id: "export-source",
         operation: "remote_read",
         databaseName: source.name,

@@ -124,6 +124,6 @@ node scripts/prepare-d1-independent-restore-plan.mjs \\
   --output ./artifacts/independent-restore-plan.json
 ~~~
 
-The planner validates the Non-Production environment, database UUIDs/names, distinct source and target identities, and the `wrangler_info_verified` assurance marker. It rejects database names that explicitly identify Production. The resulting JSON contains ordered Wrangler command argument arrays for source export, target restore, and fresh target export, plus the local validation commands and required preconditions.
+The planner validates the Non-Production environment, database UUIDs/names, distinct source and target identities, and the `wrangler_info_verified` assurance marker. It rejects database names that explicitly identify Production. The resulting JSON contains an initial read-only target-emptiness query (which must report zero user tables), followed by ordered Wrangler command argument arrays for source export, target restore, and fresh target export, plus the local validation commands and required preconditions.
 
 **The planner never runs a command.** It marks the target restore as a remote write, requires explicit approval for the exact source/target UUID pair, and deliberately omits confirmation-bypass flags. Immediately before any separately approved execution, the operator must re-check the active Wrangler account, exact UUIDs/regions, and disposable target isolation. The planner's metadata is still operator-supplied and is not cryptographic authentication.
