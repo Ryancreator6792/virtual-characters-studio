@@ -60,7 +60,9 @@ function metadata(overrides = {}) {
     schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-fixture-01",
     environment: "non-production", sourceDatabase: { ...sourceDatabase }, targetDatabase: { ...targetDatabase },
     restore: {
-      completed: true, method: "wrangler_d1_execute_remote_sql_file", queriesProcessed: 25,
+      completed: true, method: "wrangler_d1_execute_remote_sql_file",
+      sourceDatabaseId: sourceDatabase.id, targetDatabaseId: targetDatabase.id,
+      targetDatabaseName: targetDatabase.name, queriesProcessed: 25,
       rowsRead: 120, rowsWritten: 118, bookmarkBefore: "00000001-00000000-0000514c",
       bookmarkAfter: "00000008-00000006-0000514d"
     },
@@ -144,6 +146,16 @@ test("rejects identical source and target database identity metadata", () => {
   try {
     assert.equal(run.result.status, 1);
     assert.match(run.result.stderr, /independent_target_required/);
+    assert.equal(run.evidence, null);
+  } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects restore metadata bound to a different target database", () => {
+  const restore = { ...metadata().restore, targetDatabaseId: sourceDatabase.id, targetDatabaseName: sourceDatabase.name };
+  const run = runCollector({ metadataValue: metadata({ restore }) });
+  try {
+    assert.equal(run.result.status, 1);
+    assert.match(run.result.stderr, /restore_metadata_invalid/);
     assert.equal(run.evidence, null);
   } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
