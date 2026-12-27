@@ -14,6 +14,16 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+function safeSection(section) {
+  if (!section || typeof section !== "object") return null;
+  return {
+    source: section.source ?? null,
+    observedAt: section.observedAt ?? null,
+    status: section.status ?? null,
+    records: Number.isSafeInteger(section.records) ? section.records : 0
+  };
+}
+
 function safeInspectionView(report) {
   const task = report.task ?? null;
   const evidence = report.evidence ?? {};
@@ -52,7 +62,16 @@ function safeInspectionView(report) {
       createdAt: task.createdAt,
       updatedAt: task.updatedAt
     } : null,
-    executionPolicy: report.executionPolicy ?? null,
+    executionPolicy: report.executionPolicy ? {
+      registryVersion: report.executionPolicy.registryVersion ?? null,
+      resumePolicyVersion: report.executionPolicy.resumePolicyVersion ?? null,
+      agentEnabled: report.executionPolicy.agentEnabled === true,
+      agentMaxRetries: report.executionPolicy.agentMaxRetries ?? null,
+      maxAttempts: report.executionPolicy.maxAttempts ?? null,
+      durableExecutorAllowed: report.executionPolicy.durableExecutorAllowed === true,
+      restartSafeWithoutCheckpoint: report.executionPolicy.restartSafeWithoutCheckpoint === true,
+      checkpointResumeEnabled: report.executionPolicy.checkpointResumeEnabled === true
+    } : null,
     evidence: {
       verified: evidence.verified === true,
       effectCount: evidence.effectCount ?? 0,
@@ -102,7 +121,14 @@ function safeInspectionView(report) {
         committedAt: item.committedAt
       })) : []
     },
-    sections: report.sections ?? {}
+    sections: {
+      task: safeSection(report.sections?.task),
+      effects: safeSection(report.sections?.effects),
+      reconciliationLease: safeSection(report.sections?.reconciliationLease),
+      approvals: safeSection(report.sections?.approvals),
+      budgetReservations: safeSection(report.sections?.budgetReservations),
+      commits: safeSection(report.sections?.commits)
+    }
   };
 }
 
