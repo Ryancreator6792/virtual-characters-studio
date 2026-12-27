@@ -3,6 +3,11 @@ const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 const MAX_SCAN_LIMIT = 100;
 
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -117,7 +122,7 @@ function normalizePositiveId(value) {
     : null;
 }
 
-function summarizePlan(task, plan) {
+function summarizePlan(task, plan, currentFingerprint) {
   const summary = {
     taskId: normalizePositiveId(task.id),
     projectId: normalizePositiveId(task.project_id),
@@ -142,11 +147,11 @@ function summarizePlan(task, plan) {
 
   const decision = task.latest_review_decision;
 
-  if (
-    decision === "approved" ||
-    decision === "rejected"
-  ) {
+  if (decision === "approved" || decision === "rejected") {
+    const versionMatches = task.latest_review_plan_fingerprint === currentFingerprint;
+    summary.reviewStatus = versionMatches ? decision : "stale";
     summary.latestReview = {
+      versionMatches,
       decision,
       reviewedBy: normalizeText(
         task.latest_reviewed_by,
@@ -218,6 +223,7 @@ export async function handleVisualExecutionPlanListRoute(
         latest_review.decision AS latest_review_decision,
         latest_review.reviewed_by AS latest_reviewed_by,
         latest_review.review_note AS latest_review_note,
+        latest_review.plan_fingerprint AS latest_review_plan_fingerprint,
         latest_review.created_at AS latest_review_created_at
       FROM agent_tasks AS task
       LEFT JOIN visual_execution_plan_reviews AS latest_review
@@ -247,7 +253,9 @@ export async function handleVisualExecutionPlanListRoute(
         continue;
       }
 
-      const summary = summarizePlan(task, plan);
+      const currentFingerprint = await sha256Hex(task.output_data);
+      const summary = summarizePlan(task, plan, currentFingerprint);
+      if (!summary.reviewStatus) summary.reviewStatus = "pending";
 
       if (summary.taskId) {
         plans.push(summary);
