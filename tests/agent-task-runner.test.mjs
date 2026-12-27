@@ -344,7 +344,7 @@ test("durable executor mode fails closed instead of falling back to legacy execu
   });
 
   assert.equal(result.executed, false);
-  assert.equal(result.reason, "durable_executor_task_not_allowlisted");
+  assert.equal(result.reason, "owner_approval_required");
   assert.equal(result.task.status, "queued");
   assert.equal(rows.get(created.task.id).status, "queued");
   assert.equal(rows.get(created.task.id).attempts, 0);
