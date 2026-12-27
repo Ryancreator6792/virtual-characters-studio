@@ -158,7 +158,7 @@ test("durable opt-in cannot bypass owner approval for restricted tasks", async (
 });
 
 
-test("durable deterministic screenplay atomically fans out one production shot-plan child", async () => {
+test("durable screenplay, shot plan, and visual pack execute through atomic child fan-out", async () => {
   const { native, db } = setup();
   try {
     native.prepare(
@@ -216,9 +216,72 @@ test("durable deterministic screenplay atomically fans out one production shot-p
     const parent = native.prepare(
       "SELECT status, stage_key, lease_token FROM agent_tasks WHERE id = 1"
     ).get();
+
     assert.equal(parent.status, "completed");
     assert.equal(parent.stage_key, "screenplay-shot-plan");
     assert.equal(parent.lease_token, null);
+
+    const shotPlanResult = await runAgentTask({
+      db,
+      env: { DURABLE_AGENT_EXECUTOR_ENABLED: "true" },
+      taskId: child.id,
+      agentId: "production_manager"
+    });
+
+    assert.equal(shotPlanResult.executed, true, JSON.stringify(shotPlanResult));
+    assert.equal(shotPlanResult.task.status, "completed");
+    assert.equal(shotPlanResult.task.outputData.documentType, "episode_shot_plan");
+    assert.equal(shotPlanResult.task.outputData.generationMode, "deterministic_transform");
+    assert.equal(db.legacyClaimWrites, 0);
+
+    const visualChild = native.prepare(
+      "SELECT id, agent_role, task_type, status, input_data, idempotency_scope, idempotency_key FROM agent_tasks WHERE id NOT IN (1, ?)"
+    ).get(child.id);
+    assert.ok(visualChild);
+    assert.equal(visualChild.agent_role, "visual_director");
+    assert.equal(visualChild.task_type, "episode_visual_pack_create");
+    assert.equal(visualChild.status, "queued");
+    assert.equal(JSON.parse(visualChild.input_data).sourceShotPlanTaskId, child.id);
+    assert.equal(visualChild.idempotency_scope, "workflow-child-v1");
+    assert.ok(visualChild.idempotency_key);
+
+    const visualEvent = native.prepare(
+      "SELECT event_type, correlation_id, stage_key FROM agent_task_events WHERE task_id = ?"
+    ).get(visualChild.id);
+    assert.equal(visualEvent.event_type, "child_task_queued");
+    assert.equal(visualEvent.correlation_id, String(child.id));
+    assert.equal(visualEvent.stage_key, "shot-plan-visual-pack");
+
+    const visualOutbox = native.prepare(
+      "SELECT event_type, delivery_state FROM agent_task_outbox WHERE task_id = ?"
+    ).get(visualChild.id);
+    assert.equal(visualOutbox.event_type, "agent_task_dispatch");
+    assert.equal(visualOutbox.delivery_state, "pending");
+
+    const shotPlanParent = native.prepare(
+      "SELECT status, stage_key, lease_token FROM agent_tasks WHERE id = ?"
+    ).get(child.id);
+    assert.equal(shotPlanParent.status, "completed");
+    assert.equal(shotPlanParent.stage_key, "shot-plan-visual-pack");
+    assert.equal(shotPlanParent.lease_token, null);
+
+    const visualResult = await runAgentTask({
+      db,
+      env: { DURABLE_AGENT_EXECUTOR_ENABLED: "true" },
+      taskId: visualChild.id,
+      agentId: "visual_director"
+    });
+
+    assert.equal(visualResult.executed, true);
+    assert.equal(visualResult.task.status, "completed");
+    assert.equal(visualResult.task.outputData.documentType, "episode_visual_production_pack");
+    assert.equal(visualResult.task.outputData.generationMode, "deterministic_transform");
+    assert.equal(visualResult.task.outputData.productionSafety.mediaGenerationEnabled, false);
+    assert.equal(visualResult.task.outputData.productionSafety.externalAiCallsEnabled, false);
+    assert.equal(visualResult.task.outputData.productionSafety.paidGenerationEnabled, false);
+    assert.equal(visualResult.task.outputData.productionSafety.publishingEnabled, false);
+    assert.equal(visualResult.task.outputData.productionSafety.requiresHumanReview, true);
+    assert.equal(db.legacyClaimWrites, 0);
   } finally {
     native.close();
   }

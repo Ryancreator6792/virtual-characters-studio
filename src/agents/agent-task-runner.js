@@ -704,15 +704,21 @@ const TASK_HANDLERS = {
 
   episode_shot_plan_create: {
     agentId: "production_manager",
-    execute: async ({ db, task }) => {
+    execute: async ({ db, task, enqueueVisualPackFromShotPlan }) => {
       const screenplay = await loadCompletedScreenplay({
         db,
         task
       });
 
-      return createEpisodeShotPlan({
+      const shotPlan = createEpisodeShotPlan({
         screenplay
       });
+
+      if (typeof enqueueVisualPackFromShotPlan === "function") {
+        await enqueueVisualPackFromShotPlan({ shotPlan });
+      }
+
+      return shotPlan;
     }
   },
 

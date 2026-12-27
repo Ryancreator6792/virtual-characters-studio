@@ -86,7 +86,9 @@ test("durable executor exposes only the bounded Observer and Scriptwriter allowl
     { taskType: "agent_registry_snapshot", agentId: "system_observer" },
     { taskType: "task_queue_summary", agentId: "system_observer" },
     { taskType: "episode_outline_draft", agentId: "scriptwriter" },
-    { taskType: "episode_screenplay_template_draft", agentId: "scriptwriter" }
+    { taskType: "episode_screenplay_template_draft", agentId: "scriptwriter" },
+    { taskType: "episode_shot_plan_create", agentId: "production_manager" },
+    { taskType: "episode_visual_pack_create", agentId: "visual_director" }
   ];
 
   assert.equal(Object.isFrozen(DURABLE_AGENT_TASK_ALLOWLIST), true);
