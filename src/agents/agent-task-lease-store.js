@@ -147,6 +147,16 @@ async function readTask(db, taskId) {
   `).bind(taskId).first();
 }
 
+/**
+ * Loads the complete durable task snapshot required by the recovery coordinator.
+ * Lease credentials are deliberately excluded by normalizeTask.
+ */
+export async function getAgentTaskForRecovery({ db, taskId } = {}) {
+  validateDatabase(db);
+  const id = positiveId(taskId, "taskId");
+  return normalizeTask(await readTask(db, id));
+}
+
 function assertChanged(result) {
   if (Number(result?.meta?.changes ?? 0) !== 1) {
     return false;
