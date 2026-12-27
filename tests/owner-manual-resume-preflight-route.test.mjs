@@ -151,6 +151,22 @@ test("returns a bounded read-only policy candidate without granting resume autho
   assert.equal(JSON.stringify(body).includes("operationType"), false);
 });
 
+test("the real deny-by-default evaluator is used for an eligible inspected snapshot", async () => {
+  const response = await handleOwnerManualResumePreflightRoute(request(), env(), access(), {
+    inspectRecovery: async () => eligibleInspection(),
+    now: () => NOW
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.preflight.policyEligible, true);
+  assert.equal(body.preflight.reason, "all_read_only_eligibility_gates_passed");
+  assert.equal(body.preflight.taskType, "system_health_check");
+  assert.equal(body.preflight.agentRole, "system_observer");
+  assert.equal(body.preflight.resumeAuthorized, false);
+  assert.equal(body.preflight.executionInvoked, false);
+  assert.equal(body.safety.databaseWrites, false);
+});
+
 test("a denied policy remains a read-only denial with its bounded reason", async () => {
   const response = await handleOwnerManualResumePreflightRoute(request(), env(), access(), {
     inspectRecovery: async () => eligibleInspection(),
