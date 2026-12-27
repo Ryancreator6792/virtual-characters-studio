@@ -25,7 +25,7 @@ function validateDatabase(database) {
 function validatePreflight(metadata) {
   if (!isRecord(metadata) || metadata.schemaVersion !== "1.0.0") throw new Error("metadata_schema_invalid");
   if (metadata.environment !== "non-production") throw new Error("non_production_only");
-      !/(?:Z|[+-]\d{2}:\d{2})$/.test(preflight.observedAt) ||
+  if (typeof metadata.rehearsalId !== "string" || !/^[a-z0-9][a-z0-9._-]{2,127}$/.test(metadata.rehearsalId)) {
     throw new Error("rehearsal_id_invalid");
   }
   const source = metadata.sourceDatabase;
