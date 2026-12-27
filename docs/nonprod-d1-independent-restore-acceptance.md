@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define measurable evidence required before VCS may describe durable-task backup/restore as an independently rehearsed recovery capability. The repository includes a local evidence collector and structural validator. Neither tool creates or modifies Cloudflare resources.
+Define measurable evidence required before VCS may describe durable-task backup/restore as an independently rehearsed recovery capability. The repository includes local collectors, structural validators, a freshness-bounded target preflight, and a non-executing operator plan. None creates or modifies Cloudflare resources.
 
 ## Required remote rehearsal
 
@@ -21,7 +21,7 @@ When a new root migration is added, update the canonical list in the same pull r
 
 ## Operator-supplied metadata
 
-After the separately approved remote restore, capture Wrangler identity output for both databases and the restore command's counters and before/after bookmarks. Create a metadata file:
+After separately inspecting both Wrangler database identities and running the exact read-only target-empty query, create a metadata file containing the source and target identity records, the `targetPreflight` object documented in `nonprod-d1-independent-target-preflight.md`, and the restore record shown below. The target preflight must be no older than 15 minutes when the non-executing plan is generated. Repeat the read-only query immediately before restore regardless of plan age.
 
 ~~~json
 {
@@ -39,6 +39,15 @@ After the separately approved remote restore, capture Wrangler identity output f
     "id": "TARGET_DATABASE_UUID",
     "region": "EEUR",
     "identityAssurance": "wrangler_info_verified"
+  },
+  "targetPreflight": {
+    "databaseName": "TARGET_DATABASE_NAME",
+    "databaseId": "TARGET_DATABASE_UUID",
+    "identityAssurance": "wrangler_info_verified",
+    "observedAt": "2026-12-27T09:30:00Z",
+    "readOnly": true,
+    "userTableCount": 0,
+    "query": "SELECT COUNT(*) AS user_table_count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'"
   },
   "restore": {
     "sourceDatabaseId": "SOURCE_DATABASE_UUID",
@@ -97,33 +106,33 @@ node scripts/validate-d1-independent-restore-evidence.mjs \
 1. Source and target are both Non-Production; Wrangler identity evidence is recorded for each; UUIDs and names differ.
 2. A remote D1 export is recorded with SHA-256 and byte length; the full durable-task profile is used.
 3. The recorded restore completes against the independent target; command counters and before/after bookmarks are retained.
-4. Normalized source and target schema fingerprints match.
-5. Both ordered migration ledgers exactly match the canonical 17-migration contract.
-6. Aggregate row counts match for every required durable-task table.
-7. Both exports pass `PRAGMA integrity_check`; both return zero `PRAGMA foreign_key_check` violations.
-8. All selected read-only invariants pass in both exports.
-9. The structural validator accepts the resulting evidence record.
+4. The target-empty preflight is bound to the exact target UUID/name, uses the canonical read-only query, reports zero user tables, and is no older than 15 minutes when the plan is generated; the query is repeated immediately before restore.
+5. Normalized source and target schema fingerprints match.
+6. Both ordered migration ledgers exactly match the canonical 17-migration contract.
+7. Aggregate row counts match for every required durable-task table.
+8. Both exports pass `PRAGMA integrity_check`; both return zero `PRAGMA foreign_key_check` violations.
+9. All selected read-only invariants pass in both exports.
+10. The structural validator accepts the resulting evidence record.
 
 ## Safety boundary and limitations
 
-- The collector and validator are local-only. They do not authenticate Wrangler identity assertions, Cloudflare command execution, or remote restore activity.
+- The collector and validators are local-only. They do not authenticate Wrangler identity assertions, Cloudflare command execution, or remote restore activity.
 - The collector verifies local SQL export contents and selected invariants. It does not prove every business invariant, provider-side effect, queue state, or customer-visible outcome.
 - A passing evidence record is not Production disaster-recovery certification.
 - No Cloudflare API calls, remote D1 queries or writes, migrations, database creation, Worker deployment, Queue/Cron activation, secret changes, or feature-flag changes are performed by these repository tools.
 - The disposable lab database `vcs-durable-task-backup-restore-lab` remains retained and unchanged.
 - Any future independent-target rehearsal requires explicit approval naming the exact disposable source and target D1 resources before remote operations.
 
-
 ## Non-executing operator plan
 
-Before scheduling the remote rehearsal, generate a reviewable command plan from the exact Wrangler-verified source and target identities. Use the same metadata shape shown above, with both database identity records populated from current Wrangler inspection output:
+Generate a reviewable command plan from the exact Wrangler-verified source and target identities and the same fresh target-preflight metadata:
 
 ~~~sh
-node scripts/prepare-d1-independent-restore-plan.mjs \\
-  --metadata ./artifacts/restore-metadata.json \\
+node scripts/prepare-d1-independent-restore-plan.mjs \
+  --metadata ./artifacts/restore-metadata.json \
   --output ./artifacts/independent-restore-plan.json
 ~~~
 
-The planner validates the Non-Production environment, database UUIDs/names, distinct source and target identities, and the `wrangler_info_verified` assurance marker. It rejects database names that explicitly identify Production. The resulting JSON contains an initial read-only target-emptiness query (which must report zero user tables), followed by ordered Wrangler command argument arrays for source export, target restore, and fresh target export, plus the local validation commands and required preconditions.
+The planner now refuses to produce a plan unless the metadata includes a verified zero-user-table observation for the exact target, using the canonical read-only query and a timestamp within the preceding 15 minutes. It records the observation, expiry, and query fingerprint. The plan includes a target-empty read command and requires repeating that check immediately before restore. It also validates the Non-Production environment, distinct source and target UUIDs/names, and the verified identity markers. The resulting JSON contains ordered Wrangler command argument arrays for source export, target restore, and fresh target export, plus local validation commands and required preconditions.
 
 **The planner never runs a command.** It marks the target restore as a remote write, requires explicit approval for the exact source/target UUID pair, and deliberately omits confirmation-bypass flags. Immediately before any separately approved execution, the operator must re-check the active Wrangler account, exact UUIDs/regions, and disposable target isolation. The planner's metadata is still operator-supplied and is not cryptographic authentication.
