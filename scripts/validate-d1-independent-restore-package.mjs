@@ -82,8 +82,7 @@ function validatePackage(input) {
       metadataPreflight.databaseName !== target.name ||
       metadataPreflight.identityAssurance !== "wrangler_info_verified" ||
       metadataPreflight.readOnly !== true || metadataPreflight.userTableCount !== 0 ||
-      typeof metadataPreflight.query !== "string" ||
-      !requireDigest(digest(Buffer.from(metadataPreflight.query, "utf8"))) ||
+      typeof metadataPreflight.query !== "string" || metadataPreflight.query.length < 1 ||
       !Number.isFinite(Date.parse(metadataPreflight.observedAt))) {
     throw new Error("metadata_preflight_mismatch");
   }

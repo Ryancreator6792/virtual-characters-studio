@@ -6,14 +6,15 @@ import { validatePackage } from "../scripts/validate-d1-independent-restore-pack
 const source = { name: "vcs-durable-task-source-lab", id: "1732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
 const target = { name: "vcs-durable-task-restore-target", id: "2732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
 const sha = value => crypto.createHash("sha256").update(value).digest("hex");
+const EMPTY_QUERY = "SELECT COUNT(*) AS user_table_count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'";
 
 function fixture(overrides = {}) {
   const metadataBytes = Buffer.from("operator metadata");
   const sourceBytes = Buffer.from("source sql export");
   const targetBytes = Buffer.from("target sql export");
   const metadataHash = sha(metadataBytes);
-  const preflight = { databaseName: target.name, databaseId: target.id, identityAssurance: "wrangler_info_verified", observedAt: "2026-12-27T10:00:00.000Z", readOnly: true, userTableCount: 0, querySha256: "a".repeat(64) };
-  const metadata = { schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-package-01", environment: "non-production", sourceDatabase: source, targetDatabase: target, targetPreflight: { ...preflight, query: "SELECT 1" } };
+  const preflight = { databaseName: target.name, databaseId: target.id, identityAssurance: "wrangler_info_verified", observedAt: "2026-12-27T10:00:00.000Z", readOnly: true, userTableCount: 0, querySha256: sha(EMPTY_QUERY) };
+  const metadata = { schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-package-01", environment: "non-production", sourceDatabase: source, targetDatabase: target, targetPreflight: { ...preflight, query: EMPTY_QUERY } };
   const plan = {
     schemaVersion: "1.0.0", planType: "nonprod-d1-independent-restore-operator-plan",
     rehearsalId: metadata.rehearsalId, environment: "non-production", assurance: "operator_preflight_only",
