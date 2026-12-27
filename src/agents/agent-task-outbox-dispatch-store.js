@@ -21,15 +21,17 @@ function createLeaseToken(cryptoProvider) {
 }
 
 /**
- * Child fan-out events remain ineligible until their correlated parent task
- * has reached completed. Malformed or missing parent identities fail closed.
+ * Every outbox row must have matching event provenance. Child fan-out events
+ * additionally remain ineligible until their exact correlated parent completes.
+ * Malformed, missing, or mismatched identities fail closed.
  */
 function parentCompletionEligibilitySql(outboxAlias) {
   return `(
-    NOT EXISTS (
-      SELECT 1 FROM agent_task_events AS child_event
-      WHERE child_event.event_id = ${outboxAlias}.event_id
-        AND child_event.event_type = 'child_task_queued'
+    EXISTS (
+      SELECT 1 FROM agent_task_events AS root_event
+      WHERE root_event.event_id = ${outboxAlias}.event_id
+        AND root_event.task_id = ${outboxAlias}.task_id
+        AND root_event.event_type <> 'child_task_queued'
     )
     OR EXISTS (
       SELECT 1
