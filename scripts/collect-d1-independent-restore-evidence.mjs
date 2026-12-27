@@ -159,6 +159,15 @@ function main() {
         sizeBytes: sourceBytes.length,
         exportMethod: "wrangler_d1_export_remote"
       },
+      targetArtifact: {
+        sha256: crypto.createHash("sha256").update(targetBytes).digest("hex"),
+        sizeBytes: targetBytes.length,
+        exportMethod: "wrangler_d1_export_remote"
+      },
+      metadataArtifact: {
+        sha256: crypto.createHash("sha256").update(metadataBytes).digest("hex"),
+        sizeBytes: metadataBytes.length
+      },
       restore: metadata.restore,
       comparison: {
         schemaMatched: true,
