@@ -152,7 +152,9 @@ function validatePackage(input) {
       evidenceValidation.rehearsalId !== metadata.rehearsalId ||
       evidenceValidation.validation?.status !== "passed" ||
       evidenceValidation.validation?.errorCode !== null ||
-      evidenceValidation.assurance !== "structural_consistency_only") {
+      evidenceValidation.assurance !== "structural_consistency_only" ||
+      evidenceValidation.evidenceArtifact?.sha256 !== artifacts.evidence?.sha256 ||
+      evidenceValidation.evidenceArtifact?.sizeBytes !== artifacts.evidence?.sizeBytes) {
     throw new Error("evidence_validation_not_passed");
   }
 
@@ -165,12 +167,9 @@ function validatePackage(input) {
   if (artifacts.sourceExport.sha256 !== evidence.artifact?.sha256 ||
       artifacts.sourceExport.sizeBytes !== evidence.artifact?.sizeBytes ||
       artifacts.targetExport.sha256 !== evidence.targetArtifact?.sha256 ||
-      artifacts.targetExport.sizeBytes !== evidence.targetArtifact?.sizeBytes ||
-      artifacts.evidence.sha256 !== evidence.evidenceArtifactSha256 && evidence.evidenceArtifactSha256 !== undefined) {
+      artifacts.targetExport.sizeBytes !== evidence.targetArtifact?.sizeBytes) {
     throw new Error("export_artifact_mismatch");
   }
-  if (artifacts.evidenceValidation.sha256 !== evidenceValidation.artifactSha256 &&
-      evidenceValidation.artifactSha256 !== undefined) throw new Error("validation_artifact_mismatch");
 
   return {
     schemaVersion: "1.0.0",

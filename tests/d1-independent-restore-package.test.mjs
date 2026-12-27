@@ -40,6 +40,7 @@ function fixture(overrides = {}) {
   const evidenceValidation = {
     validationType: "independent-non-production-d1-durable-task-restore-evidence",
     rehearsalId: metadata.rehearsalId, assurance: "structural_consistency_only",
+    evidenceArtifact: { sha256: sha("evidence"), sizeBytes: 8 },
     validation: { status: "passed", errorCode: null }
   };
   const artifacts = {
@@ -107,4 +108,10 @@ test("rejects source export fingerprints that do not match the evidence", () => 
   const value = fixture();
   value.artifacts.sourceExport.sha256 = "c".repeat(64);
   assert.throws(() => validatePackage(value), /export_artifact_mismatch/);
+});
+
+test("rejects a validation report fingerprinted against a different evidence file", () => {
+  const value = fixture();
+  value.evidenceValidation.evidenceArtifact.sha256 = "d".repeat(64);
+  assert.throws(() => validatePackage(value), /evidence_validation_not_passed/);
 });
