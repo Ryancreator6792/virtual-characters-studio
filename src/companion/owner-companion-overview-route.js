@@ -1,6 +1,7 @@
 import { runObserverChecks } from "../agents/observer-checks.js";
 import { getPrioritizedAgentTaskQueue } from "../agents/agent-task-queue-store.js";
 import { getAIBudgetReport } from "../ai/budget-report.js";
+import { getOwnerReconciliationQueue } from "../agents/owner-reconciliation-queue-read-model.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
 
 function jsonResponse(data, status = 200) {
@@ -63,7 +64,7 @@ export async function handleOwnerCompanionOverviewRoute(request, env, access) {
     }, 503);
   }
 
-  const [observer, queue, budget] = await Promise.all([
+  const [observer, queue, budget, reconciliation] = await Promise.all([
     readSection(() => runObserverChecks({ env })),
     readSection(() => getPrioritizedAgentTaskQueue({
       db: env.DB,
@@ -71,6 +72,10 @@ export async function handleOwnerCompanionOverviewRoute(request, env, access) {
     })),
     readSection(() => getAIBudgetReport({
       db: env.DB
+    })),
+    readSection(() => getOwnerReconciliationQueue({
+      db: env.DB,
+      limit: 20
     }))
   ]);
 
@@ -80,7 +85,8 @@ export async function handleOwnerCompanionOverviewRoute(request, env, access) {
     sections: {
       observer,
       queue,
-      budget
+      budget,
+      reconciliation
     },
     safety: {
       readOnly: true,
@@ -89,7 +95,8 @@ export async function handleOwnerCompanionOverviewRoute(request, env, access) {
       aiCalls: false,
       paidServices: false,
       budgetChanges: false,
-      externalCommunications: false
+      externalCommunications: false,
+      reconciliationMutation: false
     }
   });
 }
