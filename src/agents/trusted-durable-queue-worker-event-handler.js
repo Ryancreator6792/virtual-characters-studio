@@ -98,16 +98,9 @@ export function createTrustedDurableQueueWorkerEventHandler({
     } catch {
       // Queue delivery has already reached its durable inbox disposition.
       // Recovery is opportunistic and must not reverse or duplicate that result.
-      return {
-        ...result,
-        recovery: {
-          mode: "recover",
-          trigger: "nonprod_queue_event",
-          runtimeActivation: "deployment_required",
-          completed: false,
-          reason: "recovery_pass_failed"
-        }
-      };
+      // Emit only a stable reason; never log task or lease metadata.
+      console.error("[vcs-durable-recovery] recovery_pass_failed");
+      return result;
     }
   };
 }
