@@ -55,6 +55,21 @@ test("expired processing lease is classified but never executed in the same pass
   assert.equal(result.automaticTriggerEnabled, false);
 });
 
+test("processing tasks outside ready recovery state are skipped before evidence or mutation", async () => {
+  const h = harness(new Map([[1, task({ status: "processing", recoveryState: "awaiting_reconciliation" })]]));
+  let evidenceChecks = 0;
+  const result = await coordinate({
+    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now,
+    verifyEvidence: async () => { evidenceChecks += 1; return { verified: true }; }
+  });
+  assert.equal(result.results[0].action, "skipped");
+  assert.equal(result.results[0].reason, "task_not_recovery_eligible");
+  assert.equal(evidenceChecks, 0);
+  assert.equal(h.calls.recover.length, 0);
+  assert.equal(h.calls.execute.length, 0);
+});
+
 test("due retry_wait task is delegated to the existing allowlisted executor", async () => {
   const h = harness(new Map([[1, task({
     recoveryState: "retry_wait",

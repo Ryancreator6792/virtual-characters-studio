@@ -144,6 +144,23 @@ test("ambiguous journal evidence overrides a forged caller outcome and is quaran
   }
 });
 
+test("non-ready recovery state is rejected before journal classification or commit", async () => {
+  const { sqlite, db } = await fixture();
+  try {
+    sqlite.prepare("UPDATE agent_tasks SET recovery_state = 'awaiting_reconciliation' WHERE id = 102").run();
+    const result = await recoverExpiredAgentTaskLeaseWithAtomicAudit({
+      db, taskId: 102, agentId: "system_observer", now, eventIdFactory
+    });
+    assert.equal(result.recovered, false);
+    assert.equal(result.reason, "task_not_recovery_eligible");
+    assert.equal(taskRow(sqlite).status, "processing");
+    assert.equal(taskRow(sqlite).recovery_state, "awaiting_reconciliation");
+    assert.equal(auditRows(sqlite).length, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
 test("agent registry retry limit sends exhausted attempts to dead letter", async () => {
   const { sqlite, db } = await fixture({ attempts: 2 });
   try {

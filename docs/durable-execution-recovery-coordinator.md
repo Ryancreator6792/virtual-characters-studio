@@ -8,7 +8,9 @@ The coordinator is a bounded, explicit orchestration function. It accepts caller
 
 - Validate the complete candidate list, enforce the batch cap, and reject duplicate task IDs before mutations.
 - Preflight task existence and agent identity for every candidate.
-- For a processing task, delegate expired-lease classification and fencing to `recoverExpiredAgentTaskLease`. Never execute it in the same pass.
+- A processing task is eligible for lease recovery only while its persisted recovery state is exactly `ready`; other states are skipped before evidence inspection or mutation.
+- The atomic recovery primitive independently re-reads and requires `recovery_state='ready'`, and its final fenced UPDATE repeats that predicate so a state change between preflight and commit cannot be overwritten.
+- For an eligible processing task, delegate expired-lease classification and fencing to `recoverExpiredAgentTaskLease`. Never execute it in the same pass.
 - For a queued `retry_wait` task, compare persisted `nextAttemptAt` with the supplied clock. Delegate due work to `runAllowlistedDurableAgentTask`, which owns the atomic lease claim and existing task-type allowlist.
 - Never execute tasks awaiting reconciliation, dead-lettered tasks, active leases, or retries that are not yet due.
 - Keep errors fail-closed and do not expose lease credentials.

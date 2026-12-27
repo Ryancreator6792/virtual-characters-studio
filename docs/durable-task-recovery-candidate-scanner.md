@@ -3,7 +3,7 @@
 ## Scope
 
 `scanDurableTaskRecoveryCandidates` performs one read-only, bounded query over `agent_tasks`. It identifies:
-- Processing tasks whose persisted lease has expired and whose lease identity metadata is structurally present. Only tasks explicitly in `recovery_state='ready'` are surfaced; legacy, cancelled, dead-lettered, and reconciliation states are excluded from this candidate class.
+- Processing tasks whose persisted lease has expired and whose lease identity metadata is structurally present.
 - Queued tasks in `retry_wait` whose persisted `next_attempt_at` is due.
 
 ## Safety properties

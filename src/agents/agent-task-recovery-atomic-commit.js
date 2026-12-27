@@ -140,6 +140,7 @@ export async function commitExpiredLeaseRecoveryWithAudit({
       WHERE id = ?
         AND agent_role = ?
         AND status = 'processing'
+        AND recovery_state = 'ready'
         AND lease_token = ?
         AND lease_generation = ?
         AND lease_expires_at = ?

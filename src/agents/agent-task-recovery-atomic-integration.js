@@ -72,7 +72,7 @@ export async function recoverExpiredAgentTaskLeaseWithAtomicAudit({
   }
 
   const current = await db.prepare(`
-    SELECT id, agent_role, status, attempts, lease_token,
+    SELECT id, agent_role, status, recovery_state, attempts, lease_token,
       lease_generation, lease_expires_at
     FROM agent_tasks
     WHERE id = ?
@@ -82,7 +82,7 @@ export async function recoverExpiredAgentTaskLeaseWithAtomicAudit({
   if (!current || current.agent_role !== safeAgentId) {
     return { recovered: false, reason: "task_not_found_or_agent_mismatch" };
   }
-  if (current.status !== "processing") {
+  if (current.status !== "processing" || current.recovery_state !== "ready") {
     return { recovered: false, reason: "task_not_recovery_eligible" };
   }
 
