@@ -65,6 +65,20 @@ function requireDigest(value) {
   return typeof value === "string" && SHA256.test(value);
 }
 
+function computePackageFingerprint(artifacts) {
+  if (!isRecord(artifacts)) throw new Error("artifact_inventory_invalid");
+  const inventory = Object.keys(artifacts).sort().map(key => {
+    const artifact = artifacts[key];
+    if (!isRecord(artifact) || !requireDigest(artifact.sha256) ||
+        !Number.isSafeInteger(artifact.sizeBytes) || artifact.sizeBytes < 1 ||
+        typeof artifact.fileName !== "string") {
+      throw new Error("artifact_inventory_invalid");
+    }
+    return [key, artifact.fileName, artifact.sha256.toLowerCase(), artifact.sizeBytes];
+  });
+  return digest(Buffer.from(JSON.stringify(inventory), "utf8"));
+}
+
 function validatePackage(input) {
   const { metadata, plan, preflightReport, evidence, evidenceValidation, artifacts } = input;
   if (!isRecord(plan) || !isRecord(preflightReport) || !isRecord(evidence) ||
@@ -222,8 +236,11 @@ function validatePackage(input) {
     targetDatabase: { name: target.name, id: target.id, region: target.region },
     artifactCount: Object.keys(artifacts).length,
     artifacts,
+    packageFingerprint: computePackageFingerprint(artifacts),
+    packageFingerprintAlgorithm: "sha256-canonical-artifact-inventory-v1",
     verification: {
       metadataFingerprintMatchedAcrossReports: true,
+      packageFingerprintRecomputable: true,
       sourceAndTargetIdentitiesMatchedAcrossReports: true,
       preflightBoundToExactTarget: true,
       preflightEvidenceMatchedAcrossReports: true,
@@ -280,4 +297,4 @@ function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
 
-export { validatePackage, digest };
+export { validatePackage, digest, computePackageFingerprint };
