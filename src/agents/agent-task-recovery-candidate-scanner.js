@@ -22,9 +22,20 @@ function validateLimit(value) {
   return value;
 }
 
+function validCandidate(row) {
+  return Boolean(row &&
+    Number.isSafeInteger(row.task_id) && row.task_id > 0 &&
+    typeof row.agent_id === "string" && row.agent_id.length > 0 && row.agent_id.length <= 128 &&
+    ((row.status === "processing" && row.recovery_state === "ready" && row.candidate_reason === "expired_lease") ||
+      (row.status === "queued" && row.recovery_state === "retry_wait" && row.candidate_reason === "retry_due")) &&
+    Number.isSafeInteger(row.priority) && row.priority >= 1 && row.priority <= 10 &&
+    typeof row.created_at === "string" && row.created_at.length > 0 && row.created_at.length <= 64 &&
+    typeof row.due_at === "string" && row.due_at.length > 0 && row.due_at.length <= 64);
+}
+
 /**
  * Read-only, bounded discovery of durable tasks that may need recovery.
- * This function never mutates rows, reads lease credentials or task payloads,
+ * This function never mutates rows, returns lease credentials or task payloads,
  * and never invokes the recovery coordinator or executor.
  */
 export async function scanDurableTaskRecoveryCandidates({
@@ -84,14 +95,22 @@ export async function scanDurableTaskRecoveryCandidates({
     )
     ORDER BY priority DESC, created_at ASC, task_id ASC
     LIMIT ?
-  `).bind(nowIso, nowIso, safeLimit).all();
+  `).bind(nowIso, nowIso, safeLimit + 1).all();
 
-  const rows = Array.isArray(result?.results) ? result.results : [];
+  const rows = result?.results;
+  if (!Array.isArray(rows) || !rows.every(validCandidate)) {
+    throw new Error("Recovery candidate query returned invalid data.");
+  }
+
+  const hasMore = rows.length > safeLimit;
   return {
     observedAt: nowIso,
+    source: ["agent_tasks"],
+    readOnly: true,
     limit: safeLimit,
-    count: rows.length,
-    candidates: rows.map(row => ({
+    count: Math.min(rows.length, safeLimit),
+    hasMore,
+    candidates: rows.slice(0, safeLimit).map(row => ({
       taskId: row.task_id,
       agentId: row.agent_id,
       status: row.status,
