@@ -38,10 +38,13 @@ function parentCompletionEligibilitySql(outboxAlias) {
         ON parent.id = CAST(child_event.correlation_id AS INTEGER)
       WHERE child_event.event_id = ${outboxAlias}.event_id
         AND child_event.event_type = 'child_task_queued'
+        AND child_event.task_id = ${outboxAlias}.task_id
         AND child_event.correlation_id IS NOT NULL
         AND child_event.correlation_id <> ''
         AND child_event.correlation_id NOT GLOB '*[^0-9]*'
         AND CAST(parent.id AS TEXT) = child_event.correlation_id
+        AND json_valid(child_event.details_json)
+        AND json_extract(child_event.details_json, '$.parentTaskId') = parent.id
         AND parent.status = 'completed'
     )
   )`;
