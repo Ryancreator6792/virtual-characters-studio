@@ -1,0 +1,158 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { validatePackage } from "../scripts/validate-d1-independent-restore-package.mjs";
+
+const source = { name: "vcs-durable-task-source-lab", id: "1732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
+const target = { name: "vcs-durable-task-restore-target", id: "2732c15a-699c-46c7-bb8b-53955dc4a124", region: "EEUR", identityAssurance: "wrangler_info_verified" };
+const sha = value => crypto.createHash("sha256").update(value).digest("hex");
+const EMPTY_QUERY = "SELECT COUNT(*) AS user_table_count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'";
+
+function fixture(overrides = {}) {
+  const metadataBytes = Buffer.from("operator metadata");
+  const sourceBytes = Buffer.from("source sql export");
+  const targetBytes = Buffer.from("target sql export");
+  const metadataHash = sha(metadataBytes);
+  const preflight = { databaseName: target.name, databaseId: target.id, identityAssurance: "wrangler_info_verified", observedAt: "2026-12-27T10:00:00.000Z", readOnly: true, userTableCount: 0, querySha256: sha(EMPTY_QUERY) };
+  const metadata = { schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-package-01", environment: "non-production", sourceDatabase: source, targetDatabase: target, targetPreflight: { ...preflight, query: EMPTY_QUERY } };
+  const plan = {
+    schemaVersion: "1.0.0", planType: "nonprod-d1-independent-restore-operator-plan",
+    rehearsalId: metadata.rehearsalId, environment: "non-production", assurance: "operator_preflight_only",
+    sourceDatabase: source, targetDatabase: target, metadataArtifact: { sha256: metadataHash, sizeBytes: metadataBytes.length },
+    targetPreflight: { databaseId: target.id, databaseName: target.name, readOnly: true, userTableCount: 0, querySha256: preflight.querySha256, observedAt: preflight.observedAt },
+    executionPolicy: { executesCommands: false, remoteMutationsPerformed: false, explicitApprovalRequiredBeforeRemoteExecution: true, targetRestoreIsDestructive: true }
+  };
+  const preflightReport = {
+    schemaVersion: "1.0.0", validationType: "nonprod-d1-independent-target-empty-preflight",
+    rehearsalId: metadata.rehearsalId, environment: "non-production", sourceDatabase: source, targetDatabase: target,
+    targetPreflight: { databaseId: target.id, databaseName: target.name, readOnly: true, userTableCount: 0, querySha256: preflight.querySha256, observedAt: preflight.observedAt },
+    metadataArtifact: { sha256: metadataHash, sizeBytes: metadataBytes.length },
+    executionPolicy: { executesCommands: false, remoteMutationsPerformed: false, restoreAuthorized: false, explicitApprovalRequiredForRemoteRestore: true }
+  };
+  const evidence = {
+    schemaVersion: "1.1.0", rehearsalId: metadata.rehearsalId, environment: "non-production",
+    scope: "independent_database_full_durable_task_restore", profile: "durable-task",
+    sourceDatabase: source, targetDatabase: target,
+    targetPreflight: { ...preflight, observedAt: preflight.observedAt },
+    metadataArtifact: { sha256: metadataHash, sizeBytes: metadataBytes.length },
+    artifact: { sha256: sha(sourceBytes), sizeBytes: sourceBytes.length },
+    targetArtifact: { sha256: sha(targetBytes), sizeBytes: targetBytes.length },
+    restore: { sourceDatabaseId: source.id, targetDatabaseId: target.id, targetDatabaseName: target.name, completed: true, method: "wrangler_d1_execute_remote_sql_file" }
+  };
+  const evidenceValidation = {
+    validationType: "independent-non-production-d1-durable-task-restore-evidence",
+    rehearsalId: metadata.rehearsalId, assurance: "structural_consistency_only",
+    evidenceArtifact: { sha256: sha("evidence"), sizeBytes: 8 },
+    validation: { status: "passed", errorCode: null }
+  };
+  const artifacts = {
+    metadata: { sha256: metadataHash, sizeBytes: metadataBytes.length },
+    plan: { sha256: sha("plan"), sizeBytes: 4 },
+    preflightReport: { sha256: sha("preflight"), sizeBytes: 8 },
+    sourceExport: { sha256: sha(sourceBytes), sizeBytes: sourceBytes.length },
+    targetExport: { sha256: sha(targetBytes), sizeBytes: targetBytes.length },
+    evidence: { sha256: sha("evidence"), sizeBytes: 8 },
+    evidenceValidation: { sha256: sha("validation"), sizeBytes: 10 }
+  };
+  return {
+    metadata, plan, preflightReport, evidence, evidenceValidation,
+    artifacts, sourceExport: sourceBytes, targetExport: targetBytes,
+    ...overrides
+  };
+}
+
+test("accepts a coherent non-production restore package and records its limits", () => {
+  const result = validatePackage(fixture());
+  assert.equal(result.assurance, "locally_reconciled_operator_supplied_evidence");
+  assert.equal(result.artifactCount, 7);
+  assert.equal(result.verification.preflightBoundToExactTarget, true);
+  assert.equal(result.verification.structuralEvidenceValidationPassed, true);
+  assert.equal(result.verification.remoteOperationsAuthenticated, false);
+});
+
+test("rejects metadata fingerprints that differ between reports", () => {
+  const value = fixture();
+  value.plan.metadataArtifact.sha256 = "b".repeat(64);
+  assert.throws(() => validatePackage(value), /metadata_fingerprint_mismatch/);
+});
+
+test("rejects a plan bound to a different target identity", () => {
+  const value = fixture();
+  value.plan.targetDatabase = { ...target, id: source.id };
+  assert.throws(() => validatePackage(value), /operator_plan_mismatch/);
+});
+
+test("rejects a preflight report that does not prove a read-only empty target", () => {
+  const value = fixture();
+  value.preflightReport.targetPreflight.userTableCount = 1;
+  assert.throws(() => validatePackage(value), /preflight_report_mismatch/);
+});
+
+test("rejects restore evidence with a different target preflight query fingerprint", () => {
+  const value = fixture();
+  value.evidence.targetPreflight.querySha256 = "b".repeat(64);
+  assert.throws(() => validatePackage(value), /restore_evidence_mismatch/);
+});
+
+test("rejects restore evidence bound to a different target", () => {
+  const value = fixture();
+  value.evidence.restore.targetDatabaseId = source.id;
+  assert.throws(() => validatePackage(value), /restore_identity_mismatch/);
+});
+
+test("rejects an evidence validation report that is not passed", () => {
+  const value = fixture();
+  value.evidenceValidation.validation.status = "failed";
+  assert.throws(() => validatePackage(value), /evidence_validation_not_passed/);
+});
+
+test("rejects source export fingerprints that do not match the evidence", () => {
+  const value = fixture();
+  value.artifacts.sourceExport.sha256 = "c".repeat(64);
+  assert.throws(() => validatePackage(value), /export_artifact_mismatch/);
+});
+
+test("rejects a validation report fingerprinted against a different evidence file", () => {
+  const value = fixture();
+  value.evidenceValidation.evidenceArtifact.sha256 = "d".repeat(64);
+  assert.throws(() => validatePackage(value), /evidence_validation_not_passed/);
+});
+
+test("rejects an operator plan with stale or unrelated target preflight evidence", () => {
+  const value = fixture();
+  value.plan.targetPreflight = {
+    databaseId: target.id, databaseName: target.name, readOnly: true,
+    userTableCount: 0, querySha256: "f".repeat(64), observedAt: "2026-12-27T09:00:00.000Z"
+  };
+  assert.throws(() => validatePackage(value), /operator_plan_mismatch/);
+});
+
+test("rejects missing package components without throwing an unclassified runtime error", () => {
+  const value = fixture();
+  value.plan = null;
+  assert.throws(() => validatePackage(value), /package_components_invalid/);
+});
+
+test("accepts equivalent timezone-offset timestamps across preflight reports", () => {
+  const value = fixture();
+  value.preflightReport.targetPreflight.observedAt = "2026-12-27T13:00:00.000+03:00";
+  assert.equal(validatePackage(value).verification.preflightEvidenceMatchedAcrossReports, true);
+});
+
+test("rejects metadata artifact size drift even when its digest is unchanged", () => {
+  const value = fixture();
+  value.evidence.metadataArtifact.sizeBytes += 1;
+  assert.throws(() => validatePackage(value), /metadata_fingerprint_mismatch/);
+});
+
+test("rejects metadata whose target preflight query differs from the validated reports", () => {
+  const value = fixture();
+  value.metadata.targetPreflight.query = "SELECT 1";
+  assert.throws(() => validatePackage(value), /metadata_preflight_mismatch/);
+});
+
+test("rejects a source region mismatch across the operator plan", () => {
+  const value = fixture();
+  value.plan.sourceDatabase = { ...source, region: "WEUR" };
+  assert.throws(() => validatePackage(value), /operator_plan_mismatch/);
+});

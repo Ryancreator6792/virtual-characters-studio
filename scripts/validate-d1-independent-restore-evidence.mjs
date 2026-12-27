@@ -164,13 +164,16 @@ function main() {
   }
 
   let evidence;
+  let evidenceArtifact = null;
   let errorCode = null;
   try {
     const stat = fs.statSync(args.inputPath);
     if (!stat.isFile() || stat.size < 1 || stat.size > MAX_EVIDENCE_BYTES) errorCode = "invalid_evidence_size";
     else {
       try {
-        evidence = JSON.parse(fs.readFileSync(args.inputPath, "utf8"));
+        const evidenceBytes = fs.readFileSync(args.inputPath);
+        evidenceArtifact = { sha256: crypto.createHash("sha256").update(evidenceBytes).digest("hex"), sizeBytes: evidenceBytes.length };
+        evidence = JSON.parse(evidenceBytes.toString("utf8"));
         errorCode = validateEvidence(evidence);
       } catch {
         errorCode = "invalid_evidence_json";
@@ -184,6 +187,7 @@ function main() {
     schemaVersion: "1.0.0",
     validationType: "independent-non-production-d1-durable-task-restore-evidence",
     rehearsalId: typeof evidence?.rehearsalId === "string" ? evidence.rehearsalId : null,
+    evidenceArtifact,
     validation: { status: errorCode ? "failed" : "passed", errorCode, validatedAt: new Date().toISOString() },
     assurance: "structural_consistency_only",
     limitations: [

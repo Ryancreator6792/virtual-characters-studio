@@ -1,0 +1,45 @@
+# Independent Non-Production D1 Restore Package Gate
+
+## Purpose
+
+The package gate reconciles the complete local evidence chain for one independent Non-Production D1 durable-task restore rehearsal. It does not run Wrangler commands, contact Cloudflare, or perform remote reads or writes.
+
+## Required inputs
+
+Retain the exact files from one rehearsal:
+
+- Operator metadata JSON.
+- Non-executing operator plan JSON.
+- Target-empty preflight validation report JSON.
+- Source D1 SQL export.
+- Fresh target SQL export created after the separately approved restore.
+- Independent restore evidence manifest.
+- Structural validation report for that evidence manifest.
+
+All seven inputs must describe the same rehearsal ID and exact source/target database identities. The metadata file SHA-256 and byte size must agree across the plan, preflight report, and restore evidence. The source and target SQL export fingerprints must match the artifact records in the restore evidence.
+
+## Local package validation
+
+After the independent restore evidence validator passes, run:
+
+```sh
+node scripts/validate-d1-independent-restore-package.mjs \
+  --metadata ./artifacts/restore-metadata.json \
+  --plan ./artifacts/independent-restore-plan.json \
+  --preflight-report ./artifacts/target-preflight-validation.json \
+  --source-export ./artifacts/source-d1-export.sql \
+  --target-export ./artifacts/target-d1-after-restore.sql \
+  --evidence ./artifacts/independent-restore-evidence.json \
+  --evidence-validation ./artifacts/independent-restore-validation.json \
+  --output ./artifacts/independent-restore-package.json
+```
+
+The package validator recomputes SHA-256 and byte sizes from every retained input. It rejects mismatched rehearsal IDs, database identities, metadata fingerprints, target-preflight identity/query/timestamp, source/target export fingerprints, or a failed structural validation report. It also requires the plan and preflight report to preserve their non-executing and approval-gated safety declarations.
+
+The resulting manifest contains fingerprints and sizes, not SQL row values or credential material. Keep all seven original input files beside the manifest; the manifest is a reconciliation index, not a replacement for the artifacts.
+
+## Acceptance and limitations
+
+A passing package means the local artifacts are internally reconciled and the supplied structural evidence report passed. It does not authenticate Cloudflare or Wrangler, prove that a remote command actually ran, establish operator identity, or independently verify remote resource state. The evidence remains operator-supplied.
+
+A passing package is not Production disaster-recovery certification and does not authorize remote operations. Any actual independent-target rehearsal still requires explicit approval naming the exact source and target UUIDs before remote execution.
