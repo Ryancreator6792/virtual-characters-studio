@@ -119,6 +119,8 @@ test("explicit recovery pass classifies expired lease, then a later due pass exe
     assert.equal(waiting.lease_token, null);
     assert.equal(waiting.lease_generation, 2);
     assert.ok(Date.parse(waiting.next_attempt_at) > Date.parse(now));
+    const retrySnapshot = await getAgentTaskForRecovery({ db, taskId: 1 });
+    assert.equal(retrySnapshot.nextAttemptAt, waiting.next_attempt_at);
     assert.equal(native.prepare("SELECT COUNT(*) AS count FROM agent_task_recovery_audit").get().count, 1);
 
     const executed = await runTrustedDurableTaskRecoveryPass({
