@@ -230,3 +230,38 @@ test("malformed or untrusted Queue envelopes do not trigger durable recovery sca
     native.close();
   }
 });
+
+test("a well-formed but untrusted envelope cannot trigger durable recovery", async () => {
+  const { native, db } = setup();
+  try {
+    seedExpiredLease(native);
+    const eventId = "evt_untrusted_recovery_test_0001";
+    const untrusted = queueMessage({
+      eventId,
+      taskId: 2,
+      idempotencyKey: "task:2:untrusted-dispatch:v1",
+      eventType: "agent_task_dispatch",
+      payloadJson: JSON.stringify({ version: 1, taskId: 2, eventId })
+    });
+
+    const result = await createHandler(db)({ messages: [untrusted] });
+
+    assert.deepEqual(result, {
+      received: 1,
+      acknowledged: 1,
+      retried: 0
+    });
+    assert.deepEqual(untrusted.calls, ["ack"]);
+    const task = native.prepare(
+      "SELECT status, recovery_state FROM agent_tasks WHERE id = 2"
+    ).get();
+    assert.equal(task.status, "processing");
+    assert.equal(task.recovery_state, "ready");
+    assert.equal(
+      native.prepare("SELECT COUNT(*) AS count FROM agent_task_recovery_audit").get().count,
+      0
+    );
+  } finally {
+    native.close();
+  }
+});
