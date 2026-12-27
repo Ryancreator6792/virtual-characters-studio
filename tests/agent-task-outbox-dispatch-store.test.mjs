@@ -465,27 +465,14 @@ test("malformed or missing child-parent correlation identities fail closed", asy
 });
 
 
-test("outbox rows without matching event and task provenance are not claimable", async () => {
-  const { native, db } = setup();
-  native.prepare("UPDATE agent_task_outbox SET delivery_state = 'delivered' WHERE event_id = 'evt_dispatch_test_0001'").run();
-  native.prepare(
+test("schema rejects outbox rows without matching event provenance", async () => {
+  const { native } = setup();
+  assert.throws(() => native.prepare(
     "INSERT INTO agent_task_outbox (event_id, task_id, dedupe_key, event_type, payload_json, available_at) " +
     "VALUES ('evt_orphan_outbox_0001', 1, 'dedupe-orphan-0001', 'agent_task_dispatch', '{\"schemaVersion\":\"1\"}', '2026-12-19T10:00:00.000Z')"
-  ).run();
-
-  const claimed = await claimNextAgentTaskOutbox({
-    db,
-    now: "2026-12-19T10:00:00.000Z",
-    cryptoProvider: fixedCrypto
-  });
-  assert.equal(claimed, null);
-  assert.equal(
-    native.prepare("SELECT delivery_state FROM agent_task_outbox WHERE event_id = 'evt_orphan_outbox_0001'").get().delivery_state,
-    "pending"
-  );
+  ).run(), /FOREIGN KEY constraint failed/);
   native.close();
 });
-
 
 test("child event and outbox task IDs must match before dispatch", async () => {
   const { native, db } = setup();
