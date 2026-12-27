@@ -746,15 +746,13 @@ const TASK_HANDLERS = {
 
   episode_visual_pack_create: {
     agentId: "visual_director",
-    execute: async ({ db, task }) => {
-      const shotPlan = await loadCompletedShotPlan({
-        db,
-        task
-      });
-
-      return createVisualProductionPack({
-        shotPlan
-      });
+    execute: async ({ db, task, enqueueVisualExecutionPlanFromPack }) => {
+      const shotPlan = await loadCompletedShotPlan({ db, task });
+      const visualPack = createVisualProductionPack({ shotPlan });
+      if (typeof enqueueVisualExecutionPlanFromPack === "function") {
+        await enqueueVisualExecutionPlanFromPack({ visualPack });
+      }
+      return visualPack;
     }
   },
 
