@@ -18,6 +18,7 @@ function fixture(overrides = {}) {
     schemaVersion: "1.0.0", planType: "nonprod-d1-independent-restore-operator-plan",
     rehearsalId: metadata.rehearsalId, environment: "non-production", assurance: "operator_preflight_only",
     sourceDatabase: source, targetDatabase: target, metadataArtifact: { sha256: metadataHash, sizeBytes: metadataBytes.length },
+    targetPreflight: { databaseId: target.id, databaseName: target.name, readOnly: true, userTableCount: 0, querySha256: preflight.querySha256, observedAt: preflight.observedAt },
     executionPolicy: { executesCommands: false, remoteMutationsPerformed: false, explicitApprovalRequiredBeforeRemoteExecution: true, targetRestoreIsDestructive: true }
   };
   const preflightReport = {
