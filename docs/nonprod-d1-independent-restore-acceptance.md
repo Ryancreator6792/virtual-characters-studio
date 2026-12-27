@@ -112,3 +112,18 @@ node scripts/validate-d1-independent-restore-evidence.mjs \
 - No Cloudflare API calls, remote D1 queries or writes, migrations, database creation, Worker deployment, Queue/Cron activation, secret changes, or feature-flag changes are performed by these repository tools.
 - The disposable lab database `vcs-durable-task-backup-restore-lab` remains retained and unchanged.
 - Any future independent-target rehearsal requires explicit approval naming the exact disposable source and target D1 resources before remote operations.
+
+
+## Non-executing operator plan
+
+Before scheduling the remote rehearsal, generate a reviewable command plan from the exact Wrangler-verified source and target identities. Use the same metadata shape shown above, with both database identity records populated from current Wrangler inspection output:
+
+~~~sh
+node scripts/prepare-d1-independent-restore-plan.mjs \\
+  --metadata ./artifacts/restore-metadata.json \\
+  --output ./artifacts/independent-restore-plan.json
+~~~
+
+The planner validates the Non-Production environment, database UUIDs/names, distinct source and target identities, and the `wrangler_info_verified` assurance marker. It rejects database names that explicitly identify Production. The resulting JSON contains ordered Wrangler command argument arrays for source export, target restore, and fresh target export, plus the local validation commands and required preconditions.
+
+**The planner never runs a command.** It marks the target restore as a remote write, requires explicit approval for the exact source/target UUID pair, and deliberately omits confirmation-bypass flags. Immediately before any separately approved execution, the operator must re-check the active Wrangler account, exact UUIDs/regions, and disposable target isolation. The planner's metadata is still operator-supplied and is not cryptographic authentication.
