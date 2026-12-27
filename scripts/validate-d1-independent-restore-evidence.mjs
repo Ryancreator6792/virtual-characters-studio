@@ -52,7 +52,7 @@ function validateDatabase(database) {
 }
 
 function validateEvidence(evidence) {
-  if (!isRecord(evidence) || evidence.schemaVersion !== "1.0.0") return "invalid_evidence_schema";
+  if (!isRecord(evidence) || evidence.schemaVersion !== "1.1.0") return "invalid_evidence_schema";
   if (typeof evidence.rehearsalId !== "string" || !/^[a-z0-9][a-z0-9._-]{2,127}$/.test(evidence.rehearsalId)) return "invalid_rehearsal_id";
   if (evidence.environment !== "non-production") return "non_production_only";
   if (evidence.scope !== "independent_database_full_durable_task_restore") return "unsupported_rehearsal_scope";
@@ -123,16 +123,24 @@ function validateEvidence(evidence) {
     if (!Number.isSafeInteger(sourceCount) || sourceCount < 0 ||
         !Number.isSafeInteger(targetCount) || targetCount !== sourceCount) return "table_count_comparison_failed";
   }
-  if (comparison.integrityCheck !== "ok" || comparison.foreignKeyViolationCount !== 0) return "integrity_check_failed";
+  if (comparison.sourceIntegrityCheck !== "ok" || comparison.targetIntegrityCheck !== "ok" ||
+      !Number.isSafeInteger(comparison.sourceForeignKeyViolationCount) || comparison.sourceForeignKeyViolationCount !== 0 ||
+      !Number.isSafeInteger(comparison.targetForeignKeyViolationCount) || comparison.targetForeignKeyViolationCount !== 0) {
+    return "integrity_check_failed";
+  }
   if (!SHA256_PATTERN.test(String(comparison.sourceExportSha256 || "")) ||
       !SHA256_PATTERN.test(String(comparison.targetExportSha256 || "")) ||
       comparison.sourceExportSha256 !== artifact.sha256 ||
       comparison.targetExportSha256 !== targetArtifact.sha256) return "export_artifact_fingerprint_mismatch";
 
-  const invariantCounts = comparison.invariantCounts;
-  if (!isRecord(invariantCounts) || Object.keys(invariantCounts).length !== REQUIRED_INVARIANTS.length ||
-      REQUIRED_INVARIANTS.some(key => !Object.hasOwn(invariantCounts, key) ||
-        !Number.isSafeInteger(invariantCounts[key]) || invariantCounts[key] !== 0)) {
+  const sourceInvariantCounts = comparison.sourceInvariantCounts;
+  const targetInvariantCounts = comparison.targetInvariantCounts;
+  const hasExactZeroInvariantSet = counts => isRecord(counts) &&
+    Object.keys(counts).length === REQUIRED_INVARIANTS.length &&
+    REQUIRED_INVARIANTS.every(key => Object.hasOwn(counts, key) &&
+      Number.isSafeInteger(counts[key]) && counts[key] === 0);
+  if (!hasExactZeroInvariantSet(sourceInvariantCounts) || !hasExactZeroInvariantSet(targetInvariantCounts) ||
+      REQUIRED_INVARIANTS.some(key => sourceInvariantCounts[key] !== targetInvariantCounts[key])) {
     return "read_only_invariant_evidence_invalid";
   }
 

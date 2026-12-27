@@ -106,8 +106,11 @@ test("collects complete migration ledger, schema, table counts, integrity and in
     assert.equal(run.evidence.targetPreflight.querySha256, "4185e597216464b7a2b1967d6283f8050bd487f55765baebac99550da62bdd1b");
     assert.ok(run.evidence.targetArtifact.sizeBytes > 0);
     assert.ok(run.evidence.metadataArtifact.sha256);
-    assert.equal(run.evidence.comparison.integrityCheck, "ok");
-    assert.equal(run.evidence.comparison.foreignKeyViolationCount, 0);
+    assert.equal(run.evidence.comparison.sourceIntegrityCheck, "ok");
+    assert.equal(run.evidence.comparison.targetIntegrityCheck, "ok");
+    assert.equal(run.evidence.comparison.sourceForeignKeyViolationCount, 0);
+    assert.equal(run.evidence.comparison.targetForeignKeyViolationCount, 0);
+    assert.deepEqual(run.evidence.comparison.sourceInvariantCounts, run.evidence.comparison.targetInvariantCounts);
     assert.equal(run.evidence.verification.checkedInvariantCount, 4);
     assert.deepEqual(run.evidence.comparison.sourceMigrationLedger, REQUIRED_MIGRATIONS);
     assert.equal(run.evidence.comparison.sourceTableCounts.agent_tasks, 2);
@@ -131,7 +134,7 @@ test("rejects a source and target export with different required-table row count
   } finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
-test("rejects a legacy processing row carrying lease metadata", () => {
+test("rejects a target-only legacy processing invariant violation", () => {
   const run = runCollector({ targetSql: sqlFixture({ reclaimLegacy: true }) });
   try {
     assert.equal(run.result.status, 1);

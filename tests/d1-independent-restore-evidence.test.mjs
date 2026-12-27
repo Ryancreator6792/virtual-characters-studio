@@ -25,7 +25,7 @@ const target = { name: "vcs-durable-task-restore-target", id: "2732c15a-699c-46c
 function createEvidence(overrides = {}) {
   const counts = Object.fromEntries(tables.map(name => [name, 2]));
   return {
-    schemaVersion: "1.0.0", rehearsalId: "vcs-independent-restore-2026-12-26",
+    schemaVersion: "1.1.0", rehearsalId: "vcs-independent-restore-2026-12-26",
     environment: "non-production", scope: "independent_database_full_durable_task_restore",
     profile: "durable-task", sourceDatabase: { ...source }, targetDatabase: { ...target },
     targetPreflight: {
@@ -47,9 +47,11 @@ function createEvidence(overrides = {}) {
       schemaMatched: true, sourceSchemaSha256: "b".repeat(64), targetSchemaSha256: "b".repeat(64),
       sourceMigrationLedger: [...REQUIRED_MIGRATIONS], targetMigrationLedger: [...REQUIRED_MIGRATIONS],
       sourceTableCounts: { ...counts }, targetTableCounts: { ...counts },
-      integrityCheck: "ok", foreignKeyViolationCount: 0,
+      sourceIntegrityCheck: "ok", targetIntegrityCheck: "ok",
+      sourceForeignKeyViolationCount: 0, targetForeignKeyViolationCount: 0,
       sourceExportSha256: "a".repeat(64), targetExportSha256: "c".repeat(64),
-      invariantCounts: Object.fromEntries(invariantKeys.map(key => [key, 0]))
+      sourceInvariantCounts: Object.fromEntries(invariantKeys.map(key => [key, 0])),
+      targetInvariantCounts: Object.fromEntries(invariantKeys.map(key => [key, 0]))
     },
     verification: { readOnlyCompleted: true, selectedInvariantsMatched: true, checkedInvariantCount: 4 },
     limitations: [
@@ -154,8 +156,15 @@ test("rejects mismatched durable-task table counts", () => {
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
-test("rejects foreign-key violations", () => {
-  const comparison = { ...createEvidence().comparison, foreignKeyViolationCount: 1 };
+test("rejects source-side foreign-key violations independently", () => {
+  const comparison = { ...createEvidence().comparison, sourceForeignKeyViolationCount: 1 };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "integrity_check_failed"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects target-side integrity failures independently", () => {
+  const comparison = { ...createEvidence().comparison, targetIntegrityCheck: "failed" };
   const run = runValidator(createEvidence({ comparison }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "integrity_check_failed"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
@@ -208,11 +217,19 @@ test("rejects missing or malformed metadata provenance fingerprint", () => {
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
 });
 
-test("rejects missing, extra, or nonzero selected invariant evidence", () => {
+test("rejects source-side nonzero invariant evidence", () => {
   const comparison = {
     ...createEvidence().comparison,
-    invariantCounts: { ...createEvidence().comparison.invariantCounts, lease_metadata_consistent: 1 }
+    sourceInvariantCounts: { ...createEvidence().comparison.sourceInvariantCounts, lease_metadata_consistent: 1 }
   };
+  const run = runValidator(createEvidence({ comparison }));
+  try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_invariant_evidence_invalid"); }
+  finally { fs.rmSync(run.directory, { recursive: true, force: true }); }
+});
+
+test("rejects target-side invariant evidence omitted from the manifest", () => {
+  const comparison = { ...createEvidence().comparison };
+  delete comparison.targetInvariantCounts;
   const run = runValidator(createEvidence({ comparison }));
   try { assert.equal(run.result.status, 1); assert.equal(run.report.validation.errorCode, "read_only_invariant_evidence_invalid"); }
   finally { fs.rmSync(run.directory, { recursive: true, force: true }); }

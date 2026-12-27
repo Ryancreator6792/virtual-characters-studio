@@ -168,7 +168,7 @@ function main() {
     }
 
     evidence = {
-      schemaVersion: "1.0.0",
+      schemaVersion: "1.1.0",
       rehearsalId: metadata.rehearsalId,
       environment: "non-production",
       scope: "independent_database_full_durable_task_restore",
@@ -207,11 +207,14 @@ function main() {
         targetMigrationLedger: target.ledger,
         sourceTableCounts: source.tableCounts,
         targetTableCounts: target.tableCounts,
-        integrityCheck: "ok",
-        foreignKeyViolationCount: 0,
+        sourceIntegrityCheck: source.integrityCheck,
+        targetIntegrityCheck: target.integrityCheck,
+        sourceForeignKeyViolationCount: source.foreignKeyViolationCount,
+        targetForeignKeyViolationCount: target.foreignKeyViolationCount,
         sourceExportSha256: crypto.createHash("sha256").update(sourceBytes).digest("hex"),
         targetExportSha256: crypto.createHash("sha256").update(targetBytes).digest("hex"),
-        invariantCounts: source.invariantCounts
+        sourceInvariantCounts: source.invariantCounts,
+        targetInvariantCounts: target.invariantCounts
       },
       verification: {
         readOnlyCompleted: true,
