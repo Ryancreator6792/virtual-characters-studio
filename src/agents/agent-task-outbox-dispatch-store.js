@@ -43,8 +43,8 @@ function parentCompletionEligibilitySql(outboxAlias) {
         AND child_event.correlation_id <> ''
         AND child_event.correlation_id NOT GLOB '*[^0-9]*'
         AND CAST(parent.id AS TEXT) = child_event.correlation_id
-        AND json_valid(child_event.details_json)
-        AND json_extract(child_event.details_json, '$.parentTaskId') = parent.id
+        AND CASE WHEN json_valid(child_event.details_json)
+          THEN json_extract(child_event.details_json, '$.parentTaskId') END = parent.id
         AND parent.status = 'completed'
     )
   )`;
