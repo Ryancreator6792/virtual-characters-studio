@@ -97,6 +97,13 @@ The token is not stored in the browser and is used only for requests on this pag
 <div id="policy" class="notice" style="margin-top:14px"></div>
 </section>
 
+<section class="panel" id="preflightPanel" aria-live="polite">
+<h2>Readiness preflight</h2>
+<div id="preflightStatus" class="notice">Preflight has not been checked.</div>
+<p id="preflightProvenance" class="muted">Source: visual execution plan preflight endpoint | Observation: not available</p>
+<p id="preflightSafety" class="muted">This report is read-only. It never authorizes generation, execution, Queue publication, provider calls, payments, or publishing.</p>
+</section>
+
 <section class="panel">
 <h2>Visual shots</h2>
 <p class="muted">
@@ -137,6 +144,7 @@ const message = document.getElementById("message");
 let currentTaskId = null;
 let currentToken = null;
 let currentPlan = null;
+let currentPreflight = null;
 
 function safe(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -342,6 +350,97 @@ function renderHistory(reviews) {
   }).join("");
 }
 
+function renderPreflight(preflight, unavailableMessage = null) {
+  const statusElement = document.getElementById("preflightStatus");
+  const provenanceElement = document.getElementById("preflightProvenance");
+
+  currentPreflight = preflight && typeof preflight === "object"
+    ? preflight
+    : null;
+
+  if (!currentPreflight) {
+    statusElement.className = "notice warn";
+    statusElement.textContent = unavailableMessage ||
+      "Preflight status is unavailable. Do not infer approval from this state.";
+    provenanceElement.textContent =
+      "Source: GET visual execution plan preflight | Observation: unavailable";
+    return;
+  }
+
+  const messages = {
+    review_gate_satisfied:
+      "Review gate satisfied for the exact current plan version. Separate generation authorization is still required.",
+    owner_review_required:
+      currentPreflight.reason === "latest_review_is_stale"
+        ? "Owner review required: the latest decision belongs to a different plan version."
+        : "Owner review required for the current plan version.",
+    blocked:
+      "Blocked: the latest review or plan safety contract does not satisfy the review gate.",
+    unavailable:
+      "Preflight unavailable: input or plan validation did not pass."
+  };
+
+  const status = String(currentPreflight.status || "unavailable");
+  const tone = status === "review_gate_satisfied"
+    ? "good"
+    : (status === "owner_review_required" ? "warn" : "bad");
+
+  statusElement.className = "notice " + tone;
+  statusElement.textContent = messages[status] || messages.unavailable;
+
+  const observedAt = timestamp(currentPreflight.observedAt);
+  const fingerprint = typeof currentPreflight.planFingerprint === "string" &&
+    /^[a-f0-9]{64}$/.test(currentPreflight.planFingerprint)
+    ? currentPreflight.planFingerprint
+    : "Not provided";
+
+  provenanceElement.textContent =
+    "Source: GET /api/visual-execution-plans/" +
+    safe(currentPreflight.taskId) +
+    "/preflight | Observed: " + observedAt +
+    " | Plan SHA-256: " + fingerprint;
+
+  if (
+    currentPreflight.generationAuthorized !== false ||
+    currentPreflight.executionInvoked !== false ||
+    currentPreflight.queuePublished !== false ||
+    currentPreflight.providerInvocation !== false ||
+    currentPreflight.separateGenerationAuthorizationRequired !== true
+  ) {
+    statusElement.className = "notice bad";
+    statusElement.textContent =
+      "Unsafe or incomplete preflight response. Treat readiness as blocked.";
+  }
+}
+
+async function loadPreflight(taskId, token) {
+  try {
+    const response = await fetch(
+      "/api/visual-execution-plans/" + taskId + "/preflight",
+      {
+        method: "GET",
+        headers: {
+          "Authorization": "Bearer " + token
+        },
+        cache: "no-store"
+      }
+    );
+
+    const body = await response.json();
+
+    if (!response.ok || body.success !== true ||
+        !body.preflight || typeof body.preflight !== "object") {
+      renderPreflight(null, "Preflight could not be loaded (HTTP " +
+        response.status + "). Do not infer approval.");
+      return;
+    }
+
+    renderPreflight(body.preflight);
+  } catch {
+    renderPreflight(null, "Preflight request failed. Do not infer approval.");
+  }
+}
+
 async function loadPlan() {
   const token = document.getElementById("token").value.trim();
   const rawId = document.getElementById("taskId").value.trim();
@@ -367,6 +466,8 @@ async function loadPlan() {
   currentTaskId = null;
   currentToken = null;
   currentPlan = null;
+  currentPreflight = null;
+  renderPreflight(null, "Preflight has not been checked for this plan.");
   document.getElementById("dashboard").classList.add("hidden");
   showMessage("Loading plan and review history...");
 
@@ -450,6 +551,7 @@ async function loadPlan() {
     renderHistory(reviewBody.reviews);
 
     document.getElementById("dashboard").classList.remove("hidden");
+    await loadPreflight(taskId, token);
 
     showMessage("The plan and its review history were loaded successfully.", "good");
 
@@ -546,6 +648,7 @@ async function loadHistoryOnly() {
   }
 
   renderHistory(body.reviews);
+  await loadPreflight(currentTaskId, currentToken);
 }
 
 listButton.addEventListener("click", loadPlanList);
