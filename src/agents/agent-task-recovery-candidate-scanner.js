@@ -58,6 +58,7 @@ export async function scanDurableTaskRecoveryCandidates({
         lease_expires_at AS due_at
       FROM agent_tasks
       WHERE status = 'processing'
+        AND recovery_state = 'ready'
         AND lease_token IS NOT NULL
         AND length(lease_token) BETWEEN 16 AND 128
         AND lease_generation > 0
