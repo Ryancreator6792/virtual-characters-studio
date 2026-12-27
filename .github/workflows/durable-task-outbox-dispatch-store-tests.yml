@@ -6,6 +6,8 @@ on:
     paths:
       - "src/agents/agent-task-outbox-dispatch-store.js"
       - "tests/agent-task-outbox-dispatch-store.test.mjs"
+      - "docs/durable-task-atomic-parent-child-fanout-contract.md"
+      - "docs/agent-task-runtime-integration-contract.md"
       - ".github/workflows/durable-task-outbox-dispatch-store-tests.yml"
   push:
     branches: [main]
@@ -23,7 +25,7 @@ concurrency:
 
 jobs:
   outbox-dispatch-store-tests:
-    name: Validate fenced outbox claim, retry and acknowledgement
+    name: Validate parent-gated outbox claim, retry and acknowledgement
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
