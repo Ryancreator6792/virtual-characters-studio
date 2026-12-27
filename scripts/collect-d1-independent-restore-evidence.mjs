@@ -4,11 +4,11 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { REQUIRED_TABLES } from "./validate-d1-independent-restore-evidence.mjs";
+import { hasCompleteMigrationLedger } from "./d1-required-migration-ledger.mjs";
 
 const MAX_SQL_BYTES = 128 * 1024 * 1024;
 const MAX_METADATA_BYTES = 64 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const MIGRATION = /^[0-9]{4}_[a-z0-9_]+\.sql$/;
 const INVARIANTS = Object.freeze([
   {
     key: "legacy_processing_rows_not_reclaimed",
@@ -98,9 +98,7 @@ function inspectExport(bytes) {
     const schemaSha256 = crypto.createHash("sha256").update(JSON.stringify(schemaRows)).digest("hex");
 
     const ledger = db.prepare("SELECT name FROM d1_migrations ORDER BY name").all().map(row => row.name);
-    if (ledger.length < 1 || ledger.some(name => typeof name !== "string" || !MIGRATION.test(name))) {
-      throw new Error("migration_ledger_invalid");
-    }
+    if (!hasCompleteMigrationLedger(ledger)) throw new Error("migration_ledger_incomplete");
 
     const tableCounts = Object.create(null);
     for (const tableName of REQUIRED_TABLES) {
