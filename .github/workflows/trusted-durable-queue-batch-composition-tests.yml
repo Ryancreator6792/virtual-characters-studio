@@ -12,25 +12,31 @@ on:
       - "src/agents/agent-task-queue-runtime.js"
       - "src/agents/agent-task-runner.js"
       - "src/agents/agent-task-durable-executor.js"
+      - "src/agents/agent-task-recovery-pass.js"
       - "src/agents/agent-queue-nonprod-worker.js"
       - ".github/workflows/trusted-durable-queue-batch-composition-tests.yml"
       - "docs/agent-queue-nonprod-outbox-worker.md"
+      - "docs/agent-queue-nonprod-worker-runtime.md"
+      - "docs/trusted-durable-task-recovery-runtime.md"
+      - "docs/durable-execution-recovery-coordinator.md"
       - "tests/agent-queue-nonprod-outbox-dispatcher.test.mjs"
+      - "tests/queue-triggered-durable-recovery.test.mjs"
+      - "tests/agent-queue-nonprod-worker-runtime.test.mjs"
       - "wrangler.agent-queue-nonprod-outbox-worker.jsonc"
       - "src/agents/agent-queue-nonprod-outbox-worker.js"
       - "src/agents/agent-queue-nonprod-outbox-dispatcher.js"
       - "src/agents/cloudflare-agent-queue-outbox-publisher.js"
       - "wrangler.agent-queue-nonprod-worker.jsonc"
-      - "tests/agent-queue-nonprod-worker-runtime.test.mjs"
-      - "docs/agent-queue-nonprod-worker-runtime.md"
       - "migrations/0006_durable_agent_task_recovery.sql"
       - "migrations/0007_durable_agent_task_queue_inbox.sql"
+      - "migrations/0008_durable_agent_task_effect_journal.sql"
+      - "migrations/0009_durable_task_recovery_audit.sql"
+      - "migrations/0010_atomic_recovery_audit_transition.sql"
       - "tests/trusted-agent-task-queue-batch-handler.test.mjs"
       - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
       - "tests/trusted-durable-queue-worker-event-handler.test.mjs"
-      - ".github/workflows/trusted-durable-queue-batch-composition-tests.yml"
-      - "scripts/provision-agent-queue-nonprod-resources.mjs"
       - "tests/nonprod-queue-resource-provisioning.test.mjs"
+      - "scripts/provision-agent-queue-nonprod-resources.mjs"
   push:
     branches: [main]
     paths:
@@ -42,25 +48,31 @@ on:
       - "src/agents/agent-task-queue-runtime.js"
       - "src/agents/agent-task-runner.js"
       - "src/agents/agent-task-durable-executor.js"
+      - "src/agents/agent-task-recovery-pass.js"
       - "src/agents/agent-queue-nonprod-worker.js"
       - ".github/workflows/trusted-durable-queue-batch-composition-tests.yml"
       - "docs/agent-queue-nonprod-outbox-worker.md"
+      - "docs/agent-queue-nonprod-worker-runtime.md"
+      - "docs/trusted-durable-task-recovery-runtime.md"
+      - "docs/durable-execution-recovery-coordinator.md"
       - "tests/agent-queue-nonprod-outbox-dispatcher.test.mjs"
+      - "tests/queue-triggered-durable-recovery.test.mjs"
+      - "tests/agent-queue-nonprod-worker-runtime.test.mjs"
       - "wrangler.agent-queue-nonprod-outbox-worker.jsonc"
       - "src/agents/agent-queue-nonprod-outbox-worker.js"
       - "src/agents/agent-queue-nonprod-outbox-dispatcher.js"
       - "src/agents/cloudflare-agent-queue-outbox-publisher.js"
       - "wrangler.agent-queue-nonprod-worker.jsonc"
-      - "tests/agent-queue-nonprod-worker-runtime.test.mjs"
-      - "docs/agent-queue-nonprod-worker-runtime.md"
       - "migrations/0006_durable_agent_task_recovery.sql"
       - "migrations/0007_durable_agent_task_queue_inbox.sql"
+      - "migrations/0008_durable_agent_task_effect_journal.sql"
+      - "migrations/0009_durable_task_recovery_audit.sql"
+      - "migrations/0010_atomic_recovery_audit_transition.sql"
       - "tests/trusted-agent-task-queue-batch-handler.test.mjs"
       - "tests/trusted-agent-task-queue-batch-integration.test.mjs"
       - "tests/trusted-durable-queue-worker-event-handler.test.mjs"
-      - ".github/workflows/trusted-durable-queue-batch-composition-tests.yml"
-      - "scripts/provision-agent-queue-nonprod-resources.mjs"
       - "tests/nonprod-queue-resource-provisioning.test.mjs"
+      - "scripts/provision-agent-queue-nonprod-resources.mjs"
 
 permissions:
   contents: read
@@ -71,7 +83,7 @@ concurrency:
 
 jobs:
   trusted-queue-composition-tests:
-    name: Validate trusted Queue batch composition
+    name: Validate trusted Queue batch composition and recovery
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -82,7 +94,7 @@ jobs:
         with:
           node-version: 22
       - name: Run isolated trusted composition tests
-        run: node --test tests/trusted-agent-task-queue-batch-handler.test.mjs tests/trusted-agent-task-queue-batch-integration.test.mjs tests/trusted-durable-queue-worker-event-handler.test.mjs tests/agent-queue-nonprod-worker-runtime.test.mjs tests/agent-queue-nonprod-outbox-dispatcher.test.mjs
+        run: node --test tests/trusted-agent-task-queue-batch-handler.test.mjs tests/trusted-agent-task-queue-batch-integration.test.mjs tests/trusted-durable-queue-worker-event-handler.test.mjs tests/agent-queue-nonprod-worker-runtime.test.mjs tests/agent-queue-nonprod-outbox-dispatcher.test.mjs tests/queue-triggered-durable-recovery.test.mjs
 
       - name: Run isolated Nonprod resource provisioning tests
         run: node --test tests/nonprod-queue-resource-provisioning.test.mjs
