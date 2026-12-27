@@ -84,7 +84,9 @@ test("durable executor uses the single read-only System Observer allowlist", () 
   const expected = [
     { taskType: "system_health_check", agentId: "system_observer" },
     { taskType: "agent_registry_snapshot", agentId: "system_observer" },
-    { taskType: "task_queue_summary", agentId: "system_observer" }
+    { taskType: "task_queue_summary", agentId: "system_observer" },
+    { taskType: "episode_outline_draft", agentId: "scriptwriter" },
+    { taskType: "episode_screenplay_template_draft", agentId: "scriptwriter" }
   ];
 
   assert.equal(Object.isFrozen(DURABLE_AGENT_TASK_ALLOWLIST), true);
