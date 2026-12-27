@@ -480,7 +480,7 @@ test("outbox rows without matching event and task provenance are not claimable",
   });
   assert.equal(claimed, null);
   assert.equal(
-    native.prepare("SELECT delivery_state FROM agent_task_outbox WHERE event_id = 'evt_dispatch_test_0001'").get().delivery_state,
+    native.prepare("SELECT delivery_state FROM agent_task_outbox WHERE event_id = 'evt_orphan_outbox_0001'").get().delivery_state,
     "pending"
   );
   native.close();
@@ -490,6 +490,10 @@ test("outbox rows without matching event and task provenance are not claimable",
 test("child event and outbox task IDs must match before dispatch", async () => {
   const { native, db } = setup();
   seedChildOutbox(native, { parentStatus: "completed", correlationId: "1" });
+  native.prepare(
+    "INSERT INTO agent_tasks (id, agent_role, task_type, input_data, status, priority, attempts, recovery_state) " +
+    "VALUES (3, 'production_manager', 'episode_shot_plan_create', '{}', 'queued', 5, 0, 'ready')"
+  ).run();
   native.prepare(
     "UPDATE agent_task_outbox SET task_id = 3 WHERE event_id = 'evt_child_dispatch_0001'"
   ).run();
