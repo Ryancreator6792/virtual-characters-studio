@@ -12,7 +12,7 @@ runTrustedDurableTaskRecoveryPass composes the bounded recovery scanner, recover
 - Handler authority is fixed to the private DURABLE_OBSERVER_HANDLERS registry. Callers cannot inject handlers or expand the durable task allowlist.
 - The coordinator verifies recovery evidence, enforces the batch cap, fences expired leases, respects retry deadlines, and delegates due retries to the durable executor's atomic claim.
 - An expired lease is classified and moved to retry_wait in one pass. It is not executed in that same pass. A later explicit pass may execute it only after its persisted retry time is due and all evidence, allowlist, authorization, and lease-claim checks succeed.
-- The dedicated Nonprod Queue consumer invokes one bounded mutating recovery pass only after it has processed a batch containing at least one valid dispatch envelope. Malformed or untrusted messages do not trigger recovery.
+- The dedicated Nonprod Queue consumer invokes one bounded mutating recovery pass only after it has processed a batch containing at least one valid dispatch envelope whose exact event, task, and dedupe identity matches the durable outbox row. Malformed messages and well-formed messages without a matching durable outbox identity do not trigger recovery.
 
 ## Runtime and activation boundary
 
