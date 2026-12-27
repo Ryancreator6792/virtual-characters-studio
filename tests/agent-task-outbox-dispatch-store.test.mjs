@@ -462,3 +462,21 @@ test("malformed or missing child-parent correlation identities fail closed", asy
     native.close();
   }
 });
+
+
+test("outbox rows without matching event and task provenance are not claimable", async () => {
+  const { native, db } = setup();
+  native.prepare("DELETE FROM agent_task_events WHERE event_id = 'evt_dispatch_test_0001'").run();
+
+  const claimed = await claimNextAgentTaskOutbox({
+    db,
+    now: "2026-12-19T10:00:00.000Z",
+    cryptoProvider: fixedCrypto
+  });
+  assert.equal(claimed, null);
+  assert.equal(
+    native.prepare("SELECT delivery_state FROM agent_task_outbox WHERE event_id = 'evt_dispatch_test_0001'").get().delivery_state,
+    "pending"
+  );
+  native.close();
+});
