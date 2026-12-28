@@ -98,3 +98,18 @@ test("overview exposes reconciliation as an independently statused read-only sec
   assert.equal(data.safety.reconciliationMutation, false);
   assert.equal(data.safety.recoveryExecution, false);
 });
+
+
+test("overview exposes manual-resume dispatch as an independently statused read-only section", async () => {
+  const response = await handleOwnerCompanionOverviewRoute(
+    makeRequest("/api/companion/owner/overview"),
+    { OWNER_ACCESS_EMAIL: OWNER_EMAIL, DB: { prepare() { throw new Error("synthetic database unavailability"); } } },
+    makeAccess()
+  );
+  const data = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(data.sections.manualResumeDispatch.status, "unavailable");
+  assert.equal(data.sections.manualResumeDispatch.data, null);
+  assert.equal(data.safety.readOnly, true);
+  assert.equal(data.safety.outboxDispatch, false);
+});
