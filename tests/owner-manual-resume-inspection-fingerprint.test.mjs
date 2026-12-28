@@ -40,7 +40,7 @@ function inspection() {
         resolvedAt: "2026-12-28T07:59:00.000Z"
       }]
     },
-    reconciliationLease: { present: false, active: false, actorId: null, generation: null, expiresAt: null },
+    reconciliationLease: { present: true, active: true, actorId: "owner-1", generation: 3, expiresAt: "2026-12-28T08:00:30.000Z" },
     approvals: { pendingCount: 0, records: [] },
     commits: { count: 0, outcomes: [] }
   };
@@ -57,10 +57,12 @@ test("produces a deterministic versioned SHA-256 fingerprint without returning s
   assert.equal(JSON.stringify(first).includes("effectId"), false);
 });
 
-test("keeps the snapshot fingerprint stable when only observation time changes", async () => {
+test("keeps the snapshot fingerprint stable when only observation time and derived activity flags change", async () => {
   const first = inspection();
   const second = structuredClone(first);
   second.observedAt = "2026-12-28T08:00:45.000Z";
+  second.reconciliationLease.active = false;
+  second.task.lease.active = true;
   const firstFingerprint = await createOwnerManualResumeInspectionFingerprint(first, webcrypto);
   const secondFingerprint = await createOwnerManualResumeInspectionFingerprint(second, webcrypto);
   assert.equal(firstFingerprint.sha256, secondFingerprint.sha256);
@@ -75,7 +77,8 @@ test("binds checkpoint identity, effect state, approvals, and policy provenance"
     value => { value.evidence.effects[0].state = "unknown"; },
     value => { value.approvals.pendingCount = 1; },
     value => { value.executionPolicy.resumePolicyVersion = "2.0.0"; },
-    value => { value.commits.count = 1; }
+    value => { value.commits.count = 1; },
+    value => { value.reconciliationLease.generation = 4; }
   ];
   for (const change of changes) {
     const mutated = structuredClone(base);
