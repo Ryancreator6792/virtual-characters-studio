@@ -110,12 +110,18 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
   if (RECOVERY_STATES.has(task.recovery_state) && task.status!==RECOVERY_STATUS_BY_STATE[task.recovery_state]) {
     issues.push(issue("recovery_state_status_mismatch",{recoveryState:task.recovery_state,status:task.status}));
   }
+  const latestRecoveryAudit=[...audits].reverse().find(a=>a.stage==="recover");
   if (task.recovery_transition_id!=null) {
     const match=audits.find(a=>a.event_id===task.recovery_transition_id&&a.stage==="recover"&&a.agent_id===task.agent_role);
     if (!match) issues.push(issue("recovery_transition_has_no_matching_audit",{eventId:task.recovery_transition_id}));
+    else if (latestRecoveryAudit&&latestRecoveryAudit.event_id!==task.recovery_transition_id) {
+      issues.push(issue("recovery_transition_does_not_match_latest_audit",{
+        eventId:task.recovery_transition_id,latestEventId:latestRecoveryAudit.event_id
+      }));
+    }
   }
   if (RECOVERY_STATES.has(task.recovery_state)) {
-    const latest=[...audits].reverse().find(a=>a.stage==="recover"), expected=DECISION_BY_STATE[task.recovery_state];
+    const latest=latestRecoveryAudit, expected=DECISION_BY_STATE[task.recovery_state];
     if (!latest) issues.push(issue("recovery_state_missing_audit_evidence",{recoveryState:task.recovery_state}));
     else if (!RECOVERY_DECISIONS.has(latest.decision)||latest.decision!==expected) {
       issues.push(issue("recovery_state_audit_decision_mismatch",{recoveryState:task.recovery_state,auditDecision:latest.decision}));
