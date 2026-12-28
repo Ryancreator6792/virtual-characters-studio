@@ -234,3 +234,24 @@ test("effect event correlation identifiers must match the immutable effect ident
   assert.ok(result.issues.some(issue=>issue.code==="effect_event_identity_or_generation_invalid"&&issue.effectId===prepared.effect.id));
  }finally{sqlite.close();}
 });
+
+
+test("recovery evidence fingerprint binds the validated task snapshot without exposing lease credentials",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  const initial=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(initial.verified,true);
+  const parsed=JSON.parse(initial.fingerprintInput);
+  assert.equal(parsed.schema,"agent-task-recovery-evidence:v2");
+  assert.deepEqual(parsed.task,{
+   id:102,agentRole:"system_observer",status:"processing",recoveryState:"ready",
+   recoveryTransitionId:null,leaseGeneration:4,
+   leaseExpiresAt:"2026-12-22T00:45:00.000Z",nextAttemptAt:null
+  });
+  assert.equal(initial.fingerprintInput.includes(token),false);
+  sqlite.exec("UPDATE agent_tasks SET lease_expires_at='2026-12-22T00:46:00.000Z' WHERE id=102");
+  const changed=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(changed.verified,true);
+  assert.notEqual(changed.fingerprintInput,initial.fingerprintInput);
+ }finally{sqlite.close();}
+});
