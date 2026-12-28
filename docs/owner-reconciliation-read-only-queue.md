@@ -10,6 +10,12 @@ The read model selects only tasks in `failed / awaiting_reconciliation` and effe
 
 Each response includes an observation timestamp and source-table provenance. A section-level availability wrapper in the Owner Companion overview distinguishes an unavailable query from a genuinely empty queue.
 
+## Snapshot integrity
+
+Every returned row is validated before it is exposed. Task and effect identifiers must be positive safe integers; task/effect states must match the query contract; agent roles and operation metadata must be non-empty, bounded, and free of leading or trailing whitespace.
+
+Persisted timestamps must be canonical UTC ISO-8601 values, either whole-second UTC timestamps or timestamps with exactly millisecond precision. Impossible calendar dates, timezone offsets, loose date formats, and non-canonical fractional precision fail closed. The observation timestamp follows the same contract.
+
 ## Data minimization
 
 The read model exposes task/effect identifiers, agent role, operation type, state, sanitized error class, and creation/update timestamps. It never returns operation keys, provider operation IDs, request fingerprints, evidence payloads/digests, approval IDs, or reconciliation lease credentials.
@@ -20,4 +26,4 @@ This is a SELECT-only read model. It does not acquire or release reconciliation 
 
 ## Validation
 
-The focused Node.js test suite covers bounded ordering inputs, privacy minimization, malformed rows, empty results, unavailable storage, and the absence of write-capable database calls.
+The focused Node.js test suite covers bounded ordering inputs, privacy minimization, canonical timestamp and identity validation, empty results, unavailable storage, and the absence of write-capable database calls. The dedicated workflow runs this suite with the related recovery scanner and Owner Companion overview route contracts.

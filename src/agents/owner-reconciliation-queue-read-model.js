@@ -13,20 +13,34 @@ const QUEUE_SQL = [
 ].join(" ");
 
 function validTimestamp(value) {
-  return typeof value === "string" && value.endsWith("Z") &&
-    Number.isFinite(Date.parse(value));
+  if (typeof value !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)) {
+    return false;
+  }
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) {
+    return false;
+  }
+  const canonical = new Date(parsed).toISOString();
+  return value === canonical || value === canonical.replace(".000Z", "Z");
 }
 
 function validRow(row) {
   return Boolean(row &&
     Number.isSafeInteger(row.task_id) && row.task_id > 0 &&
     Number.isSafeInteger(row.effect_id) && row.effect_id > 0 &&
-    typeof row.agent_role === "string" && row.agent_role.length > 0 && row.agent_role.length <= 128 &&
+    typeof row.agent_role === "string" && row.agent_role.length > 0 &&
+    row.agent_role.length <= 128 && row.agent_role.trim() === row.agent_role &&
     row.task_status === "failed" &&
     row.recovery_state === "awaiting_reconciliation" &&
     row.effect_state === "unknown" &&
-    typeof row.operation_type === "string" && row.operation_type.length > 0 && row.operation_type.length <= 80 &&
-    (row.error_class === null || (typeof row.error_class === "string" && row.error_class.length <= 80)) &&
+    typeof row.operation_type === "string" && row.operation_type.length > 0 &&
+    row.operation_type.length <= 80 && row.operation_type.trim() === row.operation_type &&
+    (row.error_class === null || (
+      typeof row.error_class === "string" &&
+      row.error_class.length <= 80 &&
+      row.error_class.trim() === row.error_class
+    )) &&
     validTimestamp(row.effect_created_at) &&
     validTimestamp(row.effect_updated_at));
 }
@@ -43,9 +57,12 @@ export async function getOwnerReconciliationQueue({ db, limit = 20, now = new Da
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
     throw new Error("limit must be an integer from 1 to 50.");
   }
-  const observedAt = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+
+  const observedAt = now instanceof Date && Number.isFinite(now.getTime())
+    ? now.toISOString()
+    : now;
   if (!validTimestamp(observedAt)) {
-    throw new Error("now must be a valid timestamp.");
+    throw new Error("now must be a valid canonical UTC timestamp.");
   }
 
   const result = await db.prepare(QUEUE_SQL).bind(limit + 1).all();
