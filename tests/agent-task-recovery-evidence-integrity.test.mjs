@@ -36,7 +36,7 @@ test("tampered effect event history fails closed",async()=>{const {sqlite,db}=fi
 test("recovery state without audit evidence is rejected",async()=>{const {sqlite,db}=fixture();try{sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait' WHERE id=102");const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="recovery_state_missing_audit_evidence"));}finally{sqlite.close();}});
 test("contradictory recovery audit decision is rejected",async()=>{const {sqlite,db}=fixture();try{sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait' WHERE id=102");audit(sqlite,"dead_letter");const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="recovery_state_audit_decision_mismatch"));}finally{sqlite.close();}});
 test("dangling atomic transition marker is reported",async()=>{const {sqlite,db}=fixture();try{sqlite.prepare("UPDATE agent_tasks SET recovery_transition_id=? WHERE id=102").run("a".repeat(32));const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="recovery_transition_has_no_matching_audit"));}finally{sqlite.close();}});
-test("matching recovery audit evidence verifies",async()=>{const {sqlite,db}=fixture();try{sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait' WHERE id=102");audit(sqlite);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,true);assert.equal(r.auditCount,1);}finally{sqlite.close();}});
+test("matching recovery audit and canonical retry schedule verify",async()=>{const {sqlite,db}=fixture();try{sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait',next_attempt_at='2026-12-22T02:00:00.000Z' WHERE id=102");audit(sqlite);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,true);assert.equal(r.auditCount,1);}finally{sqlite.close();}});
 
 test("missing append-only journal events fail closed",async()=>{const {sqlite,db}=fixture();try{const e=await seed(db);sqlite.exec("DROP TRIGGER agent_task_effect_events_block_delete");sqlite.prepare("DELETE FROM agent_task_effect_events WHERE effect_id=?").run(e.effect.id);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="effect_event_history_missing"));}finally{sqlite.close();}});
 test("a regressed event generation fails closed",async()=>{const {sqlite,db}=fixture();try{const e=await seed(db);sqlite.exec("DROP TRIGGER agent_task_effect_events_block_update");sqlite.prepare("UPDATE agent_task_effect_events SET attempt_generation=3 WHERE effect_id=?").run(e.effect.id);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="effect_event_identity_or_generation_invalid"));}finally{sqlite.close();}});
@@ -59,6 +59,28 @@ test("unknown recovery audit decisions fail closed even when stored outside the 
  }finally{sqlite.close();}
 });
 
+
+
+test("ready processing tasks require complete lease evidence",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  sqlite.exec("UPDATE agent_tasks SET lease_token=NULL WHERE id=102");
+  const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_processing_lease_invalid"));
+ }finally{sqlite.close();}
+});
+
+test("retry_wait tasks require a canonical next-attempt timestamp",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait' WHERE id=102");
+  audit(sqlite,"reclaim_ready");
+  const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_retry_schedule_invalid"));
+ }finally{sqlite.close();}
+});
 
 test("recovery states require their corresponding legacy task status",async()=>{
  const retry=fixture();
