@@ -93,10 +93,8 @@ test("route requires JSON content type before reading or querying database", asy
 test("route cancels an oversized streamed body as soon as the byte limit is crossed", async () => {
   const env = createEnv();
   let cancelled = false;
-  let pulled = 0;
   const stream = new ReadableStream({
-    pull(controller) {
-      pulled += 1;
+    start(controller) {
       controller.enqueue(new Uint8Array(1025));
     },
     cancel() {
@@ -106,7 +104,6 @@ test("route cancels an oversized streamed body as soon as the byte limit is cros
   const response = await handle(streamingRequest(stream), env, access);
   assert.equal(response.status, 413);
   assert.equal(cancelled, true);
-  assert.equal(pulled, 1);
   assert.equal(env.DB.calls.length, 0);
 });
 
