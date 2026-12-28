@@ -90,7 +90,7 @@ Reject unknown, missing, malformed, oversized, or incorrectly typed fields befor
 
 - Approval expiry must be a canonical UTC ISO-8601 timestamp with millisecond precision (`YYYY-MM-DDTHH:mm:ss.sssZ`). The policy rejects offsets, date-only values, missing or excessive fractional precision, impossible calendar dates, and other non-canonical forms. This keeps application-time expiry checks consistent with the database's canonical UTC timestamp comparisons.
 
-- An additive migration installs insert/update guards on approval expiry values, independently enforcing the same exact timestamp shape and SQLite date round-trip without rewriting the already-existing migration 0014. The atomic consumption UPDATE repeats that canonical-format and calendar-validity guard before applying its lexicographic expiry comparison. This protects the persistence boundary even when an older or externally populated database contains malformed rows; policy validation alone is not treated as the storage invariant.
+- An additive migration installs insert/update guards on approval expiry values, independently enforcing the same exact timestamp shape and SQLite date round-trip without rewriting the already-existing migration 0014. The atomic consumption UPDATE repeats that canonical-format and calendar-validity guard before applying its lexicographic expiry comparison. This protects the persistence boundary even when an older or externally populated database contains malformed rows; policy validation alone is not treated as the storage invariant. The atomic-commit SQLite regression fixture deliberately omits migration 0018, injects malformed legacy expiry values, and proves that none can consume an approval or mutate reconciliation state.
 
 - The route calls `commitOwnerReconciliationForOwner` and does not implement a second authorization path.
 - The coordinator loads the task, effect, approval, and recovery evidence from trusted storage.
@@ -136,7 +136,7 @@ A later task-resumption decision remains a separate capability and approval boun
 1. Missing Access context, Access lookup failure, absent owner configuration, and non-owner identity deny before any D1 call.
 2. Spoofed body identity, query identity, cookies, and caller-controlled identity headers have no effect.
 3. Cross-origin requests, non-POST methods, unsupported content types, malformed JSON, oversized bodies, unknown keys, and invalid identifiers deny before storage access.
-4. Missing, mismatched, expired, revoked, consumed, or replayed approval denies.
+4. Missing, mismatched, expired, revoked, consumed, replayed, or non-canonical legacy approval expiry values deny at both policy and atomic storage boundaries.
 5. Task, effect, resolution, operation key, request fingerprint, evidence digest, or evidence-chain mismatch denies.
 6. Stale, expired, replaced, or concurrently claimed reconciliation lease denies safely.
 7. Concurrent commits produce one durable resolution and one immutable receipt only.
