@@ -90,6 +90,8 @@ Reject unknown, missing, malformed, oversized, or incorrectly typed fields befor
 
 - Approval expiry must be a canonical UTC ISO-8601 timestamp with millisecond precision (`YYYY-MM-DDTHH:mm:ss.sssZ`). The policy rejects offsets, date-only values, missing or excessive fractional precision, impossible calendar dates, and other non-canonical forms. This keeps application-time expiry checks consistent with the database's canonical UTC timestamp comparisons.
 
+- The approval storage schema independently enforces the same exact timestamp shape and SQLite date round-trip. The atomic consumption UPDATE repeats that canonical-format and calendar-validity guard before applying its lexicographic expiry comparison. This protects the persistence boundary even when an older or externally populated database contains malformed rows; policy validation alone is not treated as the storage invariant.
+
 - The route calls `commitOwnerReconciliationForOwner` and does not implement a second authorization path.
 - The coordinator loads the task, effect, approval, and recovery evidence from trusted storage.
 - The approval must already exist and match the exact task, effect, resolution, operation key, request fingerprint, and evidence digest required by the existing policy.
