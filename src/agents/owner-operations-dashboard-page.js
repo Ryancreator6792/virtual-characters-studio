@@ -52,6 +52,7 @@ button:disabled{opacity:.55;cursor:wait}
 .item strong{font-weight:650}
 .meta{font-size:12px;color:var(--muted);display:block;margin-top:3px}
 .pill{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:99px;padding:3px 9px;font-size:11px;white-space:nowrap;color:var(--muted)}
+.link{display:inline-block;color:var(--gold);font-size:12px;text-decoration:none;border-bottom:1px solid #806b45;padding-bottom:1px}.link:hover{color:#fff}
 .good{color:var(--green);border-color:#315b4c}
 .warn{color:var(--amber);border-color:#685333}
 .bad{color:var(--red);border-color:#69363d}
@@ -171,9 +172,13 @@ function renderQueue(report,queueSection){
  const summary=report?.operations?.taskQueue||{};
  const queued=(summary.byStatus||[]).find(item=>item.status==="queued");
  const tasks=queueSection?.data?.tasks||[];
- const rows=tasks.map(task=>
-  '<div class="item"><div><strong>#'+number(task.taskId)+' · '+safe(task.taskType)+'</strong><span class="meta">'+safe(task.agentId)+' · '+safe(task.createdAt||"")+'</span></div><span class="pill neutral">Priority '+number(task.priority)+'</span></div>'
- ).join("");
+ const rows=tasks.map(task=>{
+  const taskId=Number(task.taskId);
+  const historyLink=Number.isSafeInteger(taskId)&&taskId>0
+   ? '<a class="link" href="/api/companion/owner/manual-resume-history?taskId='+encodeURIComponent(String(taskId))+'">Resume history</a>'
+   : '';
+  return '<div class="item"><div><strong>#'+number(task.taskId)+' · '+safe(task.taskType)+'</strong><span class="meta">'+safe(task.agentId)+' · '+safe(task.createdAt||"")+'</span><span class="meta">'+historyLink+'</span></div><span class="pill neutral">Priority '+number(task.priority)+'</span></div>';
+ }).join("");
  const summaryRows=(summary.byStatus||[]).map(item=>
   '<div class="item"><strong>'+safe(item.status)+'</strong><span class="pill">'+number(item.taskCount)+'</span></div>'
  ).join("");
