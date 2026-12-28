@@ -20,6 +20,7 @@ function verifyEffect(effect, events) {
   const issues=[];
   if (!Number.isSafeInteger(effect.id)||effect.id<1||!Number.isSafeInteger(effect.task_id)||effect.task_id<1||
       !validText(effect.operation_key,256)||!validText(effect.operation_type,80)||
+      (effect.correlation_id!==null&&!validText(effect.correlation_id,128))||
       !/^[a-f0-9]{64}$/.test(effect.request_fingerprint??"")||
       !Number.isSafeInteger(effect.attempt_generation)||effect.attempt_generation<1||
       !Number.isSafeInteger(effect.last_lease_generation)||effect.last_lease_generation<effect.attempt_generation||
@@ -33,7 +34,7 @@ function verifyEffect(effect, events) {
   let previousState=null, previousGeneration=effect.attempt_generation, previousCreatedAt=null;
   for (let i=0;i<events.length;i++) {
     const event=events[i], first=i===0;
-    if (event.effect_id!==effect.id||event.task_id!==effect.task_id||!validEventId(event.event_id)||
+    if (event.effect_id!==effect.id||event.task_id!==effect.task_id||event.correlation_id!==effect.correlation_id||!validEventId(event.event_id)||
         !validTimestamp(event.created_at)||!Number.isSafeInteger(event.attempt_generation)||
         event.attempt_generation<effect.attempt_generation||event.attempt_generation<previousGeneration||
         event.event_type!=="effect."+event.to_state) {
@@ -80,7 +81,7 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
     taskStateIssues.push(issue("recovery_transition_id_invalid"));
   }
   const [effectsResult,auditsResult]=await Promise.all([
-    db.prepare("SELECT id,task_id,operation_key,operation_type,request_fingerprint,attempt_generation,last_lease_generation,state,created_at,updated_at,resolved_at FROM agent_task_effects WHERE task_id=? ORDER BY id ASC").bind(taskId).all(),
+    db.prepare("SELECT id,task_id,operation_key,operation_type,request_fingerprint,correlation_id,attempt_generation,last_lease_generation,state,created_at,updated_at,resolved_at FROM agent_task_effects WHERE task_id=? ORDER BY id ASC").bind(taskId).all(),
     db.prepare("SELECT event_id,task_id,agent_id,stage,decision,reason_code,observed_at,created_at FROM agent_task_recovery_audit WHERE task_id=? ORDER BY created_at ASC,event_id ASC").bind(taskId).all()
   ]);
   const effects=effectsResult?.results??[], audits=auditsResult?.results??[], issues=[...taskStateIssues], keys=new Set();
@@ -88,19 +89,19 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
   for (const effect of effects) {
     if (keys.has(effect.operation_key)) issues.push(issue("duplicate_effect_operation_key",{effectId:effect.id}));
     keys.add(effect.operation_key);
-    const eventResult=await db.prepare("SELECT event_id,effect_id,task_id,event_type,from_state,to_state,attempt_generation,created_at FROM agent_task_effect_events WHERE effect_id=? ORDER BY rowid ASC").bind(effect.id).all();
+    const eventResult=await db.prepare("SELECT event_id,effect_id,task_id,event_type,from_state,to_state,attempt_generation,correlation_id,created_at FROM agent_task_effect_events WHERE effect_id=? ORDER BY rowid ASC").bind(effect.id).all();
     const events = eventResult?.results ?? [];
     issues.push(...verifyEffect(effect,events));
     effectSnapshots.push({
       id: effect.id, taskId: effect.task_id, operationKey: effect.operation_key,
       operationType: effect.operation_type, requestFingerprint: effect.request_fingerprint,
-      attemptGeneration: effect.attempt_generation, lastLeaseGeneration: effect.last_lease_generation,
+      correlationId: effect.correlation_id, attemptGeneration: effect.attempt_generation, lastLeaseGeneration: effect.last_lease_generation,
       state: effect.state, createdAt: effect.created_at, updatedAt: effect.updated_at,
       resolvedAt: effect.resolved_at,
       events: events.map(event => ({
         eventId: event.event_id, effectId: event.effect_id, taskId: event.task_id,
         eventType: event.event_type, fromState: event.from_state, toState: event.to_state,
-        attemptGeneration: event.attempt_generation, createdAt: event.created_at
+        correlationId: event.correlation_id, attemptGeneration: event.attempt_generation, createdAt: event.created_at
       }))
     });
   }
