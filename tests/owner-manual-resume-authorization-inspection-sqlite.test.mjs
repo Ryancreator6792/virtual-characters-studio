@@ -119,4 +119,58 @@ test("SQLite lifecycle inspection preserves both immutable receipts for a termin
   }
 });
 
+test("Migration 0017 keeps authorization audit receipts append-only and unique by event type", () => {
+  const { sqlite } = fixture();
+  try {
+    insertAuthorization(sqlite, 3, "issued");
+    const eventId = "manual-resume-issued-event-0003";
+    assert.throws(
+      () => sqlite.prepare("UPDATE owner_manual_resume_authorization_audit SET event_at=? WHERE event_id=?")
+        .run("2099-01-01T00:01:00.000Z", eventId),
+      /append-only/
+    );
+    assert.throws(
+      () => sqlite.prepare("DELETE FROM owner_manual_resume_authorization_audit WHERE event_id=?").run(eventId),
+      /append-only/
+    );
+    assert.throws(
+      () => sqlite.prepare(`
+        INSERT INTO owner_manual_resume_authorization_audit
+          (event_id, authorization_id, owner_id, task_id, inspection_digest, event_type, event_at)
+        VALUES (?, ?, 'owner', 73, ?, 'issued', ?)
+      `).run("manual-resume-duplicate-event-0003", "manual-resume-auth-0003", "3".repeat(64), "2099-01-01T00:00:00.000Z"),
+      /UNIQUE/
+    );
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("Migration 0017 rejects out-of-window transitions and receipts that contradict persisted state", () => {
+  const { sqlite } = fixture();
+  try {
+    insertAuthorization(sqlite, 4, "issued");
+    assert.throws(
+      () => sqlite.prepare("UPDATE owner_manual_resume_authorizations SET revoked_at=? WHERE authorization_id=?")
+        .run("2099-01-01T00:00:00.000Z", "manual-resume-auth-0004"),
+      /Invalid or out-of-window/
+    );
+    assert.throws(
+      () => sqlite.prepare("UPDATE owner_manual_resume_authorizations SET consumed_at=?, consumed_by='owner' WHERE authorization_id=?")
+        .run("2099-01-01T00:15:00.000Z", "manual-resume-auth-0004"),
+      /Invalid or out-of-window/
+    );
+    assert.throws(
+      () => sqlite.prepare(`
+        INSERT INTO owner_manual_resume_authorization_audit
+          (event_id, authorization_id, owner_id, task_id, inspection_digest, event_type, event_at)
+        VALUES (?, ?, 'owner', 73, ?, 'consumed', ?)
+      `).run("manual-resume-wrong-state-event-0004", "manual-resume-auth-0004", "4".repeat(64), "2099-01-01T00:04:00.000Z"),
+      /does not match authorization lifecycle state/
+    );
+  } finally {
+    sqlite.close();
+  }
+});
+
 console.log("Owner manual-resume authorization inspection SQLite tests passed.");
