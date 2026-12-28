@@ -3,6 +3,7 @@ import { getPrioritizedAgentTaskQueue } from "../agents/agent-task-queue-store.j
 import { getAIBudgetReport } from "../ai/budget-report.js";
 import { getOwnerReconciliationQueue } from "../agents/owner-reconciliation-queue-read-model.js";
 import { scanDurableTaskRecoveryCandidates } from "../agents/agent-task-recovery-candidate-scanner.js";
+import { getOwnerManualResumeDispatchOverview } from "../agents/owner-manual-resume-dispatch-overview.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
 
 function jsonResponse(data, status = 200) {
@@ -65,7 +66,7 @@ export async function handleOwnerCompanionOverviewRoute(request, env, access) {
     }, 503);
   }
 
-  const [observer, queue, budget, reconciliation, recoveryCandidates] = await Promise.all([
+  const [observer, queue, budget, reconciliation, recoveryCandidates, manualResumeDispatch] = await Promise.all([
     readSection(() => runObserverChecks({ env })),
     readSection(() => getPrioritizedAgentTaskQueue({
       db: env.DB,
@@ -81,7 +82,8 @@ export async function handleOwnerCompanionOverviewRoute(request, env, access) {
     readSection(() => scanDurableTaskRecoveryCandidates({
       db: env.DB,
       limit: 20
-    }))
+    })),
+    readSection(() => getOwnerManualResumeDispatchOverview({ db: env.DB, limit: 20 }))
   ]);
 
   return jsonResponse({
@@ -92,7 +94,8 @@ export async function handleOwnerCompanionOverviewRoute(request, env, access) {
       queue,
       budget,
       reconciliation,
-      recoveryCandidates
+      recoveryCandidates,
+      manualResumeDispatch
     },
     safety: {
       readOnly: true,
@@ -103,7 +106,8 @@ export async function handleOwnerCompanionOverviewRoute(request, env, access) {
       budgetChanges: false,
       externalCommunications: false,
       reconciliationMutation: false,
-      recoveryExecution: false
+      recoveryExecution: false,
+      outboxDispatch: false
     }
   });
 }
