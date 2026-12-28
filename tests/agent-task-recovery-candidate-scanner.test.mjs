@@ -13,7 +13,7 @@ function database(rows = []) {
     calls,
     db: {
       prepare(sql) {
-        calls.push({ sql: sql.replace(/\s+/g, " ").trim(), values: null });
+        calls.push({ sql: sql.replace(/\\s+/g, " ").trim(), values: null });
         const call = calls.at(-1);
         return {
           bind(...values) { call.values = values; return this; },
@@ -23,6 +23,12 @@ function database(rows = []) {
     }
   };
 }
+
+const validExpiredLease = {
+  task_id: 12, agent_id: "technology_operator", status: "processing",
+  recovery_state: "ready", candidate_reason: "expired_lease", priority: 7,
+  created_at: "2026-12-21T10:00:00.000Z", due_at: "2026-12-21T11:00:00.000Z"
+};
 
 test("returns bounded minimal metadata for expired leases and due retries", async () => {
   const rows = [
@@ -58,7 +64,7 @@ test("returns bounded minimal metadata for expired leases and due retries", asyn
   assert.match(h.calls[0].sql, /status = 'processing' AND recovery_state = 'ready'/);
   assert.match(h.calls[0].sql, /status = 'queued' AND recovery_state = 'retry_wait'/);
   assert.match(h.calls[0].sql, /UNION ALL/);
-  assert.match(h.calls[0].sql, /ORDER BY priority DESC, created_at ASC, task_id ASC LIMIT \?/);
+  assert.match(h.calls[0].sql, /ORDER BY priority DESC, created_at ASC, task_id ASC LIMIT \\?/);
 });
 
 test("empty candidate set returns a stable empty result", async () => {
@@ -100,24 +106,35 @@ test("hard limit cannot be raised above 25", async () => {
   assert.equal(h.calls.length, 1);
 });
 
-console.log("Durable Task Recovery Candidate Scanner tests passed.");
-
 test("uses bounded look-ahead and rejects malformed candidate rows", async () => {
-  const valid = {
-    task_id: 12, agent_id: "technology_operator", status: "processing",
-    recovery_state: "ready", candidate_reason: "expired_lease", priority: 7,
-    created_at: "2026-12-21T10:00:00.000Z", due_at: "2026-12-21T11:00:00.000Z"
-  };
-  const h = database([valid, { ...valid, task_id: 13 }]);
+  const h = database([validExpiredLease, { ...validExpiredLease, task_id: 13 }]);
   const result = await scanDurableTaskRecoveryCandidates({ db: h.db, now, limit: 1 });
   assert.equal(result.count, 1);
   assert.equal(result.hasMore, true);
   assert.equal(result.candidates.length, 1);
   assert.deepEqual(h.calls[0].values, [now, now, 2]);
 
-  const malformed = database([{ ...valid, recovery_state: "completed" }]);
+  const malformed = database([{ ...validExpiredLease, recovery_state: "completed" }]);
   await assert.rejects(
     scanDurableTaskRecoveryCandidates({ db: malformed.db, now }),
+    /invalid data/
+  );
+});
+
+test("rejects non-canonical or invalid due timestamps before returning recovery candidates", async () => {
+  for (const due_at of ["not-a-date", "2026-12-21 11:00:00", "2026-12-21T11:00:00Z", ""]) {
+    const h = database([{ ...validExpiredLease, due_at }]);
+    await assert.rejects(
+      scanDurableTaskRecoveryCandidates({ db: h.db, now }),
+      /invalid data/
+    );
+  }
+});
+
+test("rejects padded agent identities instead of normalizing task ownership", async () => {
+  const h = database([{ ...validExpiredLease, agent_id: " system_observer " }]);
+  await assert.rejects(
+    scanDurableTaskRecoveryCandidates({ db: h.db, now }),
     /invalid data/
   );
 });
