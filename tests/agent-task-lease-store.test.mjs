@@ -96,7 +96,7 @@ function createDatabase(seed = {}) {
             const [heartbeatAt, expiresAt, taskId, agentId, token, generation, now] = values;
             if (task.id !== taskId || task.agent_role !== agentId || task.status !== "processing" ||
               task.lease_token !== token || task.lease_generation !== generation ||
-              !(task.lease_expires_at > now)) return { meta: { changes: 0 } };
+              !(task.lease_expires_at > now) || (task.heartbeat_at && task.heartbeat_at > now)) return { meta: { changes: 0 } };
             task.heartbeat_at = heartbeatAt; task.lease_expires_at = expiresAt;
             return { meta: { changes: 1 } };
           }
@@ -104,7 +104,7 @@ function createDatabase(seed = {}) {
             const [checkpoint, stageKey, stageVersion, heartbeatAt, taskId, agentId, token, generation, now] = values;
             if (task.id !== taskId || task.agent_role !== agentId || task.status !== "processing" ||
               task.lease_token !== token || task.lease_generation !== generation ||
-              !(task.lease_expires_at > now)) return { meta: { changes: 0 } };
+              !(task.lease_expires_at > now) || (task.heartbeat_at && task.heartbeat_at > now)) return { meta: { changes: 0 } };
             Object.assign(task, { checkpoint_json: checkpoint, stage_key: stageKey, stage_version: stageVersion, heartbeat_at: heartbeatAt });
             return { meta: { changes: 1 } };
           }
@@ -233,6 +233,13 @@ test("heartbeat extends only the current unexpired lease", async () => {
   assert.equal(renewed.renewed, true);
   assert.equal(renewed.expiresAt, new Date(fixedNow + 100000).toISOString());
 
+  const backwards = await heartbeatAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    now: fixedNow + 9000, leaseDurationMs: 90000
+  });
+  assert.equal(backwards.renewed, false);
+
   const stale = await heartbeatAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",
     leaseToken: tokenB, leaseGeneration: acquired.lease.generation,
@@ -252,6 +259,14 @@ test("checkpoint writes require matching token, generation and live expiry", asy
   });
   assert.equal(saved.checkpointed, true);
   assert.equal(JSON.parse(rows.get(1).checkpoint_json).completedSections[0], "hook");
+
+  const backwards = await checkpointAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    stageKey: "outline", stageVersion: "1",
+    checkpoint: { completedSections: ["stale"] }, now: fixedNow + 500
+  });
+  assert.equal(backwards.checkpointed, false);
 
   const stale = await checkpointAgentTaskLease({
     db, taskId: 1, agentId: "scriptwriter",

@@ -264,9 +264,10 @@ export async function heartbeatAgentTaskLease({
       AND lease_token = ?
       AND lease_generation = ?
       AND lease_expires_at > ?
+      AND (heartbeat_at IS NULL OR heartbeat_at <= ?)
   `).bind(
     nowIso, expiresAt, id, safeAgentId,
-    lease.token, lease.generation, nowIso
+    lease.token, lease.generation, nowIso, nowIso
   ).run();
 
   const renewed = assertChanged(result);
@@ -305,9 +306,10 @@ export async function checkpointAgentTaskLease({
       AND lease_token = ?
       AND lease_generation = ?
       AND lease_expires_at > ?
+      AND (heartbeat_at IS NULL OR heartbeat_at <= ?)
   `).bind(
     serialized, safeStageKey, safeStageVersion, nowIso,
-    id, safeAgentId, lease.token, lease.generation, nowIso
+    id, safeAgentId, lease.token, lease.generation, nowIso, nowIso
   ).run();
 
   return { checkpointed: assertChanged(result) };
