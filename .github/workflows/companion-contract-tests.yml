@@ -67,6 +67,7 @@ on:
       - "src/companion/**"
       - "src/companion/owner-manual-resume-authorization-inspection-route.js"
       - "tests/owner-manual-resume-authorization-inspection-route.test.mjs"
+      - "tests/owner-manual-resume-authorization-inspection-sqlite.test.mjs"
       - "docs/owner-manual-resume-authorization-lifecycle-inspection.md"
       - "src/i18n/ai-language-policy.js"
       - "src/entry.js"
