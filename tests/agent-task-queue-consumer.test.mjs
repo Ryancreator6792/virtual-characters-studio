@@ -197,3 +197,48 @@ test("aborts execution and leaves the Queue message retryable when inbox heartbe
   assert.equal(result.reason, "inbox_lease_lost");
   assert.equal(completed, false);
 });
+
+
+test("keeps authorization and availability denials retryable while the task remains queued", async () => {
+  const nonTerminalReasons = [
+    "durable_executor_task_not_allowlisted",
+    "durable_executor_handler_unavailable",
+    "agent_mismatch",
+    "owner_approval_required",
+    "unsupported_task_type",
+    "agent_unavailable",
+    "capability_not_available",
+    "tool_not_allowed",
+    "permission_not_granted"
+  ];
+
+  for (const reason of nonTerminalReasons) {
+    const d = deps({
+      executeTask: async () => ({
+        executed: false,
+        reason,
+        task: { status: "queued" }
+      })
+    });
+    const result = await consumeAgentTaskQueueMessage({ message, ...d });
+    assert.equal(result.acknowledged, false, reason);
+    assert.equal(result.processed, false, reason);
+    assert.equal(d.calls.some(call => call[0] === "complete"), false, reason);
+  }
+});
+
+test("acknowledges only when the durable task state is terminal", async () => {
+  for (const status of ["completed", "failed"]) {
+    const d = deps({
+      executeTask: async () => ({
+        executed: false,
+        reason: "terminal_task_result",
+        task: { status }
+      })
+    });
+    const result = await consumeAgentTaskQueueMessage({ message, ...d });
+    assert.equal(result.acknowledged, true, status);
+    assert.equal(result.processed, true, status);
+    assert.equal(d.calls.some(call => call[0] === "complete"), true, status);
+  }
+});
