@@ -66,7 +66,7 @@ test("inspection returns bounded privacy-minimized lifecycle history without sid
       issued_at: "2026-12-28T08:00:00.000Z",
       expires_at: "2026-12-28T08:15:00.000Z",
       revoked_at: null,
-      consumed_at: null,
+      consumed_at: "2026-12-28T08:03:00.000Z",
       event_type: "issued",
       event_at: "2026-12-28T08:00:00.000Z"
     },
