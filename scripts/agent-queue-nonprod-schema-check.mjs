@@ -75,11 +75,16 @@ if (mode === "preflight") {
   const names = new Set(objects.map(row => row.name));
   for (const name of expectedObjects) assert.ok(names.has(name), `Missing schema object: ${name}`);
 
+  const inboxColumns = await query("PRAGMA table_info(agent_task_queue_inbox)");
+  assert.ok(inboxColumns.some(column => column.name === "heartbeat_at"),
+    "Queue inbox heartbeat_at column is missing");
+
   const migrations = await query("SELECT name FROM d1_migrations ORDER BY name");
   assert.deepEqual(migrations.map(row => row.name), [
     "0000_create_agent_task_legacy_baseline.sql",
     "0006_durable_agent_task_recovery.sql",
-    "0007_durable_agent_task_queue_inbox.sql"
+    "0007_durable_agent_task_queue_inbox.sql",
+    "0008_monotonic_queue_inbox_heartbeats.sql"
   ]);
 
   const fk = await query("PRAGMA foreign_key_check");
