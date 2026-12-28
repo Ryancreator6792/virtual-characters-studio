@@ -11,13 +11,14 @@ The current baseline is the main branch at the commit from which this document i
 1. The legacy runner in `src/agents/agent-task-runner.js` still supports the existing claim/complete/fail path through `agent-task-engine.js`. Existing production workflows and child-task creation must not be assumed to have migrated to durable execution.
 2. The same runner has a server-side opt-in branch controlled by `DURABLE_AGENT_EXECUTOR_ENABLED === "true"`. It dispatches to the durable executor before the legacy claim, preventing the same task from being claimed by both paths.
 3. `agent-task-durable-executor.js` implements a fenced D1 lease lifecycle, heartbeat renewal, checkpoint context, and fenced completion/failure. Lease credentials remain server-side and are removed from task objects exposed to handlers/results.
-4. The current durable allowlist is deliberately limited to three read-only System Observer task types: `system_health_check`, `agent_registry_snapshot`, and `task_queue_summary`. This is a narrow initial slice, not general durable execution for all agent workflows.
+4. The current durable allowlist contains eight narrowly scoped task types: the three read-only System Observer tasks (`system_health_check`, `agent_registry_snapshot`, and `task_queue_summary`), deterministic Scriptwriter stages (`episode_outline_draft` and `episode_screenplay_template_draft`), the deterministic Production Manager shot-plan stage (`episode_shot_plan_create`), and deterministic Visual Director stages (`episode_visual_pack_create` and `episode_visual_execution_plan_create`). This is a bounded allowlist, not general durable execution for all agent workflows. Paid screenplay generation and subtitle translation remain excluded.
 5. `agent-task-lease-store.js` provides lease claim, heartbeat, checkpoint, completion, and failure operations. Writes are conditioned on task identity, lease token, generation, and lease expiry.
 6. `agent-task-atomic-fanout-store.js` provides a fenced atomic D1 batch for parent-stage progress and child task/event/outbox records. Its existence does not prove that current production workflows use it.
 7. `agent-task-outbox-dispatcher.js` claims and settles outbox events through an injected publisher. It provides at-least-once delivery semantics and a downstream idempotency key; it does not itself provide a configured transport.
 8. Queue-related contracts and adapters exist, including message validation, inbox deduplication/lease handling, batch ack/retry semantics, and a Cloudflare Queue publisher adapter. The checked-in `wrangler.jsonc` currently has no Queue producer/consumer binding or scheduled trigger. Do not infer live Queue delivery from the presence of adapters.
 9. The current Wrangler configuration declares D1, R2, and Workers AI. Durable task schema primitives are present in the repository migrations; existing rows marked `legacy` must not be automatically reclaimed or retried.
 10. Existing agent authorization, owner approval, provider-budget, and sensitive-action controls remain independent requirements. A valid durable lease is execution ownership, not authorization.
+11. Atomic root task creation is implemented in `agent-task-root-create-store.js` and exposed through the owner-admin route only when both trusted flags `DURABLE_AGENT_EXECUTOR_ENABLED` and `DURABLE_AGENT_ROOT_CREATE_ENABLED` are exactly `"true"`. It requires a scoped idempotency key, validates the task type against the durable allowlist and its assigned-agent mapping, and atomically persists the task, initial event, and dispatch outbox. This capability flag does not activate Queue delivery or durable execution by itself.
 
 ## Non-negotiable invariants
 
@@ -75,7 +76,7 @@ The current baseline is the main branch at the commit from which this document i
 
 ### Integration 0 — maintain the current narrow slice
 
-- Keep the durable allowlist restricted to read-only observer tasks until the complete adapter and crash-window test suite passes.
+- Keep the durable allowlist restricted to the eight reviewed task types listed in the current-state baseline; any further expansion requires a task-specific handler, checkpoint, authorization, and crash-window review.
 - Keep the legacy path as the default unless trusted server-side configuration explicitly selects the durable path.
 - Prove that the durable and legacy paths cannot claim the same task concurrently.
 - Document the precise runtime flag, allowlist, supported task types, and rollback behavior without exposing secrets.
@@ -89,12 +90,13 @@ The current baseline is the main branch at the commit from which this document i
 - Prove that authorization denial and missing owner approval produce no handler side effect.
 - Prove that legacy rows are never automatically reclaimed.
 
-### Integration 2 — expand the durable task allowlist
+### Integration 2 — further expand the durable task allowlist
 
+- The current eight-task allowlist is a bounded initial slice, not approval to migrate every production workflow.
 - Add one task type or a tightly related group only after its handler is deterministic or safely resumable and has a versioned checkpoint contract.
 - Define its agent role, task schema, handler behavior, stage keys/versions, external side effects, budget reservation, and recovery classification.
-- Keep creative generation, publishing, external communication, and paid operations excluded until their specific reconciliation and approval behavior is tested.
-- Do not route the full production workflow through the durable executor merely because one observer task succeeds.
+- Keep paid generation, publishing, external communication, and other sensitive operations excluded until their specific reconciliation and approval behavior is tested.
+- Do not route the full production workflow through the durable executor merely because the current deterministic stages pass their tests.
 
 ### Integration 3 — migrate workflow fan-out
 
