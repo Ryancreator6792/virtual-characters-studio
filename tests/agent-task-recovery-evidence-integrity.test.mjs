@@ -78,3 +78,54 @@ test("recovery states require their corresponding legacy task status",async()=>{
   assert.ok(result.issues.some(issue=>issue.code==="recovery_state_status_mismatch"&&issue.recoveryState==="awaiting_reconciliation"&&issue.status==="queued"));
  }finally{reconciliation.sqlite.close();}
 });
+
+
+test("unknown persisted task recovery states fail closed even if database constraints were bypassed",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  const guardedDb={
+   prepare(sql){
+    const statement=db.prepare(sql);
+    return {bind(...values){
+     const bound=statement.bind(...values);
+     return {
+      async first(){
+       const row=await bound.first();
+       if(sql.includes("SELECT id,agent_role,status,recovery_state,recovery_transition_id")) return {...row,recovery_state:"retry_later_unreviewed"};
+       return row;
+      },
+      all:()=>bound.all()
+     };
+    }};
+   }
+  };
+  const result=await verifyAgentTaskRecoveryEvidence({db:guardedDb,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_state_invalid"&&issue.recoveryState==="retry_later_unreviewed"));
+ }finally{sqlite.close();}
+});
+
+test("malformed recovery transition identifiers fail closed before audit matching",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  const guardedDb={
+   prepare(sql){
+    const statement=db.prepare(sql);
+    return {bind(...values){
+     const bound=statement.bind(...values);
+     return {
+      async first(){
+       const row=await bound.first();
+       if(sql.includes("SELECT id,agent_role,status,recovery_state,recovery_transition_id")) return {...row,recovery_transition_id:"not-a-canonical-event-id"};
+       return row;
+      },
+      all:()=>bound.all()
+     };
+    }};
+   }
+  };
+  const result=await verifyAgentTaskRecoveryEvidence({db:guardedDb,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_transition_id_invalid"));
+ }finally{sqlite.close();}
+});

@@ -21,7 +21,7 @@ The read-only candidate scanner returns only bounded task identity and schedulin
 
 ## Evidence and activation
 
-Before classifying an expired processing lease or executing a due `retry_wait` task, verify the read-only task/effect/audit evidence chain. Missing, inconsistent, or unavailable evidence causes the candidate to be skipped without recovery mutation or handler execution. Ambiguous external effects remain in reconciliation.
+Before classifying an expired processing lease or executing a due `retry_wait` task, verify the read-only task/effect/audit evidence chain. Missing, inconsistent, or unavailable evidence causes the candidate to be skipped without recovery mutation or handler execution. The evidence verifier accepts only the persisted recovery-state enum (`legacy`, `ready`, `retry_wait`, `awaiting_reconciliation`, `dead_letter`, `cancelled`) and validates atomic transition markers as canonical event IDs before matching audit receipts. Ambiguous external effects remain in reconciliation.
 
 The dedicated recovery CI gate covers scanner validation, the explicit-mode recovery pass, local SQLite/D1-adapter recovery, coordinator policy, atomic audit transitions, and evidence-integrity tests. These are synthetic local proofs; they do not access remote D1.
 

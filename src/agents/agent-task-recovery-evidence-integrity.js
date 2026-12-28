@@ -1,5 +1,6 @@
 const EFFECT_STATES = new Set(["prepared","dispatching","applied","not_applied","unknown","reconciled_applied","reconciled_not_applied"]);
 const EFFECT_TRANSITIONS = {prepared:new Set(["dispatching","not_applied"]),dispatching:new Set(["applied","not_applied","unknown"]),unknown:new Set(["reconciled_applied","reconciled_not_applied"])};
+const TASK_RECOVERY_STATES = new Set(["legacy","ready","retry_wait","awaiting_reconciliation","dead_letter","cancelled"]);
 const RECOVERY_STATES = new Set(["retry_wait","awaiting_reconciliation","dead_letter"]);
 const RECOVERY_STATUS_BY_STATE = {retry_wait:"queued",awaiting_reconciliation:"failed",dead_letter:"failed"};
 const DECISION_BY_STATE = {retry_wait:"reclaim_ready",awaiting_reconciliation:"awaiting_reconciliation",dead_letter:"dead_letter"};
@@ -67,11 +68,18 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
   if (!Number.isSafeInteger(taskId)||taskId<1) throw new Error("taskId must be a positive integer.");
   const task=await db.prepare("SELECT id,agent_role,status,recovery_state,recovery_transition_id FROM agent_tasks WHERE id=? LIMIT 1").bind(taskId).first();
   if (!task) return {verified:false,taskId,effectCount:0,auditCount:0,issues:[issue("task_not_found")]};
+  const taskStateIssues=[];
+  if (!TASK_RECOVERY_STATES.has(task.recovery_state)) {
+    taskStateIssues.push(issue("recovery_state_invalid",{recoveryState:task.recovery_state??null}));
+  }
+  if (task.recovery_transition_id!=null&&!validEventId(task.recovery_transition_id)) {
+    taskStateIssues.push(issue("recovery_transition_id_invalid"));
+  }
   const [effectsResult,auditsResult]=await Promise.all([
     db.prepare("SELECT id,task_id,operation_key,operation_type,request_fingerprint,attempt_generation,last_lease_generation,state,created_at,updated_at,resolved_at FROM agent_task_effects WHERE task_id=? ORDER BY id ASC").bind(taskId).all(),
     db.prepare("SELECT event_id,task_id,agent_id,stage,decision,reason_code,observed_at,created_at FROM agent_task_recovery_audit WHERE task_id=? ORDER BY created_at ASC,event_id ASC").bind(taskId).all()
   ]);
-  const effects=effectsResult?.results??[], audits=auditsResult?.results??[], issues=[], keys=new Set();
+  const effects=effectsResult?.results??[], audits=auditsResult?.results??[], issues=[...taskStateIssues], keys=new Set();
   const effectSnapshots = [];
   for (const effect of effects) {
     if (keys.has(effect.operation_key)) issues.push(issue("duplicate_effect_operation_key",{effectId:effect.id}));
