@@ -229,9 +229,9 @@ export async function handleAgentTaskRoute(request, env) {
             "priority must be an integer from 1 to 10.", "projectId must be a positive integer or null.",
             "characterId must be a positive integer or null.", "contentId must be a positive integer or null.",
             "Task creator agent is unavailable.", "Task creator does not have permission.",
-            "Assigned agent is unavailable."
+            "Assigned agent is unavailable.", "Task type is not enabled for durable execution."
           ];
-          if (validationErrors.includes(error.message) || /exceeds the maximum length/.test(error.message) || /^request\./.test(error.message)) {
+          if (validationErrors.includes(error.message) || /exceeds the maximum length/.test(error.message) || /^request\./.test(error.message) || /^Task type requires agent /.test(error.message)) {
             return jsonResponse({ error: error.message }, 400);
           }
           return jsonResponse({ error: "Atomic agent task creation could not be completed." }, 500);

@@ -45,7 +45,7 @@ const request = (overrides = {}) => ({
   db: currentDb,
   creatorAgentId: "production_manager",
   agentId: "scriptwriter",
-  taskType: "write_script",
+  taskType: "episode_outline_draft",
   inputData: { topic: "Atomic story", style: "cinematic" },
   idempotencyScope: "owner-admin-api-v1",
   idempotencyKey: "request-0001",
@@ -121,7 +121,7 @@ test("keeps different idempotency scopes isolated", async () => {
 test("rejects an event identity collision without inserting a root task", async () => {
   const { native, db } = setup();
   currentDb = db;
-  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('scriptwriter', 'write_script', '{}')").run();
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('scriptwriter', 'episode_outline_draft', '{}')").run();
   const digest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode("owner-admin-api-v1\u0000request-0001"));
   const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
   const eventId = "task-created-v1-" + hash;
@@ -138,6 +138,32 @@ test("requires D1 batch support and a valid idempotency identity", async () => {
   await assert.rejects(() => createAtomicIdempotentRootAgentTask(request({ idempotencyKey: "" })), /idempotencyKey is required/);
 });
 
+test("rejects task types outside the durable executor allowlist before writing", async () => {
+  const { native, db } = setup();
+  currentDb = db;
+  await assert.rejects(
+    () => createAtomicIdempotentRootAgentTask(request({ taskType: "write_script" })),
+    /Task type is not enabled for durable execution/
+  );
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+
+test("rejects an agent that does not match the durable task policy before writing", async () => {
+  const { native, db } = setup();
+  currentDb = db;
+  await assert.rejects(
+    () => createAtomicIdempotentRootAgentTask(request({ agentId: "production_manager" })),
+    /Task type requires agent scriptwriter/
+  );
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+
 test("durable root route requires an idempotency key and replays safely", async () => {
   const { native, db } = setup();
   const env = {
@@ -147,7 +173,7 @@ test("durable root route requires an idempotency key and replays safely", async 
     DURABLE_AGENT_ROOT_CREATE_ENABLED: "true",
     AI: { async run() { throw new Error("AI must not be called"); } }
   };
-  const makeRequest = (key, topic = "Route story") => new Request("https://example.com/api/agent-tasks", {
+  const makeRequest = (key, topic = "Route story", taskType = "episode_outline_draft", agentId = "scriptwriter") => new Request("https://example.com/api/agent-tasks", {
     method: "POST",
     headers: {
       Authorization: "Bearer route-test-token",
@@ -155,8 +181,8 @@ test("durable root route requires an idempotency key and replays safely", async 
       ...(key === null ? {} : { "Idempotency-Key": key })
     },
     body: JSON.stringify({
-      agentId: "scriptwriter",
-      taskType: "write_script",
+      agentId,
+      taskType,
       inputData: { topic }
     })
   });
@@ -164,6 +190,12 @@ test("durable root route requires an idempotency key and replays safely", async 
   const missing = await handleAgentTaskRoute(makeRequest(null), env);
   assert.equal(missing.status, 400);
   assert.equal((await missing.json()).reason, "idempotency_key_required");
+
+  const unsupported = await handleAgentTaskRoute(makeRequest("route-invalid-type", "Invalid", "write_script"), env);
+  assert.equal(unsupported.status, 400);
+
+  const mismatchedAgent = await handleAgentTaskRoute(makeRequest("route-agent-mismatch", "Mismatch", "episode_outline_draft", "production_manager"), env);
+  assert.equal(mismatchedAgent.status, 400);
 
   const first = await handleAgentTaskRoute(makeRequest("route-key-1"), env);
   assert.equal(first.status, 201);
