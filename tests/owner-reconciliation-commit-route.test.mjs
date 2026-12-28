@@ -128,3 +128,60 @@ test("route exposes only the coordinator and trusted identity dependencies", asy
   ]);
   assert.doesNotMatch(source, /\b(?:fetch|setTimeout|setInterval)\s*\(/);
 });
+
+
+test("route fails closed when the trusted Access identity lookup throws", async () => {
+  const e = env();
+  const unavailableAccess = { async getIdentity() { throw new Error("identity provider unavailable"); } };
+  const response = await handle(request(undefined, { rawBody: "not-json" }), e, unavailableAccess);
+  assert.equal(response.status, 401);
+  assert.equal(e.DB.calls.length, 0);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+});
+
+test("route fails closed when the trusted Access identity is absent or malformed", async () => {
+  const e = env();
+  const missing = await handle(request(), e, { async getIdentity() { return null; } });
+  const malformed = await handle(request(), e, { async getIdentity() { return { email: "not-an-email" }; } });
+  assert.equal(missing.status, 401);
+  assert.equal(malformed.status, 401);
+  assert.equal(e.DB.calls.length, 0);
+});
+
+test("route fails closed on a throwing identity email accessor", async () => {
+  const e = env();
+  const identity = {};
+  Object.defineProperty(identity, "email", { get() { throw new Error("invalid identity object"); } });
+  const response = await handle(request(), e, { async getIdentity() { return identity; } });
+  assert.equal(response.status, 401);
+  assert.equal(e.DB.calls.length, 0);
+});
+
+test("route rejects missing owner configuration before resolving Access identity or touching storage", async () => {
+  const e = env();
+  delete e.OWNER_ACCESS_EMAIL;
+  let identityLookups = 0;
+  const response = await handle(request(undefined, { rawBody: "not-json" }), e, {
+    async getIdentity() { identityLookups += 1; return { email: "owner@example.com" }; }
+  });
+  assert.equal(response.status, 503);
+  assert.equal(identityLookups, 0);
+  assert.equal(e.DB.calls.length, 0);
+});
+
+test("caller-controlled identity headers and query parameters cannot override the Access principal", async () => {
+  const e = env();
+  const forgedRequest = new Request(url + "?email=owner%40example.com", {
+    method: "POST",
+    headers: {
+      Origin: "https://vcs.example",
+      "Content-Type": "application/json",
+      "Cf-Access-Authenticated-User-Email": "owner@example.com",
+      Cookie: "email=owner@example.com"
+    },
+    body: JSON.stringify(validBody)
+  });
+  const response = await handle(forgedRequest, e, attacker);
+  assert.equal(response.status, 403);
+  assert.equal(e.DB.calls.length, 0);
+});
