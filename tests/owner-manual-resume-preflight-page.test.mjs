@@ -40,6 +40,11 @@ test("preflight page is protected, read-only, and calls only the GET preflight e
   assert.match(html, /Manual Resume Policy Preflight/);
   assert.match(html, /positive result is only a policy candidate/i);
   assert.match(html, /manual-resume-preflights/);
+  assert.match(html, /id="historyLink" href="#" hidden/);
+  assert.match(html, /function updateHistoryLink\(\)/);
+  assert.match(html, /manual-resume-history\?taskId=/);
+  assert.match(html, /Number\.isSafeInteger\(Number\(id\)\)/);
+  assert.match(html, /addEventListener\("input",updateHistoryLink\)/);
   assert.match(html, /method:"GET"/);
   assert.match(html, /textContent/);
   assert.doesNotMatch(html, /method:"POST"|method:"PUT"|method:"DELETE"|<form\b/i);
