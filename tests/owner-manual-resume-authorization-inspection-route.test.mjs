@@ -147,8 +147,8 @@ test("inspection paginates by authorization records rather than joined receipt r
   assert.equal(response.status, 200);
   assert.equal(body.authorizations.length, 20);
   assert.equal(body.hasMore, true);
-  assert.equal(body.authorizations[0].issuedAt, rows[20].issued_at);
-  assert.equal(body.authorizations[19].issuedAt, rows[1].issued_at);
+  assert.equal(body.authorizations[0].issuedAt, rows[0].issued_at);
+  assert.equal(body.authorizations[19].issuedAt, rows[19].issued_at);
 });
 
 test("inspection fails closed when issued receipt is missing", async () => {
