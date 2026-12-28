@@ -11,16 +11,18 @@ const migration7 = await read(root + "0007_durable_agent_task_queue_inbox.sql");
 const migration8 = await read(root + "0008_durable_agent_task_effect_journal.sql");
 const migration9 = await read(root + "0009_durable_task_recovery_audit.sql");
 const migration10 = await read(root + "0010_atomic_recovery_audit_transition.sql");
+const migration11 = await read(root + "0011_monotonic_queue_inbox_heartbeats.sql");
 const canonical = await Promise.all([
   read("./../migrations/0006_durable_agent_task_recovery.sql"),
   read("./../migrations/0007_durable_agent_task_queue_inbox.sql"),
   read("./../migrations/0008_durable_agent_task_effect_journal.sql"),
   read("./../migrations/0009_durable_task_recovery_audit.sql"),
-  read("./../migrations/0010_atomic_recovery_audit_transition.sql")
+  read("./../migrations/0010_atomic_recovery_audit_transition.sql"),
+  read("./../migrations/0019_monotonic_queue_inbox_heartbeats.sql")
 ]);
 
 test("isolated proof migrations are byte-identical to canonical migrations 0006-0010", () => {
-  assert.deepEqual([migration6, migration7, migration8, migration9, migration10], canonical);
+  assert.deepEqual([migration6, migration7, migration8, migration9, migration10, migration11], canonical);
 });
 
 test("fresh isolated D1 baseline upgrades through migrations 0006-0010", () => {
@@ -32,6 +34,7 @@ test("fresh isolated D1 baseline upgrades through migrations 0006-0010", () => {
   db.exec(migration8);
   db.exec(migration9);
   db.exec(migration10);
+  db.exec(migration11);
 
   const rows = db.prepare(`
     SELECT id, status, output_data, error_message, recovery_state, lease_generation,
@@ -67,6 +70,8 @@ test("fresh isolated D1 baseline upgrades through migrations 0006-0010", () => {
     "agent_task_recovery_audit_block_update", "agent_task_recovery_audit_block_delete"
   ]) assert.ok(names.has(name), `Missing schema object: ${name}`);
 
+  const inboxColumns = new Set(db.prepare("PRAGMA table_info(agent_task_queue_inbox)").all().map(row => row.name));
+  assert.ok(inboxColumns.has("heartbeat_at"));
   const taskColumns = new Set(db.prepare("PRAGMA table_info(agent_tasks)").all().map(row => row.name));
   assert.ok(taskColumns.has("recovery_transition_id"));
   const transitionIndex = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = ?").get("idx_agent_tasks_recovery_transition_id");
