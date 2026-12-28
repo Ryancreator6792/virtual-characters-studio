@@ -4,6 +4,8 @@ import {
   releaseAgentTaskOutboxForRetry
 } from "./agent-task-outbox-dispatch-store.js";
 
+const MAX_RETRY_DELAY_MS = 15 * 60 * 1000;
+
 function validTimestamp(value, field) {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) {
@@ -76,6 +78,11 @@ export async function dispatchNextAgentTaskOutbox({
         await retryAt({ attemptCount, eventId, now: settledAt }),
         "retryAt result"
       );
+      const retryDelayMs = Date.parse(nextAttemptAt) - Date.parse(settledAt);
+      if (!Number.isSafeInteger(retryDelayMs) ||
+          retryDelayMs < 1000 || retryDelayMs > MAX_RETRY_DELAY_MS) {
+        throw new Error("retryAt result is outside the supported retry window.");
+      }
     } catch {
       // Keep the claim fenced until expiry rather than releasing work without
       // a valid current time and retry policy.
