@@ -1,5 +1,6 @@
 import { inspectDurableTaskRecovery } from "../agents/agent-task-recovery-inspection.js";
 import { evaluateOwnerManualResumeEligibility } from "../agents/owner-manual-resume-eligibility-evaluator.js";
+import { createOwnerManualResumeInspectionFingerprint } from "../agents/owner-manual-resume-inspection-fingerprint.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
 
 const ROUTE_PREFIX = "/api/companion/owner/manual-resume-preflights/";
@@ -25,6 +26,10 @@ function safeCount(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+function safeDigest(value) {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value) ? value : null;
+}
+
 /**
  * Owner-authenticated, read-only evaluation of the manual-resume policy.
  *
@@ -39,6 +44,7 @@ export async function handleOwnerManualResumePreflightRoute(
   {
     inspectRecovery = inspectDurableTaskRecovery,
     evaluateEligibility = evaluateOwnerManualResumeEligibility,
+    createFingerprint = createOwnerManualResumeInspectionFingerprint,
     now = () => Date.now()
   } = {}
 ) {
@@ -80,6 +86,11 @@ export async function handleOwnerManualResumePreflightRoute(
       return jsonResponse({ error: "Manual resume preflight returned an invalid inspection." }, 503);
     }
 
+    const fingerprint = await createFingerprint(inspection);
+    if (!fingerprint || fingerprint.version !== "v1" || !safeDigest(fingerprint.sha256)) {
+      return jsonResponse({ error: "Manual resume inspection fingerprint is unavailable." }, 503);
+    }
+
     const decision = await evaluateEligibility({ inspection, now: now() });
     if (!decision || typeof decision !== "object" ||
         typeof decision.policyEligible !== "boolean" ||
@@ -88,11 +99,25 @@ export async function handleOwnerManualResumePreflightRoute(
       return jsonResponse({ error: "Manual resume policy evaluation is unavailable." }, 503);
     }
 
+    const checkpoint = inspection.task?.checkpoint;
+    const executionPolicy = inspection.executionPolicy;
     return jsonResponse({
       success: true,
       preflight: {
         taskId,
         observedAt: typeof inspection.observedAt === "string" ? inspection.observedAt : null,
+        snapshotFingerprint: fingerprint,
+        policyProvenance: {
+          registryVersion: safeText(executionPolicy?.registryVersion),
+          resumePolicyVersion: safeText(executionPolicy?.resumePolicyVersion)
+        },
+        checkpoint: {
+          present: checkpoint?.present === true,
+          valid: checkpoint?.valid === true,
+          stageKey: safeText(checkpoint?.stageKey),
+          stageVersion: safeText(checkpoint?.stageVersion),
+          digest: safeDigest(checkpoint?.digest)
+        },
         policyEligible: decision.policyEligible,
         reason: safeText(decision.reason) || "policy_result_invalid",
         taskType: safeText(decision.taskType),
