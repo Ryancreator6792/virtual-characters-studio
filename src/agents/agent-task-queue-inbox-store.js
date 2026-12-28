@@ -37,12 +37,12 @@ export async function reserveAgentTaskQueueInbox({
 
   await db.prepare(`
     INSERT OR IGNORE INTO agent_task_queue_inbox
-      (event_id, task_id, idempotency_key, state, lease_token, lease_expires_at, attempt_count, received_at)
-    VALUES (?, ?, ?, 'processing', ?, ?, 1, ?)
-  `).bind(safeEventId, taskId, safeKey, token, expiresAt, nowIso).run();
+      (event_id, task_id, idempotency_key, state, lease_token, lease_expires_at, heartbeat_at, attempt_count, received_at)
+    VALUES (?, ?, ?, 'processing', ?, ?, ?, 1, ?)
+  `).bind(safeEventId, taskId, safeKey, token, expiresAt, nowIso, nowIso).run();
 
   const row = await db.prepare(`
-    SELECT event_id, task_id, idempotency_key, state, lease_token, lease_expires_at
+    SELECT event_id, task_id, idempotency_key, state, lease_token, lease_expires_at, heartbeat_at
     FROM agent_task_queue_inbox WHERE event_id = ? OR idempotency_key = ? LIMIT 1
   `).bind(safeEventId, safeKey).first();
   if (!row) throw new Error("Inbox reservation could not be read.");
@@ -54,10 +54,10 @@ export async function reserveAgentTaskQueueInbox({
 
   const reclaimed = await db.prepare(`
     UPDATE agent_task_queue_inbox
-    SET lease_token = ?, lease_expires_at = ?, attempt_count = attempt_count + 1
+    SET lease_token = ?, lease_expires_at = ?, heartbeat_at = ?, attempt_count = attempt_count + 1
     WHERE event_id = ? AND task_id = ? AND idempotency_key = ?
       AND state = 'processing' AND lease_expires_at <= ?
-  `).bind(token, expiresAt, safeEventId, taskId, safeKey, nowIso).run();
+  `).bind(token, expiresAt, nowIso, safeEventId, taskId, safeKey, nowIso).run();
   if (Number(reclaimed?.meta?.changes ?? 0) === 1) return { reserved: true, leaseToken: token };
   return { reserved: false, reason: "inbox_busy" };
 }
@@ -78,11 +78,11 @@ export async function renewAgentTaskQueueInbox({
   const expiresAt = new Date(Date.parse(nowIso) + leaseMs).toISOString();
   const result = await db.prepare(`
     UPDATE agent_task_queue_inbox
-    SET lease_expires_at = ?
+    SET lease_expires_at = ?, heartbeat_at = ?
     WHERE event_id = ? AND task_id = ? AND idempotency_key = ?
       AND state = 'processing' AND lease_token = ? AND lease_expires_at > ?
-      AND lease_expires_at <= ?
-  `).bind(expiresAt, safeEventId, taskId, safeKey, safeToken, nowIso, expiresAt).run();
+      AND lease_expires_at <= ? AND heartbeat_at IS NOT NULL AND heartbeat_at <= ?
+  `).bind(expiresAt, nowIso, safeEventId, taskId, safeKey, safeToken, nowIso, expiresAt, nowIso).run();
   return Number(result?.meta?.changes ?? 0) === 1;
 }
 
@@ -100,7 +100,7 @@ export async function completeAgentTaskQueueInbox({
   const result = await db.prepare(`
     UPDATE agent_task_queue_inbox
     SET state = 'processed', outcome = ?, processed_at = ?,
-      lease_token = NULL, lease_expires_at = NULL
+      lease_token = NULL, lease_expires_at = NULL, heartbeat_at = NULL
     WHERE event_id = ? AND task_id = ? AND idempotency_key = ?
       AND state = 'processing' AND lease_token = ? AND lease_expires_at > ?
   `).bind(safeOutcome, nowIso, safeEventId, taskId, safeKey, safeToken, nowIso).run();
