@@ -185,3 +185,30 @@ test("caller-controlled identity headers and query parameters cannot override th
   assert.equal(response.status, 403);
   assert.equal(e.DB.calls.length, 0);
 });
+
+
+test("route fails closed when the trusted Access getIdentity accessor throws", async () => {
+  const e = env();
+  const unavailableAccess = {};
+  Object.defineProperty(unavailableAccess, "getIdentity", {
+    get() { throw new Error("unreadable Access context"); }
+  });
+  const response = await handle(request(undefined, { rawBody: "not-json" }), e, unavailableAccess);
+  assert.equal(response.status, 401);
+  assert.equal(e.DB.calls.length, 0);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+});
+
+test("trusted Access identity method retains its execution-context receiver", async () => {
+  const e = env();
+  const accessContext = {
+    authenticated: true,
+    async getIdentity() {
+      assert.equal(this, accessContext);
+      return { email: "owner@example.com" };
+    }
+  };
+  const response = await handle(request(), e, accessContext);
+  assert.equal(response.status, 409);
+  assert.equal(e.DB.calls.length > 0, true);
+});
