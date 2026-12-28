@@ -129,3 +129,31 @@ test("malformed recovery transition identifiers fail closed before audit matchin
   assert.ok(result.issues.some(issue=>issue.code==="recovery_transition_id_invalid"));
  }finally{sqlite.close();}
 });
+
+
+test("a stale atomic transition marker cannot be validated by an older audit receipt",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait',recovery_transition_id='ffffffffffffffffffffffffffffffff' WHERE id=102");
+  sqlite.prepare("INSERT INTO agent_task_recovery_audit(event_id,task_id,agent_id,stage,decision,reason_code,observed_at,created_at) VALUES(?,102,'system_observer','recover','reclaim_ready','expired_lease_requires_side_effect_journal_and_retry_policy',?,?)")
+   .run("f".repeat(32),"2026-12-22T01:00:00.000Z","2026-12-22T01:00:00.000Z");
+  sqlite.prepare("INSERT INTO agent_task_recovery_audit(event_id,task_id,agent_id,stage,decision,reason_code,observed_at,created_at) VALUES(?,102,'system_observer','recover','reclaim_ready','expired_lease_requires_side_effect_journal_and_retry_policy',?,?)")
+   .run("a".repeat(32),"2026-12-22T01:01:00.000Z","2026-12-22T01:01:00.000Z");
+  sqlite.prepare("UPDATE agent_tasks SET recovery_transition_id=? WHERE id=102").run("f".repeat(32));
+  const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_transition_does_not_match_latest_audit"&&issue.eventId==="f".repeat(32)&&issue.latestEventId==="a".repeat(32)));
+ }finally{sqlite.close();}
+});
+
+test("the latest atomic recovery receipt remains valid when referenced by the task marker",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait' WHERE id=102");
+  audit(sqlite,"reclaim_ready");
+  sqlite.prepare("UPDATE agent_tasks SET recovery_transition_id=? WHERE id=102").run("f".repeat(32));
+  const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(result.verified,true);
+  assert.deepEqual(result.issues,[]);
+ }finally{sqlite.close();}
+});
