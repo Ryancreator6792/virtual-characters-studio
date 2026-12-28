@@ -14,6 +14,11 @@ function validDigest(value) {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
 
+function validCanonicalTimestamp(value) {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString() === value;
+}
+
 /**
  * Fail-closed policy check for a single owner reconciliation decision.
  *
@@ -74,7 +79,8 @@ export function evaluateOwnerReconciliationAuthorization({
 
   const currentTime = now instanceof Date ? now.getTime() : new Date(now).getTime();
   const expiry = new Date(approval.expiresAt).getTime();
-  if (!Number.isFinite(currentTime) || !Number.isFinite(expiry) || expiry <= currentTime) {
+  if (!Number.isFinite(currentTime) || !validCanonicalTimestamp(approval.expiresAt) ||
+      !Number.isFinite(expiry) || expiry <= currentTime) {
     return deny("approval_expired_or_invalid");
   }
 
