@@ -44,3 +44,10 @@ Run:
 ## Dashboard validation
 
 Run `node --experimental-default-type=module tests/owner-companion-manual-resume-history-page.test.mjs` to verify owner authentication, GET-only behavior, security headers, read-only endpoint usage, and Worker routing.
+
+
+## Owner operations navigation
+
+The Owner Operations dashboard exposes a contextual **Resume history** link for each queued task with a valid positive safe-integer task ID. The link opens the Cloudflare Access-protected manual-resume history page and passes only the task ID as a query parameter. The page validates the value again in the browser, pre-fills the task field, and loads the existing GET-only inspection endpoint. Invalid query values are rejected without making a request.
+
+The navigation link does not grant access. The destination independently resolves the authenticated Cloudflare Access owner identity and retains its read-only boundary.
