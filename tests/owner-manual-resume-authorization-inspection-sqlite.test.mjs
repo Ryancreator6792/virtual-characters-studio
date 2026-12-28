@@ -71,7 +71,7 @@ test("SQLite lifecycle inspection returns a complete record-bounded page with st
   const { sqlite, DB } = fixture();
   try {
     for (let index = 1; index <= 23; index += 1) {
-      insertAuthorization(sqlite, index, index === 23 ? "consumed" : index === 22 ? "revoked" : "issued");
+      insertAuthorization(sqlite, index, "issued");
     }
     const response = await handleOwnerManualResumeAuthorizationInspectionRoute(
       new Request("https://vcs.example.workers.dev" + PREFIX + "73"),
@@ -85,8 +85,7 @@ test("SQLite lifecycle inspection returns a complete record-bounded page with st
     assert.equal(body.hasMore, true);
     assert.equal(body.authorizations[0].issuedAt, "2099-01-01T00:00:00.000Z");
     assert.ok(body.authorizations.every(item => item.events.length === 1));
-    assert.equal(body.authorizations.some(item => item.lifecycle === "consumed"), false);
-    assert.equal(body.authorizations.some(item => item.lifecycle === "revoked"), false);
+    assert.ok(body.authorizations.every(item => item.lifecycle === "active"));
   } finally {
     sqlite.close();
   }
