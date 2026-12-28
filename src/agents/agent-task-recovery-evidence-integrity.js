@@ -5,6 +5,10 @@ const DECISION_BY_STATE = {retry_wait:"reclaim_ready",awaiting_reconciliation:"a
 const RECOVERY_DECISIONS = new Set(["reclaim_ready","awaiting_reconciliation","dead_letter"]);
 const AUDIT_STAGES = new Set(["dry_run","preview","recover"]);
 const AUDIT_REASONS = new Set(["task_not_found","task_identity_mismatch","lease_not_expired","expired_lease_requires_side_effect_journal_and_retry_policy","due_retry_still_requires_allowlist_and_authorization_checks","retry_not_due","reconciliation_required","task_not_recovery_eligible","recovery_failed_closed","executor_failed_closed","task_not_found_or_agent_mismatch","lease_active","lease_changed_or_already_recovered","unspecified"]);
+const AUDIT_DECISIONS = new Set([
+  "skip","defer","requires_recovery_classification","eligible_for_executor_preflight",
+  "reclaim_ready","awaiting_reconciliation","dead_letter","error","execution_attempted","unspecified"
+]);
 const issue = (code, details={}) => ({code,...details});
 const validTimestamp = value => typeof value==="string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString()===value;
 const validEventId = value => typeof value==="string" && /^[0-9a-f]{32}$/.test(value);
@@ -89,7 +93,7 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
   }
   for (const audit of audits) {
     if (!validEventId(audit.event_id)||audit.task_id!==task.id||audit.agent_id!==task.agent_role||
-        !AUDIT_STAGES.has(audit.stage)||!validText(audit.decision,80)||!AUDIT_REASONS.has(audit.reason_code)||
+        !AUDIT_STAGES.has(audit.stage)||!AUDIT_DECISIONS.has(audit.decision)||!AUDIT_REASONS.has(audit.reason_code)||
         !validTimestamp(audit.observed_at)||!validTimestamp(audit.created_at)) {
       issues.push(issue("recovery_audit_record_invalid",{eventId:audit.event_id??null}));
     }
