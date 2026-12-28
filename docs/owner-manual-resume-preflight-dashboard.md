@@ -28,3 +28,8 @@ node --experimental-default-type=module tests/owner-manual-resume-preflight-page
 node --experimental-default-type=module tests/owner-manual-resume-preflight-route.test.mjs
 node --experimental-default-type=module tests/owner-manual-resume-eligibility-evaluator.test.mjs
 ```
+
+
+## Owner navigation
+
+When the task ID field contains a valid positive safe integer, the page exposes a contextual link to the matching authorization lifecycle history page. The link is hidden for empty or invalid input and uses the same validated task ID; it remains a GET-only navigation and does not grant authorization or execution authority.

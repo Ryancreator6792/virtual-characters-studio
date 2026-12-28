@@ -4,6 +4,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "src/companion/owner-manual-resume-preflight-page.js"
+      - "tests/owner-manual-resume-preflight-page.test.mjs"
+      - "docs/owner-manual-resume-preflight-dashboard.md"
       - "src/companion/owner-manual-resume-preflight-route.js"
       - "src/agents/owner-manual-resume-eligibility-evaluator.js"
       - "src/agents/owner-manual-resume-inspection-fingerprint.js"
@@ -18,6 +21,9 @@ on:
   push:
     branches: [main]
     paths:
+      - "src/companion/owner-manual-resume-preflight-page.js"
+      - "tests/owner-manual-resume-preflight-page.test.mjs"
+      - "docs/owner-manual-resume-preflight-dashboard.md"
       - "src/companion/owner-manual-resume-preflight-route.js"
       - "src/agents/owner-manual-resume-eligibility-evaluator.js"
       - "src/agents/owner-manual-resume-inspection-fingerprint.js"
@@ -50,4 +56,4 @@ jobs:
         with:
           node-version: 22
       - name: Run owner manual-resume preflight, fingerprint, and policy tests
-        run: node --test tests/owner-manual-resume-preflight-route.test.mjs tests/owner-manual-resume-eligibility-evaluator.test.mjs tests/owner-manual-resume-inspection-fingerprint.test.mjs
+        run: node --test tests/owner-manual-resume-preflight-route.test.mjs tests/owner-manual-resume-preflight-page.test.mjs tests/owner-manual-resume-eligibility-evaluator.test.mjs tests/owner-manual-resume-inspection-fingerprint.test.mjs
