@@ -146,8 +146,19 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
     stage: audit.stage, decision: audit.decision, reasonCode: audit.reason_code,
     observedAt: audit.observed_at, createdAt: audit.created_at
   }));
+  const taskSnapshot = {
+    id: task.id,
+    agentRole: task.agent_role,
+    status: task.status,
+    recoveryState: task.recovery_state,
+    recoveryTransitionId: task.recovery_transition_id,
+    leaseGeneration: task.lease_generation,
+    leaseExpiresAt: task.lease_expires_at,
+    nextAttemptAt: task.next_attempt_at
+  };
   const fingerprintInput = JSON.stringify({
-    schema: "agent-task-recovery-evidence:v1",
+    schema: "agent-task-recovery-evidence:v2",
+    task: taskSnapshot,
     effects: effectSnapshots,
     audits: auditSnapshots
   });
