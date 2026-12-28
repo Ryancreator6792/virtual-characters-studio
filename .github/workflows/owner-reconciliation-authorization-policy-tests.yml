@@ -42,4 +42,4 @@ jobs:
         with:
           node-version: 22
       - name: Run owner reconciliation authorization policy tests
-        run: node --test tests/owner-reconciliation-authorization-policy.test.mjs
+        run: node --test tests/owner-reconciliation-authorization-policy.test.mjs tests/owner-reconciliation-approval-store-sqlite.test.mjs
