@@ -16,6 +16,7 @@ on:
       - "migrations/0015_owner_reconciliation_atomic_commit.sql"
       - "migrations/0016_manual_resume_authorization.sql"
       - "migrations/0017_manual_resume_audit_invariants.sql"
+      - "migrations/0018_owner_reconciliation_approval_expiry_invariant.sql"
       - "migrations/agent-queue-durable-recovery-audit-proof-nonprod/0000_create_agent_task_legacy_baseline.sql"
       - "tests/durable-task-recovery-audit-migration.test.mjs"
       - "tests/durable-reconciliation-migration-chain.test.mjs"
@@ -35,6 +36,7 @@ on:
       - "migrations/0015_owner_reconciliation_atomic_commit.sql"
       - "migrations/0016_manual_resume_authorization.sql"
       - "migrations/0017_manual_resume_audit_invariants.sql"
+      - "migrations/0018_owner_reconciliation_approval_expiry_invariant.sql"
       - "migrations/agent-queue-durable-recovery-audit-proof-nonprod/0000_create_agent_task_legacy_baseline.sql"
       - "tests/durable-task-recovery-audit-migration.test.mjs"
       - "tests/durable-reconciliation-migration-chain.test.mjs"
@@ -49,7 +51,7 @@ concurrency:
 
 jobs:
   migration-tests:
-    name: Verify durable migrations 0006-0017 as one chain
+    name: Verify durable migrations 0006-0018 as one chain
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
