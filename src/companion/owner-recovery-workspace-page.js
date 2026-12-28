@@ -126,7 +126,7 @@ function renderDispatch(section){
 }
 async function inspectTask(id){
  if(!validId(id)){byId("message").textContent="Enter a valid positive task ID.";return;}
- byId("inspectionPanel").classList.remove("hidden");byId("inspectionTitle").textContent="Task #"+id+" · Recovery inspection";byId("inspectionMeta").textContent="Loading current evidence…";byId("inspectionDetails").replaceChildren();byId("inspectionLinks").replaceChildren();
+ byId("inspection").classList.remove("hidden");byId("inspectionTitle").textContent="Task #"+id+" · Recovery inspection";byId("inspectionMeta").textContent="Loading current evidence…";byId("inspectionDetails").replaceChildren();byId("inspectionLinks").replaceChildren();
  try{
   const response=await fetch("/api/companion/owner/recovery-inspections/"+encodeURIComponent(id),{method:"GET",headers:{Accept:"application/json"},cache:"no-store"});
   const payload=await response.json().catch(()=>({}));
