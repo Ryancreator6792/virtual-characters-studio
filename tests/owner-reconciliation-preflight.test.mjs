@@ -22,12 +22,12 @@ const audit = { event_id: task.recovery_transition_id, task_id: 42, agent_id: "s
   stage: "recover", decision: "awaiting_reconciliation", reason_code: "reconciliation_required",
   observed_at: effect.updated_at, created_at: effect.updated_at };
 const effectSnapshot = { id: 7, taskId: 42, operationKey: effect.operation_key,
-  operationType: effect.operation_type, requestFingerprint: effect.request_fingerprint,
+  operationType: effect.operation_type, requestFingerprint: effect.request_fingerprint, correlationId: null,
   attemptGeneration: 1, lastLeaseGeneration: 1, state: "unknown",
   createdAt: effect.created_at, updatedAt: effect.updated_at, resolvedAt: effect.resolved_at,
   events: events.map(event => ({ eventId: event.event_id, effectId: event.effect_id,
     taskId: event.task_id, eventType: event.event_type, fromState: event.from_state,
-    toState: event.to_state, attemptGeneration: event.attempt_generation, createdAt: event.created_at })) };
+    toState: event.to_state, correlationId: null, attemptGeneration: event.attempt_generation, createdAt: event.created_at })) };
 const auditSnapshot = { eventId: audit.event_id, taskId: audit.task_id, agentId: audit.agent_id,
   stage: audit.stage, decision: audit.decision, reasonCode: audit.reason_code,
   observedAt: audit.observed_at, createdAt: audit.created_at };
