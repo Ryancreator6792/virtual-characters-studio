@@ -100,6 +100,7 @@ function setup() {
   `);
   native.exec(recoveryMigration);
   native.exec(inboxMigration);
+  native.exec(inboxHeartbeatMigration);
   native.exec(effectJournalMigration);
   return { native, db: new D1Adapter(native) };
 }
