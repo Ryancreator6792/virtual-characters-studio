@@ -5,7 +5,8 @@ import { inspectOwnerReconciliationPreflight as inspect } from "../src/agents/ow
 
 const now = "2026-12-26T16:00:00.000Z";
 const task = { id: 42, agent_role: "system_observer", status: "failed",
-  recovery_state: "awaiting_reconciliation", recovery_transition_id: "d".repeat(32) };
+  recovery_state: "awaiting_reconciliation", recovery_transition_id: "d".repeat(32),
+  lease_generation: 0, lease_expires_at: null, next_attempt_at: null };
 const effect = { id: 7, task_id: 42, operation_key: "op-42", operation_type: "provider.request",
   request_fingerprint: "f".repeat(64), attempt_generation: 1, last_lease_generation: 1,
   state: "unknown", created_at: "2026-12-26T15:00:00.000Z",
@@ -31,8 +32,11 @@ const effectSnapshot = { id: 7, taskId: 42, operationKey: effect.operation_key,
 const auditSnapshot = { eventId: audit.event_id, taskId: audit.task_id, agentId: audit.agent_id,
   stage: audit.stage, decision: audit.decision, reasonCode: audit.reason_code,
   observedAt: audit.observed_at, createdAt: audit.created_at };
-const fingerprintInput = JSON.stringify({ schema: "agent-task-recovery-evidence:v1",
-  effects: [effectSnapshot], audits: [auditSnapshot] });
+const taskSnapshot = { id: 42, agentRole: "system_observer", status: "failed",
+  recoveryState: "awaiting_reconciliation", recoveryTransitionId: "d".repeat(32),
+  leaseGeneration: 0, leaseExpiresAt: null, nextAttemptAt: null };
+const fingerprintInput = JSON.stringify({ schema: "agent-task-recovery-evidence:v2",
+  task: taskSnapshot, effects: [effectSnapshot], audits: [auditSnapshot] });
 const evidenceDigest = createHash("sha256").update(fingerprintInput).digest("hex");
 const approval = { approval_id: "approval-42", owner_id: "owner", task_id: 42,
   effect_id: 7, resolution: "applied", operation_key: effect.operation_key,
