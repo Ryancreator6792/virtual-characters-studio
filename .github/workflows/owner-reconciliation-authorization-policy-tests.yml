@@ -5,13 +5,21 @@ on:
     branches: [main]
     paths:
       - "src/agents/owner-reconciliation-authorization-policy.js"
+      - "src/agents/owner-reconciliation-approval-store.js"
+      - "migrations/0018_owner_reconciliation_approval_expiry_invariant.sql"
       - "tests/owner-reconciliation-authorization-policy.test.mjs"
+      - "tests/owner-reconciliation-approval-store-sqlite.test.mjs"
+      - "docs/owner-reconciliation-mutation-surface-security-review.md"
       - ".github/workflows/owner-reconciliation-authorization-policy-tests.yml"
   push:
     branches: [main]
     paths:
       - "src/agents/owner-reconciliation-authorization-policy.js"
+      - "src/agents/owner-reconciliation-approval-store.js"
+      - "migrations/0018_owner_reconciliation_approval_expiry_invariant.sql"
       - "tests/owner-reconciliation-authorization-policy.test.mjs"
+      - "tests/owner-reconciliation-approval-store-sqlite.test.mjs"
+      - "docs/owner-reconciliation-mutation-surface-security-review.md"
       - ".github/workflows/owner-reconciliation-authorization-policy-tests.yml"
 
 permissions:
@@ -34,4 +42,4 @@ jobs:
         with:
           node-version: 22
       - name: Run owner reconciliation authorization policy tests
-        run: node --test tests/owner-reconciliation-authorization-policy.test.mjs
+        run: node --test tests/owner-reconciliation-authorization-policy.test.mjs tests/owner-reconciliation-approval-store-sqlite.test.mjs

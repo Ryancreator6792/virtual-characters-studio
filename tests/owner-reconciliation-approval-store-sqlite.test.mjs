@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { consumeOwnerReconciliationApproval as consume } from "../src/agents/owner-reconciliation-approval-store.js";
 
 const migration = await readFile(new URL("../migrations/0014_owner_reconciliation_approval_consumption.sql", import.meta.url), "utf8");
+const expiryInvariantMigration = await readFile(new URL("../migrations/0018_owner_reconciliation_approval_expiry_invariant.sql", import.meta.url), "utf8");
 const now = "2026-12-22T13:00:00.000Z";
 const grant = {
   approval_id: "approval-atomic-1", owner_id: "owner", task_id: 42, effect_id: 7,
@@ -44,6 +45,7 @@ function seed(sqlite, approval = grant) {
   sqlite.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY)");
   sqlite.exec("INSERT INTO agent_tasks (id) VALUES (42)");
   sqlite.exec(migration);
+  sqlite.exec(expiryInvariantMigration);
   sqlite.prepare(`
     INSERT INTO owner_reconciliation_approvals
       (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
@@ -75,7 +77,24 @@ test("migration creates constrained approval storage and append-only audit recei
     assert.throws(() => db.prepare("DELETE FROM owner_reconciliation_approval_audit").run(), /append-only/);
     assert.throws(() => db.prepare("UPDATE owner_reconciliation_approvals SET evidence_digest = ? WHERE approval_id = ?").run("a".repeat(64), grant.approval_id), /identity is immutable/);
     assert.throws(() => db.prepare("UPDATE owner_reconciliation_approvals SET consumed_at = ?, revoked_at = ? WHERE approval_id = ?").run(now, now, grant.approval_id), /CHECK constraint failed/);
-    assert.throws(() => db.prepare("INSERT INTO owner_reconciliation_approvals VALUES ('bad','intruder',42,7,'applied','op','f','e','x',NULL,NULL,'x')").run(), /CHECK constraint failed/);
+    assert.throws(() => db.prepare("INSERT INTO owner_reconciliation_approvals VALUES ('bad','intruder',42,7,'applied','op','f','e','x',NULL,NULL,'x')").run(), /canonical UTC timestamp/);
+    for (const [index, expiresAt] of [
+      "2026-12-22T13:05:00Z",
+      "2026-12-22T13:05:00.000+00:00",
+      "2026-12-22T15:05:00.000+02:00",
+      "2026-02-30T13:05:00.000Z",
+      "2026-12-22T13:05:00.123456Z",
+      "not-a-timestamp"
+    ].entries()) {
+      assert.throws(() => db.prepare(`
+        INSERT INTO owner_reconciliation_approvals
+          (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
+           request_fingerprint, evidence_digest, expires_at, consumed_at, revoked_at, created_at)
+        VALUES (@approval_id, @owner_id, @task_id, @effect_id, @resolution, @operation_key,
+           @request_fingerprint, @evidence_digest, @expires_at, @consumed_at, @revoked_at, @created_at)
+      `).run({ ...grant, approval_id: "invalid-expiry-" + index, expires_at: expiresAt }),
+      /canonical UTC timestamp/);
+    }
   } finally { db.close(); }
 });
 

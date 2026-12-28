@@ -79,6 +79,8 @@ export async function consumeOwnerReconciliationApproval({
       AND evidence_digest = ?
       AND consumed_at IS NULL
       AND revoked_at IS NULL
+      AND expires_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+      AND strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) = expires_at
       AND expires_at > ?
   `).bind(consumedAt, id, ownerId, task, effect, resolution, operation,
     fingerprint, evidence, consumedAt);
