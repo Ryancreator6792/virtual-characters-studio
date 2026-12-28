@@ -21,19 +21,42 @@ function validRequestOrigin(request, url) {
 }
 
 async function readBoundedJson(request) {
-  let rawBody;
+  if (!request.body) return { ok: false, status: 400 };
+
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
   try {
-    rawBody = await request.text();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) {
+        await reader.cancel();
+        return { ok: false, status: 400 };
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_BODY_BYTES) {
+        await reader.cancel();
+        return { ok: false, status: 413 };
+      }
+      chunks.push(value);
+    }
   } catch {
+    try { await reader.cancel(); } catch {}
     return { ok: false, status: 400 };
+  } finally {
+    try { reader.releaseLock(); } catch {}
   }
 
-  if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
-    return { ok: false, status: 413 };
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
   }
 
   try {
-    return { ok: true, body: JSON.parse(rawBody) };
+    return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };
   } catch {
     return { ok: false, status: 400 };
   }
