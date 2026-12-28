@@ -79,7 +79,7 @@ Checkpoint data is not execution authority. A checkpoint may be used only when a
 
 If no checkpoint exists, restart from the beginning is allowed only when the task-type registry explicitly declares that task type restart-safe and all effects independently pass the effect-level rules above. Otherwise deny. A checkpoint version mismatch, unknown stage, invalid checkpoint, or unavailable validator denies.
 
-The current inspection and digest do not yet expose/bind the full checkpoint contract. Therefore, until a later reviewed change adds the minimum safe checkpoint identity/version/digest to inspection and atomic predicates, any task with a checkpoint is ineligible. The checkpoint body and provider payload must not be exposed in owner inspection output.
+The recovery inspection already reports bounded checkpoint presence, validity, stage key/version, and a SHA-256 digest without exposing checkpoint contents. The owner preflight now adds a versioned SHA-256 fingerprint over the exact bounded policy predicates, including checkpoint metadata, effect state, policy provenance, approvals, and resolution receipts. This fingerprint is an audit/change-detection reference only: it is not authorization and is not yet a commit-time atomic binding. Any task with a checkpoint therefore remains ineligible until a reviewed, task-type-specific continuation contract and atomic revalidation are implemented. The checkpoint body and provider payload must never be exposed in owner inspection output.
 
 ## Current fail-closed result
 
@@ -95,7 +95,7 @@ This document does not make any task eligible today. It defines the policy gates
 
 Before enabling any resume transition:
 
-1. Add read-only checkpoint identity/version/digest and effective retry-policy provenance to the inspection contract without exposing checkpoint bodies or secrets.
+1. Extend the existing read-only checkpoint identity/version/digest and retry-policy provenance into a reviewed task-type-specific continuation contract, then bind and recheck the fingerprint inputs in the eventual atomic commit.
 2. Define the authoritative versioned task/agent policy source and exact attempt-budget semantics with the normal executor.
 3. Implement a pure eligibility evaluator that consumes the complete trusted inspection and returns bounded reason codes; default every unknown to deny.
 4. Add adversarial unit tests for every row and every deny condition in this document.
