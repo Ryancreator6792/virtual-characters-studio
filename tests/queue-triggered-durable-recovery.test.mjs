@@ -12,7 +12,8 @@ const migrationPaths = [
   "../migrations/0007_durable_agent_task_queue_inbox.sql",
   "../migrations/0008_durable_agent_task_effect_journal.sql",
   "../migrations/0009_durable_task_recovery_audit.sql",
-  "../migrations/0010_atomic_recovery_audit_transition.sql"
+  "../migrations/0010_atomic_recovery_audit_transition.sql",
+  "../migrations/0019_monotonic_queue_inbox_heartbeats.sql"
 ];
 const migrations = migrationPaths.map(path =>
   fs.readFileSync(new URL(path, import.meta.url), "utf8")
