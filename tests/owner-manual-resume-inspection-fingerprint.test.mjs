@@ -40,8 +40,16 @@ function inspection() {
         resolvedAt: "2026-12-28T07:59:00.000Z"
       }]
     },
-    reconciliationLease: { present: false, active: false, actorId: null, generation: null, expiresAt: null },
-    approvals: { pendingCount: 0, records: [] },
+    reconciliationLease: { present: true, active: true, actorId: "owner-1", generation: 3, expiresAt: "2026-12-28T08:00:30.000Z" },
+    approvals: {
+      pendingCount: 1,
+      records: [{
+        approvalId: "approval-0000000001",
+        expiresAt: "2026-12-28T08:00:30.000Z",
+        consumedAt: null,
+        revokedAt: null
+      }]
+    },
     commits: { count: 0, outcomes: [] }
   };
 }
@@ -57,6 +65,18 @@ test("produces a deterministic versioned SHA-256 fingerprint without returning s
   assert.equal(JSON.stringify(first).includes("effectId"), false);
 });
 
+test("keeps the snapshot fingerprint stable when only observation time and derived activity counts change", async () => {
+  const first = inspection();
+  const second = structuredClone(first);
+  second.observedAt = "2026-12-28T08:00:45.000Z";
+  second.reconciliationLease.active = false;
+  second.task.lease.active = true;
+  second.approvals.pendingCount = 0;
+  const firstFingerprint = await createOwnerManualResumeInspectionFingerprint(first, webcrypto);
+  const secondFingerprint = await createOwnerManualResumeInspectionFingerprint(second, webcrypto);
+  assert.equal(firstFingerprint.sha256, secondFingerprint.sha256);
+});
+
 test("binds checkpoint identity, effect state, approvals, and policy provenance", async () => {
   const base = inspection();
   const baseHash = await createOwnerManualResumeInspectionFingerprint(base, webcrypto);
@@ -64,9 +84,10 @@ test("binds checkpoint identity, effect state, approvals, and policy provenance"
     value => { value.task.checkpoint.digest = "b".repeat(64); },
     value => { value.task.checkpoint.stageVersion = "2"; },
     value => { value.evidence.effects[0].state = "unknown"; },
-    value => { value.approvals.pendingCount = 1; },
+    value => { value.approvals.records[0].consumedAt = "2026-12-28T08:00:10.000Z"; },
     value => { value.executionPolicy.resumePolicyVersion = "2.0.0"; },
-    value => { value.commits.count = 1; }
+    value => { value.commits.count = 1; },
+    value => { value.reconciliationLease.generation = 4; }
   ];
   for (const change of changes) {
     const mutated = structuredClone(base);

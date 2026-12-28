@@ -1,6 +1,7 @@
 import { inspectDurableTaskRecovery } from "./agent-task-recovery-inspection.js";
 import { validateFreshManualResumeInspection } from "./owner-manual-resume-authorization-policy.js";
 import { issueOwnerManualResumeAuthorization } from "./owner-manual-resume-authorization-store.js";
+import { createOwnerManualResumeInspectionFingerprint } from "./owner-manual-resume-inspection-fingerprint.js";
 
 const MAX_AUTHORIZATION_LIFETIME_MS = 15 * 60 * 1000;
 
@@ -14,12 +15,15 @@ function normalizeNow(value) {
   return date;
 }
 
-function canonicalInspectionDigestInput(inspection) {
+function canonicalInspectionDigestInput(inspection, snapshotFingerprint) {
   // Explicit field selection prevents future incidental report fields (or
   // non-deterministic metadata) from silently changing the authorization tuple.
   return JSON.stringify({
     // Version the tuple so future schema changes cannot silently collide.
-    schema: "owner-manual-resume-inspection:v3",
+    schema: "owner-manual-resume-inspection:v4",
+    // Bind the public versioned snapshot identity into the persisted owner
+    // authorization digest. The fingerprint excludes observation time.
+    snapshotFingerprint,
     taskId: inspection.taskId,
     // observedAt, classification, lease.active, approvals.pendingCount and
     // report section timestamps are time-derived observations, not identity.
@@ -71,7 +75,13 @@ export async function digestOwnerManualResumeInspection(inspection, cryptoProvid
   if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
     throw new Error("Cryptographic digest support is unavailable.");
   }
-  const bytes = new TextEncoder().encode(canonicalInspectionDigestInput(inspection));
+  const snapshotFingerprint = await createOwnerManualResumeInspectionFingerprint(
+    inspection,
+    cryptoProvider
+  );
+  const bytes = new TextEncoder().encode(
+    canonicalInspectionDigestInput(inspection, snapshotFingerprint)
+  );
   const digest = await cryptoProvider.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }

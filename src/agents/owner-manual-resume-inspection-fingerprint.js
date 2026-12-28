@@ -13,7 +13,6 @@ function selectTask(task) {
     updatedAt: task.updatedAt ?? null,
     lease: task.lease ? {
       hasToken: task.lease.hasToken ?? null,
-      active: task.lease.active ?? null,
       expiresAt: task.lease.expiresAt ?? null
     } : null,
     checkpoint: task.checkpoint ? {
@@ -27,9 +26,9 @@ function selectTask(task) {
 }
 
 /**
- * Hash only the bounded predicates consumed by the manual-resume evaluator.
- * The returned digest is safe to expose; the selected values and checkpoint
- * body are never returned by this module.
+ * Hash only bounded state predicates consumed by the manual-resume evaluator.
+ * Observation time and derived activity/count flags are intentionally
+ * excluded; their underlying timestamps and immutable records remain bound.
  */
 export async function createOwnerManualResumeInspectionFingerprint(
   inspection,
@@ -47,7 +46,6 @@ export async function createOwnerManualResumeInspectionFingerprint(
   const canonical = {
     version: FINGERPRINT_VERSION,
     taskId: inspection.taskId ?? null,
-    observedAt: inspection.observedAt ?? null,
     safeToResume: inspection.safeToResume ?? null,
     executionInvoked: inspection.executionInvoked ?? null,
     task: selectTask(inspection.task),
@@ -80,13 +78,11 @@ export async function createOwnerManualResumeInspectionFingerprint(
     } : null,
     reconciliationLease: reconciliationLease ? {
       present: reconciliationLease.present ?? null,
-      active: reconciliationLease.active ?? null,
       actorId: reconciliationLease.actorId ?? null,
       generation: reconciliationLease.generation ?? null,
       expiresAt: reconciliationLease.expiresAt ?? null
     } : null,
     approvals: approvals ? {
-      pendingCount: approvals.pendingCount ?? null,
       records: Array.isArray(approvals.records) ? approvals.records.map(item => ({
         approvalId: item?.approvalId ?? null,
         expiresAt: item?.expiresAt ?? null,
