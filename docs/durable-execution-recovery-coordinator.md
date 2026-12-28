@@ -15,8 +15,14 @@ The coordinator is a bounded orchestration function. It accepts caller-selected 
 - Never execute tasks awaiting reconciliation, dead-lettered tasks, active leases, or retries that are not yet due.
 - Keep errors fail-closed and do not expose lease credentials.
 
+## Candidate snapshot integrity
+
+The read-only candidate scanner returns only bounded task identity and scheduling metadata. It validates positive task IDs, exact non-padded agent identities, supported status/recovery-state pairs, bounded priority and creation metadata, and canonical ISO-8601 due timestamps before returning candidates. Invalid rows fail the scan closed rather than entering recovery coordination. The scanner remains capped at 25 candidates and uses one-row look-ahead to report whether more candidates exist.
+
 ## Evidence and activation
 
 Before classifying an expired processing lease or executing a due `retry_wait` task, verify the read-only task/effect/audit evidence chain. Missing, inconsistent, or unavailable evidence causes the candidate to be skipped without recovery mutation or handler execution. Ambiguous external effects remain in reconciliation.
 
-The coordinator remains independent of HTTP and scheduling. The trusted recovery runtime is now invoked opportunistically by the dedicated Nonprod Queue event handler after a valid dispatch envelope with a matching durable outbox identity is processed. This does not deploy or activate that Worker. No public Worker, Production Queue, Cron, scheduled trigger, remote D1 migration, secret, provider, or Production feature flag is changed. Queue-consumer deployment and any future scheduled recovery remain separately approval-gated.
+The dedicated recovery CI gate covers scanner validation, the explicit-mode recovery pass, local SQLite/D1-adapter recovery, coordinator policy, atomic audit transitions, and evidence-integrity tests. These are synthetic local proofs; they do not access remote D1.
+
+The coordinator remains independent of HTTP and scheduling. The trusted recovery runtime is invoked opportunistically by the dedicated Nonprod Queue event handler after a valid dispatch envelope with a matching durable outbox identity is processed. This does not deploy or activate that Worker. No public Worker, Production Queue, Cron, scheduled trigger, remote D1 migration, secret, provider, or Production feature flag is changed. Queue-consumer deployment and any future scheduled recovery remain separately approval-gated.
