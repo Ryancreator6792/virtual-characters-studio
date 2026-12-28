@@ -1,18 +1,6 @@
 import { validateAgentTaskDispatchEnvelope } from "./agent-task-queue-message-contract.js";
 
 const TERMINAL_TASK_STATUSES = new Set(["completed", "failed"]);
-const TERMINAL_EXECUTION_REASONS = new Set([
-  "durable_executor_task_not_allowlisted",
-  "durable_executor_handler_unavailable",
-  "agent_mismatch",
-  "owner_approval_required",
-  "unsupported_task_type",
-  "agent_unavailable",
-  "capability_not_available",
-  "tool_not_allowed",
-  "permission_not_granted"
-]);
-
 function requireFunction(value, name) {
   if (typeof value !== "function") throw new Error(name + " must be a trusted function.");
 }
@@ -104,9 +92,11 @@ export async function consumeAgentTaskQueueMessage({
     return { acknowledged: false, processed: false, reason: "execution_outcome_unknown" };
   }
 
+  // A reason string is not proof that the durable task reached a terminal
+  // state. Authorization/configuration denials can leave the task queued;
+  // acknowledging those messages would strand the task after inbox completion.
   const terminal = execution?.executed === true ||
-    TERMINAL_TASK_STATUSES.has(execution?.task?.status) ||
-    TERMINAL_EXECUTION_REASONS.has(execution?.reason);
+    TERMINAL_TASK_STATUSES.has(execution?.task?.status);
   if (!terminal) {
     return { acknowledged: false, processed: false, reason: execution?.reason || "execution_not_terminal" };
   }
