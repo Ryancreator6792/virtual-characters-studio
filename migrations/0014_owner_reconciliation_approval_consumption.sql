@@ -14,7 +14,11 @@ CREATE TABLE owner_reconciliation_approvals (
     CHECK (length(request_fingerprint) = 64 AND request_fingerprint NOT GLOB '*[^0-9a-f]*'),
   evidence_digest TEXT NOT NULL
     CHECK (length(evidence_digest) = 64 AND evidence_digest NOT GLOB '*[^0-9a-f]*'),
-  expires_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+    CHECK (
+      expires_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+      AND strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) = expires_at
+    ),
   consumed_at TEXT,
   revoked_at TEXT,
   created_at TEXT NOT NULL,
