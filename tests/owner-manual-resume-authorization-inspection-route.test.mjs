@@ -95,7 +95,7 @@ test("inspection route is GET-only and rejects malformed task IDs", async () => 
 
 test("inspection returns complete privacy-minimized lifecycle history without side effects", async () => {
   const DB = dbMock([
-    authRow(),
+    authRow({ consumedAt: "2026-12-28T08:03:00.000Z" }),
     authRow({
       eventType: "consumed",
       eventAt: "2026-12-28T08:03:00.000Z",
@@ -139,6 +139,7 @@ test("inspection paginates by authorization records rather than joined receipt r
       expiresAt: new Date(Date.parse("2026-12-28T08:15:00.000Z") + index * 1000).toISOString()
     }));
   }
+  rows.reverse();
   const response = await handleOwnerManualResumeAuthorizationInspectionRoute(
     request(), env(dbMock(rows)), access()
   );
