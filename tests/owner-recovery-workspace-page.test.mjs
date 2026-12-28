@@ -1,4 +1,5 @@
 import test from "node:test";
+import vm from "node:vm";
 import assert from "node:assert/strict";
 import { handleOwnerRecoveryWorkspacePageRoute } from "../src/companion/owner-recovery-workspace-page.js";
 import worker from "../src/entry.js";
@@ -73,4 +74,24 @@ test("main Worker serves the owner-authenticated recovery workspace", async () =
   const html = await response.text();
   assert.equal(response.status, 200);
   assert.match(html, /Durable Recovery Workspace/);
+});
+
+
+test("workspace client references existing DOM elements and parses as valid JavaScript", async () => {
+  const response = await handleOwnerRecoveryWorkspacePageRoute(
+    request(), { OWNER_ACCESS_EMAIL: OWNER_EMAIL }, access()
+  );
+  const html = await response.text();
+  const declaredIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
+  const referencedIds = [...new Set([...html.matchAll(/byId\("([^"]+)"\)/g)].map(match => match[1]))];
+  const missingIds = referencedIds.filter(id => !declaredIds.has(id));
+  assert.deepEqual(missingIds, []);
+  const scriptPattern = /<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/i;
+  const script = html.match(scriptPattern);
+  assert.match("<SCRIPT data-test=\"true\">globalThis.ready = true;</SCRIPT >", scriptPattern);
+  assert.match("<SCRIPT>globalThis.ready = true;</SCRIPT\t\n bar>", scriptPattern);
+  assert.ok(script, "workspace client script must be present");
+  assert.doesNotThrow(() => new vm.Script(script[1]), "workspace client script must parse");
+  assert.match(script[1], /byId\("inspection"\)/);
+  assert.doesNotMatch(script[1], /byId\("inspectionPanel"\)/);
 });

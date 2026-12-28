@@ -29,3 +29,7 @@ node --test tests/owner-recovery-workspace-page.test.mjs
 ```
 
 The dedicated GitHub Actions workflow runs the page contract test on relevant pull requests and pushes to `main`.
+
+## Client-side integrity
+
+The inspection panel is the element with ID `inspection`. The page contract test verifies that every literal `byId(...)` reference resolves to an element declared in the rendered document and that the embedded client script parses as JavaScript. This catches broken inspection-panel wiring before merge.
