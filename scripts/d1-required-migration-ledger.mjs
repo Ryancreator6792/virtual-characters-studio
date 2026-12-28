@@ -15,7 +15,9 @@ export const REQUIRED_MIGRATIONS = Object.freeze([
   "0014_owner_reconciliation_approval_consumption.sql",
   "0015_owner_reconciliation_atomic_commit.sql",
   "0016_manual_resume_authorization.sql",
-  "0017_manual_resume_audit_invariants.sql"
+  "0017_manual_resume_audit_invariants.sql",
+  "0018_owner_reconciliation_approval_expiry_invariant.sql",
+  "0019_monotonic_queue_inbox_heartbeats.sql"
 ]);
 
 export function hasCompleteMigrationLedger(ledger) {
