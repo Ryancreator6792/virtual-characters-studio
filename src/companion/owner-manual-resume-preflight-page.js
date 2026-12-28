@@ -53,7 +53,7 @@ button{cursor:pointer;border-color:#806b45;background:#302a22;color:#f2dfb9;min-
 <header><div class="eyebrow">Virtual Characters Studio · Owner Console</div><h1>Manual Resume Policy Preflight</h1><p class="subtitle">Inspect whether the current task snapshot passes the versioned, deny-by-default continuation policy.</p></header>
 <section class="panel">
 <div class="notice"><strong>Read-only policy assessment.</strong> A positive result is only a policy candidate. It does not authorize, resume, dispatch, claim a lease, execute a task, invoke a provider, or spend a budget. A separate owner authorization and atomic commit remain mandatory.</div>
-<div class="toolbar"><label for="taskId">Task ID<input id="taskId" inputmode="numeric" autocomplete="off" placeholder="Enter a positive task ID"></label><button id="inspect" type="button">Inspect policy</button></div>
+<div class="toolbar"><label for="taskId">Task ID<input id="taskId" inputmode="numeric" autocomplete="off" placeholder="Enter a positive task ID"></label><button id="inspect" type="button">Inspect policy</button><a id="historyLink" href="#" hidden style="color:#d9bd83;font-size:12px">View authorization history</a></div>
 <div id="message" class="status" role="status" aria-live="polite">Enter a task ID to inspect its current policy status.</div>
 </section>
 <section id="result" class="panel hidden" aria-live="polite">
@@ -119,10 +119,10 @@ async function inspect(){
  }catch(error){byId("message").textContent=error instanceof Error?error.message:"Policy inspection unavailable.";}
  finally{byId("inspect").disabled=false;}
 }
-byId("inspect").addEventListener("click",inspect);
+function updateHistoryLink(){\n const id=byId("taskId").value.trim();\n const valid=/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Number(id));\n const link=byId("historyLink");\n link.hidden=!valid;\n if(valid)link.href="/api/companion/owner/manual-resume-history?taskId="+encodeURIComponent(id);\n}\nbyId("taskId").addEventListener("input",updateHistoryLink);\nbyId("inspect").addEventListener("click",inspect);
 byId("taskId").addEventListener("keydown",event=>{if(event.key==="Enter")inspect();});
 const requested=new URLSearchParams(window.location.search).get("taskId");
-if(requested!==null){if(/^[1-9][0-9]{0,15}$/.test(requested)&&Number.isSafeInteger(Number(requested))){byId("taskId").value=requested;inspect();}else{byId("message").textContent="The supplied task ID is invalid.";}}
+if(requested!==null){if(/^[1-9][0-9]{0,15}$/.test(requested)&&Number.isSafeInteger(Number(requested))){byId("taskId").value=requested;updateHistoryLink();inspect();}else{updateHistoryLink();byId("message").textContent="The supplied task ID is invalid.";}}\nelse{updateHistoryLink();}
 </script>
 </body>
 </html>`;
