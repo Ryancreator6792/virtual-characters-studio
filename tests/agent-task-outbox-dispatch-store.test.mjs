@@ -238,7 +238,7 @@ test("dead-letters a non-dispatch outbox event without changing task lifecycle",
 
 test("rejects an oversized lease duration and missing secure randomness", async () => {
   const { native, db } = setup();
-  await assert.rejects(() => claimNextAgentTaskOutbox({ db, leaseMs: 300001, cryptoProvider: fixedCrypto }), /leaseMs is invalid/);
+  await assert.rejects(() => claimNextAgentTaskOutbox({ db, leaseMs: 300001, cryptoProvider: fixedCrypto }), /leaseMs must be between 1000 and 300000/);
   await assert.rejects(() => claimNextAgentTaskOutbox({ db, cryptoProvider: null }), /secure random source/);
   native.close();
 });
