@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "src/companion/**"
+      - "src/companion/owner-manual-resume-authorization-inspection-route.js"
+      - "tests/owner-manual-resume-authorization-inspection-route.test.mjs"
+      - "docs/owner-manual-resume-authorization-lifecycle-inspection.md"
       - "src/entry.js"
       - "migrations/0005_owner_companion_permission_storage.sql"
       - "tests/owner-companion-session-route.test.mjs"
@@ -61,6 +64,9 @@ on:
     branches: [main]
     paths:
       - "src/companion/**"
+      - "src/companion/owner-manual-resume-authorization-inspection-route.js"
+      - "tests/owner-manual-resume-authorization-inspection-route.test.mjs"
+      - "docs/owner-manual-resume-authorization-lifecycle-inspection.md"
       - "src/i18n/ai-language-policy.js"
       - "src/entry.js"
       - "migrations/0005_owner_companion_permission_storage.sql"
@@ -131,6 +137,8 @@ jobs:
         run: node --experimental-default-type=module tests/owner-manual-resume-eligibility-evaluator.test.mjs
       - name: Run Owner manual resume authorization consumption tests
         run: node --experimental-default-type=module tests/owner-manual-resume-authorization-consumption.test.mjs
+      - name: Run Owner manual-resume authorization lifecycle inspection tests
+        run: node --experimental-default-type=module tests/owner-manual-resume-authorization-inspection-route.test.mjs
       - name: Run Owner manual resume authorization route tests
         run: node --experimental-default-type=module tests/owner-manual-resume-authorization-route.test.mjs
       - name: Run Owner manual resume commit route tests

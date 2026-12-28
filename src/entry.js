@@ -29,6 +29,7 @@ import { localizePortraitTestPageHtml } from "./i18n/portrait-test-page.js";
 import { handleOwnerCompanionSessionRoute } from "./companion/owner-companion-session-route.js";
 import { handleOwnerCompanionChatRoute } from "./companion/owner-companion-chat-route.js";
 import { handleOwnerManualResumeAuthorizationRoute, handleOwnerManualResumeAuthorizationConsumptionRoute } from "./companion/owner-companion-manual-resume-authorization-route.js";
+import { handleOwnerManualResumeAuthorizationInspectionRoute } from "./companion/owner-manual-resume-authorization-inspection-route.js";
 import { handleOwnerManualResumeCommitRoute } from "./companion/owner-manual-resume-commit-route.js";
 import { handleOwnerCompanionOverviewRoute } from "./companion/owner-companion-overview-route.js";
 import { handleOwnerRecoveryInspectionRoute } from "./companion/owner-recovery-inspection-route.js";
@@ -379,6 +380,12 @@ export default {
       await handleOwnerManualResumeAuthorizationConsumptionRoute(request, env, ctx?.access);
     if (ownerManualResumeAuthorizationConsumptionResponse) {
       return ownerManualResumeAuthorizationConsumptionResponse;
+    }
+
+    const ownerManualResumeAuthorizationInspectionResponse =
+      await handleOwnerManualResumeAuthorizationInspectionRoute(request, env, ctx?.access);
+    if (ownerManualResumeAuthorizationInspectionResponse) {
+      return ownerManualResumeAuthorizationInspectionResponse;
     }
 
     const ownerManualResumeCommitResponse =
