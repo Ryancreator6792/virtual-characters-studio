@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import { createOwnerManualResumeInspectionFingerprint } from "../src/agents/owner-manual-resume-inspection-fingerprint.js";
+
+function inspection() {
+  return {
+    taskId: 9,
+    observedAt: "2026-12-28T08:00:00.000Z",
+    safeToResume: false,
+    executionInvoked: false,
+    task: {
+      agentRole: "system_observer",
+      taskType: "system_health_check",
+      status: "failed",
+      recoveryState: "awaiting_reconciliation",
+      leaseGeneration: 2,
+      recoveryTransitionId: null,
+      attempts: 1,
+      updatedAt: "2026-12-28T07:59:00.000Z",
+      lease: { hasToken: false, active: false, expiresAt: null },
+      checkpoint: {
+        present: true, valid: true, stageKey: "observer-snapshot",
+        stageVersion: "1", digest: "a".repeat(64)
+      }
+    },
+    executionPolicy: {
+      registryVersion: "agents-v1", resumePolicyVersion: "1.0.0",
+      agentEnabled: true, agentMaxRetries: 1, maxAttempts: 2,
+      durableExecutorAllowed: true, restartSafeWithoutCheckpoint: true,
+      checkpointResumeEnabled: false
+    },
+    evidence: {
+      verified: true, effectCount: 1, issues: [],
+      effects: [{
+        effectId: 3, state: "not_applied", operationType: "observer.read",
+        attemptGeneration: 1, lastLeaseGeneration: 1,
+        createdAt: "2026-12-28T07:58:00.000Z",
+        updatedAt: "2026-12-28T07:59:00.000Z",
+        resolvedAt: "2026-12-28T07:59:00.000Z"
+      }]
+    },
+    reconciliationLease: { present: false, active: false, actorId: null, generation: null, expiresAt: null },
+    approvals: { pendingCount: 0, records: [] },
+    commits: { count: 0, outcomes: [] }
+  };
+}
+
+test("produces a deterministic versioned SHA-256 fingerprint without returning snapshot data", async () => {
+  const snapshot = inspection();
+  const first = await createOwnerManualResumeInspectionFingerprint(snapshot, webcrypto);
+  const second = await createOwnerManualResumeInspectionFingerprint(snapshot, webcrypto);
+  assert.deepEqual(first, second);
+  assert.equal(first.version, "v1");
+  assert.match(first.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(JSON.stringify(first).includes("observer-snapshot"), false);
+  assert.equal(JSON.stringify(first).includes("effectId"), false);
+});
+
+test("binds checkpoint identity, effect state, approvals, and policy provenance", async () => {
+  const base = inspection();
+  const baseHash = await createOwnerManualResumeInspectionFingerprint(base, webcrypto);
+  const changes = [
+    value => { value.task.checkpoint.digest = "b".repeat(64); },
+    value => { value.task.checkpoint.stageVersion = "2"; },
+    value => { value.evidence.effects[0].state = "unknown"; },
+    value => { value.approvals.pendingCount = 1; },
+    value => { value.executionPolicy.resumePolicyVersion = "2.0.0"; },
+    value => { value.commits.count = 1; }
+  ];
+  for (const change of changes) {
+    const mutated = structuredClone(base);
+    change(mutated);
+    const nextHash = await createOwnerManualResumeInspectionFingerprint(mutated, webcrypto);
+    assert.notEqual(nextHash.sha256, baseHash.sha256);
+  }
+});
+
+test("fails closed when the inspection or SHA-256 provider is unavailable", async () => {
+  await assert.rejects(
+    createOwnerManualResumeInspectionFingerprint(null, webcrypto),
+    /valid inspection/
+  );
+  await assert.rejects(
+    createOwnerManualResumeInspectionFingerprint(inspection(), {}),
+    /SHA-256 provider/
+  );
+});
