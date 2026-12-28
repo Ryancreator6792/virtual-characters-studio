@@ -30,7 +30,7 @@ function verifyEffect(effect, events) {
     issues.push(issue("effect_event_history_missing",{effectId:effect.id}));
     return issues;
   }
-  let previousState=null, previousGeneration=effect.attempt_generation;
+  let previousState=null, previousGeneration=effect.attempt_generation, previousCreatedAt=null;
   for (let i=0;i<events.length;i++) {
     const event=events[i], first=i===0;
     if (event.effect_id!==effect.id||event.task_id!==effect.task_id||!validEventId(event.event_id)||
@@ -38,6 +38,9 @@ function verifyEffect(effect, events) {
         event.attempt_generation<effect.attempt_generation||event.attempt_generation<previousGeneration||
         event.event_type!=="effect."+event.to_state) {
       issues.push(issue("effect_event_identity_or_generation_invalid",{effectId:effect.id,eventId:event.event_id??null}));
+    }
+    if (!first&&validTimestamp(previousCreatedAt)&&validTimestamp(event.created_at)&&event.created_at<previousCreatedAt) {
+      issues.push(issue("effect_event_timestamp_regression",{effectId:effect.id,eventId:event.event_id??null}));
     }
     if (first) {
       if (event.from_state!==null||event.to_state!=="prepared"||
@@ -49,6 +52,7 @@ function verifyEffect(effect, events) {
     }
     if (!EFFECT_STATES.has(event.to_state)) issues.push(issue("effect_event_state_invalid",{effectId:effect.id,eventId:event.event_id??null}));
     previousState=event.to_state;
+    previousCreatedAt=event.created_at;
     if (Number.isSafeInteger(event.attempt_generation)) previousGeneration=event.attempt_generation;
   }
   const last=events[events.length-1];

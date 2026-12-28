@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {DatabaseSync} from "node:sqlite";
-import {prepareAgentTaskEffect} from "../src/agents/agent-task-effect-journal-store.js";
+import {prepareAgentTaskEffect,transitionAgentTaskEffect} from "../src/agents/agent-task-effect-journal-store.js";
 import {verifyAgentTaskRecoveryEvidence} from "../src/agents/agent-task-recovery-evidence-integrity.js";
 const token="evidence-integrity-worker-000001", root=new URL("../migrations/agent-queue-durable-recovery-audit-proof-nonprod/",import.meta.url);
 function fixture(){
@@ -155,5 +155,26 @@ test("the latest atomic recovery receipt remains valid when referenced by the ta
   const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
   assert.equal(result.verified,true);
   assert.deepEqual(result.issues,[]);
+ }finally{sqlite.close();}
+});
+
+
+test("effect event timestamps cannot regress across the append-only journal sequence",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  const prepared=await seed(db);
+  const transitioned=await transitionAgentTaskEffect({
+   db,taskId:102,effectId:prepared.effect.id,leaseToken:token,leaseGeneration:4,
+   expectedState:"prepared",nextState:"dispatching",now:"2026-12-22T00:31:00.000Z"
+  });
+  assert.equal(transitioned.transitioned,true);
+  sqlite.exec("DROP TRIGGER agent_task_effect_events_block_update");
+  sqlite.prepare("UPDATE agent_task_effect_events SET created_at=? WHERE effect_id=? AND to_state='dispatching'")
+   .run("2026-12-22T00:29:00.000Z",prepared.effect.id);
+  sqlite.prepare("UPDATE agent_task_effects SET updated_at=? WHERE id=?")
+   .run("2026-12-22T00:29:00.000Z",prepared.effect.id);
+  const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="effect_event_timestamp_regression"&&issue.effectId===prepared.effect.id));
  }finally{sqlite.close();}
 });
