@@ -8,7 +8,12 @@ import { recoverExpiredAgentTaskLease } from "../src/agents/agent-task-lease-sto
 import { runDurableTaskRecoveryPass } from "../src/agents/agent-task-recovery-pass.js";
 
 const now = "2026-12-23T12:00:00.000Z";
-const migration = fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8");
+const migrations = [
+  "0006_durable_agent_task_recovery.sql",
+  "0008_durable_agent_task_effect_journal.sql",
+  "0009_durable_task_recovery_audit.sql",
+  "0010_atomic_recovery_audit_transition.sql"
+].map(name => fs.readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
 
 class Statement {
   constructor(native, sql) { this.native = native; this.sql = sql; this.values = []; }
@@ -40,17 +45,7 @@ function fixture() {
       created_at TEXT DEFAULT CURRENT_TIMESTAMP, started_at TEXT, completed_at TEXT
     );
   `);
-  native.exec(migration);
-  native.exec(`
-    CREATE TABLE agent_task_effects (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL,
-      operation_key TEXT NOT NULL, operation_type TEXT NOT NULL,
-      request_fingerprint TEXT NOT NULL, provider TEXT, provider_operation_id TEXT,
-      attempt_generation INTEGER NOT NULL, last_lease_generation INTEGER NOT NULL,
-      state TEXT NOT NULL, correlation_id TEXT, error_class TEXT,
-      created_at TEXT, updated_at TEXT, resolved_at TEXT
-    );
-  `);
+  for (const migration of migrations) native.exec(migration);
   native.prepare(`
     INSERT INTO agent_tasks (
       agent_role, task_type, input_data, status, priority, attempts, recovery_state,
