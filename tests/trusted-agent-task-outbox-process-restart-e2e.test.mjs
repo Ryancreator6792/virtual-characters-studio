@@ -15,6 +15,7 @@ import { reserveAgentTaskQueueInbox } from "../src/agents/agent-task-queue-inbox
 const migrations = [
   fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8"),
   fs.readFileSync(new URL("../migrations/0007_durable_agent_task_queue_inbox.sql", import.meta.url), "utf8"),
+  fs.readFileSync(new URL("../migrations/0019_monotonic_queue_inbox_heartbeats.sql", import.meta.url), "utf8"),
   fs.readFileSync(new URL("../migrations/0008_durable_agent_task_effect_journal.sql", import.meta.url), "utf8")
 ];
 const initialNow = "2026-12-26T12:00:00.000Z";
