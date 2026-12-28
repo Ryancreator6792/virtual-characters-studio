@@ -165,7 +165,7 @@ function createHandler(db) {
   });
 }
 
-test("runs the real trusted composition and acknowledges a terminal allowlist rejection", async () => {
+test("keeps a queued task retryable after a terminal allowlist denial", async () => {
   const { native, db } = setup();
   const envelope = seedDispatch(native);
   const handler = createHandler(db);
@@ -173,12 +173,12 @@ test("runs the real trusted composition and acknowledges a terminal allowlist re
 
   const result = await handler({ messages: [delivery] });
 
-  assert.deepEqual(result, { received: 1, acknowledged: 1, retried: 0 });
-  assert.deepEqual(delivery.calls, ["ack"]);
+  assert.deepEqual(result, { received: 1, acknowledged: 0, retried: 1 });
+  assert.deepEqual(delivery.calls, [["retry", { delaySeconds: 41 }]]);
   assert.equal(
     native.prepare("SELECT state, outcome FROM agent_task_queue_inbox WHERE event_id = ?")
       .get(envelope.eventId).state,
-    "processed"
+    "processing"
   );
   assert.equal(
     native.prepare("SELECT attempts FROM agent_tasks WHERE id = 1").get().attempts,
@@ -187,7 +187,7 @@ test("runs the real trusted composition and acknowledges a terminal allowlist re
   native.close();
 });
 
-test("deduplicates a redelivered event without invoking the executor twice", async () => {
+test("keeps redelivered non-terminal tasks retryable without claiming a second inbox lease", async () => {
   const { native, db } = setup();
   const envelope = seedDispatch(native);
   const handler = createHandler(db);
@@ -197,8 +197,8 @@ test("deduplicates a redelivered event without invoking the executor twice", asy
   await handler({ messages: [first] });
   const result = await handler({ messages: [duplicate] });
 
-  assert.deepEqual(result, { received: 1, acknowledged: 1, retried: 0 });
-  assert.deepEqual(duplicate.calls, ["ack"]);
+  assert.deepEqual(result, { received: 1, acknowledged: 0, retried: 1 });
+  assert.deepEqual(duplicate.calls, [["retry", { delaySeconds: 41 }]]);
   assert.equal(
     native.prepare("SELECT attempt_count FROM agent_task_queue_inbox WHERE event_id = ?")
       .get(envelope.eventId).attempt_count,
