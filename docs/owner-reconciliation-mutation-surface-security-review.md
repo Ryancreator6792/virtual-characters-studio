@@ -83,6 +83,8 @@ Reject unknown, missing, malformed, oversized, or incorrectly typed fields befor
 - Resolve owner identity only from the Cloudflare Access object supplied by the Worker execution context.
 - Use the existing `resolveOwnerAccessPrincipal` policy and exact `OWNER_ACCESS_EMAIL` match.
 - Never derive identity from request body, query parameters, cookies, or caller-controlled headers.
+- Missing or malformed identity data, a failed Access lookup, and a throwing identity email accessor must fail closed before database access. The shared resolver converts an unreadable email accessor into a controlled `identity_missing` denial instead of propagating the exception.
+- Regression tests prove that caller-controlled identity headers, cookies, and query parameters cannot override the trusted Access principal.
 - The route must not construct or pass an owner principal. The coordinator must independently resolve identity from the trusted Access context.
 - Missing Access context, failed identity lookup, missing owner configuration, and non-owner identity must fail closed before database access.
 
