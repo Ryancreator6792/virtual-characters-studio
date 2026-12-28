@@ -143,7 +143,7 @@ async function seedApprovedUnknownEffect({ sqlite, db }) {
     VALUES (?, 'owner', 102, ?, 'applied', ?, ?, ?, '2099-12-31T23:59:59.000Z', ?)
   `).run(approvalId, prepared.effect.id, operationKey, requestFingerprint, evidenceDigest, fixtureNow);
 
-  return { taskId: 102, effectId: prepared.effect.id, approvalId };
+  return { taskId: 102, effectId: prepared.effect.id, approvalId, resolution: "applied" };
 }
 
 function createRequest(input) {
