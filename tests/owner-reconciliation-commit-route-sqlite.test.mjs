@@ -161,7 +161,7 @@ test("owner reconciliation HTTP route commits through the coordinator and replay
   const { sqlite, db } = createRouteFixture();
   try {
     const input = await seedApprovedUnknownEffect({ sqlite, db });
-    const env = { OWNER_ACCESS_EMAIL: "owner@example.invalid", DB };
+    const env = { OWNER_ACCESS_EMAIL: "owner@example.invalid", DB: db };
 
     const firstResponse = await handleOwnerReconciliationCommitRoute(createRequest(input), env, access);
     const first = await firstResponse.json();
