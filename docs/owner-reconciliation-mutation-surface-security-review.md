@@ -136,7 +136,7 @@ A later task-resumption decision remains a separate capability and approval boun
 1. Missing Access context, Access lookup failure, absent owner configuration, and non-owner identity deny before any D1 call.
 2. Spoofed body identity, query identity, cookies, and caller-controlled identity headers have no effect.
 3. Cross-origin requests, non-POST methods, unsupported content types, malformed JSON, oversized bodies, unknown keys, and invalid identifiers deny before storage access.
-4. Missing, mismatched, expired, revoked, consumed, replayed, or non-canonical legacy approval expiry values deny at both policy and atomic storage boundaries.
+4. Missing, mismatched, expired, revoked, consumed, replayed, or non-canonical legacy approval expiry values deny at policy and every approval-consumption storage boundary, including the isolated approval-store primitive and atomic reconciliation commit. Legacy-row SQLite tests seed malformed values before the additive invariant triggers exist and prove that no approval consumption or audit receipt occurs.
 5. Task, effect, resolution, operation key, request fingerprint, evidence digest, or evidence-chain mismatch denies.
 6. Stale, expired, replaced, or concurrently claimed reconciliation lease denies safely.
 7. Concurrent commits produce one durable resolution and one immutable receipt only.
