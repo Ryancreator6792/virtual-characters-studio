@@ -185,3 +185,11 @@ The next runtime integration change may proceed only when the exact target task 
 - The timestamp comparison and lease update occur in one SQL statement under the event, task, idempotency, state, token, and unexpired-lease fences.
 - The additive migration backfills active reservations from their original receipt timestamp; completed inbox records clear the heartbeat field.
 - A clock rollback or delayed out-of-order heartbeat is rejected without changing lease expiry, heartbeat, token, or attempt count.
+
+
+### Queue acknowledgement requires persisted terminal task state
+
+- A Queue consumer may complete its durable inbox reservation only after the executor reports successful execution or returns a task whose persisted status is `completed` or `failed`.
+- An execution reason alone is not terminal evidence. Authorization denials, missing owner approval, disabled agents, unavailable capabilities, handler gaps, and task-type mismatches can leave the durable task in `queued`.
+- When the task remains non-terminal, the consumer must leave the inbox reservation uncompleted and the Queue message retryable. It must not silently acknowledge the dispatch and strand a queued task.
+- The consumer test matrix covers every known pre-claim denial reason against a queued task and separately verifies that completed/failed task states are acknowledged.
