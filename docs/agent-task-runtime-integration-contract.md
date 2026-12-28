@@ -167,3 +167,11 @@ The next runtime integration change may proceed only when the exact target task 
 - The SQL update checks the existing expiry and proposed expiry atomically with the event, task, idempotency, state, token, and unexpired-lease fences.
 - This prevents delayed or inconsistent heartbeat calculations from shortening a consumer's live reservation and allowing premature duplicate processing.
 - The local SQLite inbox-store test proves shorter renewals are rejected and a subsequent valid extension succeeds.
+
+
+### Outbox retry scheduling boundary
+
+- The dispatcher independently validates the retry timestamp returned by its injected policy.
+- A retry must be scheduled at least one second after the observed transport-failure settlement time and no more than fifteen minutes after it.
+- Past, immediate, invalid, or overlong retry timestamps are rejected; the current outbox lease remains fenced until its normal expiry rather than releasing work into an uncontrolled retry loop.
+- The 15-minute ceiling matches the current bounded Nonprod exponential-backoff policy and is enforced at the shared dispatcher boundary, not only by a caller.
