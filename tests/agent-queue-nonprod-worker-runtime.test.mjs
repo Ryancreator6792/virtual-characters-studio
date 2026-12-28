@@ -9,7 +9,7 @@ const config = JSON.parse(fs.readFileSync(
   "utf8"
 ));
 
-test("dedicated Worker config is isolated to the exact Nonprod D1 and Queue", () => {
+test("dedicated Worker config routes exhausted Nonprod deliveries to an isolated DLQ", () => {
   assert.equal(config.name, "vcs-agent-queue-consumer-nonprod");
   assert.equal(config.main, "src/agents/agent-queue-nonprod-worker.js");
   assert.equal(config.account_id, "a1e4daaab4f7530b73066d440323d390");
@@ -22,7 +22,8 @@ test("dedicated Worker config is isolated to the exact Nonprod D1 and Queue", ()
     queue: "vcs-agent-task-dispatch-nonprod",
     max_batch_size: 10,
     max_batch_timeout: 5,
-    max_retries: 3
+    max_retries: 3,
+    dead_letter_queue: "vcs-agent-task-dispatch-nonprod-dlq"
   }]);
   assert.equal(config.queues.producers, undefined);
   assert.equal(config.routes, undefined);
