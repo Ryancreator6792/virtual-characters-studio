@@ -17,12 +17,13 @@ const migrationNames = [
   "0015_owner_reconciliation_atomic_commit.sql",
   "0016_manual_resume_authorization.sql",
   "0017_manual_resume_audit_invariants.sql",
-  "0018_owner_reconciliation_approval_expiry_invariant.sql"
+  "0018_owner_reconciliation_approval_expiry_invariant.sql",
+  "0019_monotonic_queue_inbox_heartbeats.sql"
 ];
 
 const readSql = async path => readFile(new URL(path, migrationRoot), "utf8");
 
-test("migrations 0006-0018 apply in order and preserve the legacy task baseline", async () => {
+test("migrations 0006-0019 apply in order and preserve the legacy task baseline", async () => {
   const sqlite = new DatabaseSync(":memory:");
   try {
     sqlite.exec("PRAGMA foreign_keys = ON");
@@ -80,6 +81,10 @@ test("migrations 0006-0018 apply in order and preserve the legacy task baseline"
       "PRAGMA table_info(agent_tasks)"
     ).all().map(column => column.name));
     assert.ok(recoveryColumns.has("recovery_transition_id"));
+    const inboxColumns = new Set(sqlite.prepare(
+      "PRAGMA table_info(agent_task_queue_inbox)"
+    ).all().map(column => column.name));
+    assert.ok(inboxColumns.has("heartbeat_at"));
 
     const approvalColumns = new Set(sqlite.prepare(
       "PRAGMA table_info(owner_reconciliation_approvals)"

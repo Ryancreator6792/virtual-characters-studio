@@ -6,6 +6,7 @@ import {
   reserveAgentTaskQueueInbox, renewAgentTaskQueueInbox, completeAgentTaskQueueInbox, loadTrustedAgentTaskDispatch
 } from "../src/agents/agent-task-queue-inbox-store.js";
 const migration = fs.readFileSync(new URL("../migrations/0007_durable_agent_task_queue_inbox.sql", import.meta.url), "utf8");
+const heartbeatMigration = fs.readFileSync(new URL("../migrations/0019_monotonic_queue_inbox_heartbeats.sql", import.meta.url), "utf8");
 const recoveryMigration = fs.readFileSync(new URL("../migrations/0006_durable_agent_task_recovery.sql", import.meta.url), "utf8");
 class Statement {
   constructor(db, sql) { this.db = db; this.sql = sql; this.values = []; }
@@ -19,6 +20,7 @@ function setup() {
   native.exec("PRAGMA foreign_keys=ON; CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY);");
   native.exec(migration);
   native.prepare("INSERT INTO agent_tasks (id) VALUES (12)").run();
+  native.exec(heartbeatMigration);
   return { native, db: new D1Adapter(native) };
 }
 const fixed = value => () => value;
@@ -202,5 +204,77 @@ test("rejects a shorter inbox lease renewal without reducing persisted expiry", 
   assert.equal(finalRow.lease_token, first.leaseToken);
   assert.equal(finalRow.lease_expires_at, "2026-12-19T12:00:07.000Z");
   assert.equal(finalRow.attempt_count, 1);
+  native.close();
+});
+
+
+test("rejects queue inbox heartbeat timestamps that move backward", async () => {
+  const { native, db } = setup();
+  const first = await reserveAgentTaskQueueInbox({
+    db, ...identity, now: "2026-12-19T12:00:02.000Z",
+    leaseMs: 5000, tokenFactory: fixed("a".repeat(48))
+  });
+  assert.equal(first.reserved, true);
+
+  const rolledBack = await renewAgentTaskQueueInbox({
+    db, ...identity, leaseToken: first.leaseToken,
+    now: "2026-12-19T12:00:01.000Z", leaseMs: 10000
+  });
+  assert.equal(rolledBack, false);
+
+  const unchanged = native.prepare(
+    "SELECT heartbeat_at, lease_expires_at, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(identity.eventId);
+  assert.equal(unchanged.heartbeat_at, "2026-12-19T12:00:02.000Z");
+  assert.equal(unchanged.lease_expires_at, "2026-12-19T12:00:07.000Z");
+  assert.equal(unchanged.attempt_count, 1);
+
+  const forward = await renewAgentTaskQueueInbox({
+    db, ...identity, leaseToken: first.leaseToken,
+    now: "2026-12-19T12:00:03.000Z", leaseMs: 10000
+  });
+  assert.equal(forward, true);
+  const renewed = native.prepare(
+    "SELECT heartbeat_at, lease_expires_at FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(identity.eventId);
+  assert.equal(renewed.heartbeat_at, "2026-12-19T12:00:03.000Z");
+  assert.equal(renewed.lease_expires_at, "2026-12-19T12:00:13.000Z");
+  native.close();
+});
+
+test("backfills active inbox heartbeat timestamps from the original receipt time", () => {
+  const native = new DatabaseSync(":memory:");
+  native.exec("PRAGMA foreign_keys=ON; CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY);");
+  native.exec(migration);
+  native.prepare("INSERT INTO agent_tasks (id) VALUES (12)").run();
+  native.prepare(
+    "INSERT INTO agent_task_queue_inbox (event_id, task_id, idempotency_key, state, lease_token, lease_expires_at, attempt_count, received_at) " +
+    "VALUES (?, 12, ?, 'processing', ?, ?, 1, ?)"
+  ).run(identity.eventId, identity.idempotencyKey, "a".repeat(48),
+    "2026-12-19T12:01:00.000Z", "2026-12-19T12:00:00.000Z");
+
+  native.exec(heartbeatMigration);
+  const row = native.prepare(
+    "SELECT heartbeat_at FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(identity.eventId);
+  assert.equal(row.heartbeat_at, "2026-12-19T12:00:00.000Z");
+  native.close();
+});
+
+test("clears inbox heartbeat metadata when the reservation is completed", async () => {
+  const { native, db } = setup();
+  const claim = await reserveAgentTaskQueueInbox({
+    db, ...identity, now: "2026-12-19T12:00:00.000Z",
+    tokenFactory: fixed("a".repeat(48))
+  });
+  assert.equal(await completeAgentTaskQueueInbox({
+    db, ...identity, leaseToken: claim.leaseToken,
+    outcome: "executed", now: "2026-12-19T12:00:01.000Z"
+  }), true);
+  const row = native.prepare(
+    "SELECT state, heartbeat_at FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(identity.eventId);
+  assert.equal(row.state, "processed");
+  assert.equal(row.heartbeat_at, null);
   native.close();
 });

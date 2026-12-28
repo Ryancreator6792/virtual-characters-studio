@@ -7,20 +7,24 @@ const read = path => readFile(new URL(path, import.meta.url), "utf8");
 const baseline = await read("./../migrations/agent-queue-nonprod/0000_create_agent_task_legacy_baseline.sql");
 const migration6 = await read("./../migrations/agent-queue-nonprod/0006_durable_agent_task_recovery.sql");
 const migration7 = await read("./../migrations/agent-queue-nonprod/0007_durable_agent_task_queue_inbox.sql");
+const migration8 = await read("./../migrations/agent-queue-nonprod/0008_monotonic_queue_inbox_heartbeats.sql");
 const canonical6 = await read("./../migrations/0006_durable_agent_task_recovery.sql");
 const canonical7 = await read("./../migrations/0007_durable_agent_task_queue_inbox.sql");
+const canonical19 = await read("./../migrations/0019_monotonic_queue_inbox_heartbeats.sql");
 
 test("Nonprod schema migration copies remain byte-identical to canonical migrations", () => {
   assert.equal(migration6, canonical6);
   assert.equal(migration7, canonical7);
+  assert.equal(migration8, canonical19);
 });
 
-test("fresh isolated baseline upgrades through migrations 0006 and 0007", () => {
+test("fresh isolated baseline upgrades through migrations 0006 to 0008", () => {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(baseline);
   db.exec(migration6);
   db.exec(migration7);
+  db.exec(migration8);
 
   const rows = db.prepare(`
     SELECT id, status, output_data, error_message, recovery_state, lease_generation,
@@ -48,6 +52,8 @@ test("fresh isolated baseline upgrades through migrations 0006 and 0007", () => 
     "agent_task_events_block_update", "agent_task_events_block_delete"
   ]) assert.ok(names.has(name), `Missing schema object: ${name}`);
 
+  const inboxColumns = new Set(db.prepare("PRAGMA table_info(agent_task_queue_inbox)").all().map(column => column.name));
+  assert.ok(inboxColumns.has("heartbeat_at"));
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   db.prepare("INSERT INTO agent_task_events (event_id, task_id, event_type, lease_generation) VALUES (?, ?, ?, ?)").run(
     "event-fixture-0001", 101, "fixture", 0

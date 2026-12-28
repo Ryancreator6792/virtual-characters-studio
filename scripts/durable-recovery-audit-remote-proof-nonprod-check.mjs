@@ -87,6 +87,10 @@ if (mode === "preflight") {
   assert.match(transitionIndex[0].sql, /CREATE UNIQUE INDEX/i);
   assert.match(transitionIndex[0].sql, /WHERE recovery_transition_id IS NOT NULL/i);
 
+  const inboxColumns = await query("PRAGMA table_info(agent_task_queue_inbox)");
+  assert.ok(inboxColumns.some(column => column.name === "heartbeat_at"),
+    "Queue inbox heartbeat_at column is missing");
+
   const auditColumns = await query("PRAGMA table_info(agent_task_recovery_audit)");
   assert.deepEqual(auditColumns.map(column => column.name).sort(), [
     "agent_id", "created_at", "decision", "event_id", "observed_at",
@@ -103,10 +107,11 @@ if (mode === "preflight") {
     "0007_durable_agent_task_queue_inbox.sql",
     "0008_durable_agent_task_effect_journal.sql",
     "0009_durable_task_recovery_audit.sql",
-    "0010_atomic_recovery_audit_transition.sql"
+    "0010_atomic_recovery_audit_transition.sql",
+    "0011_monotonic_queue_inbox_heartbeats.sql"
   ]);
 
   const fk = await query("PRAGMA foreign_key_check");
   assert.equal(fk.length, 0, "Foreign-key check failed");
-  console.log("Remote verification passed: migration ledger 0000/0006-0010, four baseline rows preserved, all expected objects/columns present, audit table empty, foreign keys clean.");
+  console.log("Remote verification passed: migration ledger 0000/0006-0011, four baseline rows preserved, all expected objects/columns present, audit table empty, foreign keys clean.");
 }

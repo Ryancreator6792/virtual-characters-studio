@@ -175,3 +175,12 @@ The next runtime integration change may proceed only when the exact target task 
 - A retry must be scheduled at least one second after the observed transport-failure settlement time and no more than fifteen minutes after it.
 - Past, immediate, invalid, or overlong retry timestamps are rejected; the current outbox lease remains fenced until its normal expiry rather than releasing work into an uncontrolled retry loop.
 - The 15-minute ceiling matches the current bounded Nonprod exponential-backoff policy and is enforced at the shared dispatcher boundary, not only by a caller.
+
+
+### Monotonic Queue inbox heartbeat timestamps
+
+- Every active inbox reservation persists its latest accepted heartbeat timestamp.
+- A renewal is accepted only when its observed timestamp is equal to or later than the persisted heartbeat timestamp, and its proposed expiry does not shorten the current live expiry.
+- The timestamp comparison and lease update occur in one SQL statement under the event, task, idempotency, state, token, and unexpired-lease fences.
+- The additive migration backfills active reservations from their original receipt timestamp; completed inbox records clear the heartbeat field.
+- A clock rollback or delayed out-of-order heartbeat is rejected without changing lease expiry, heartbeat, token, or attempt count.

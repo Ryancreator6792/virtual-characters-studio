@@ -17,6 +17,10 @@ const recoveryMigration = fs.readFileSync(
 const inboxMigration = fs.readFileSync(
   new URL("../migrations/0007_durable_agent_task_queue_inbox.sql", import.meta.url), "utf8"
 );
+const inboxHeartbeatMigration = fs.readFileSync(
+  new URL("../migrations/0019_monotonic_queue_inbox_heartbeats.sql", import.meta.url),
+  "utf8"
+);
 const effectsMigration = fs.readFileSync(
   new URL("../migrations/0008_durable_agent_task_effect_journal.sql", import.meta.url), "utf8"
 );
@@ -55,6 +59,7 @@ function setup() {
   native.exec(recoveryMigration);
   native.exec(inboxMigration);
   native.exec(effectsMigration);
+  native.exec(inboxHeartbeatMigration);
   native.prepare(`
     INSERT INTO agent_tasks (
       agent_role, task_type, input_data, status, priority, attempts, recovery_state
