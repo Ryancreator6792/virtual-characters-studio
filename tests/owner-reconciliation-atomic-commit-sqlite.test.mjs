@@ -371,3 +371,35 @@ test("committed receipt replay requires the exact original evidence tuple", asyn
     fixture.cleanup();
   }
 });
+
+
+test("atomic commit rejects malformed legacy approval expiry values at the storage boundary", async () => {
+  // This fixture intentionally uses the pre-0018 schema so it can represent
+  // rows that were already present before the canonical-expiry triggers.
+  const malformedExpiries = [
+    "2026-12-22T14:05:00+00:00",
+    "2026-02-30T14:05:00.000Z",
+    "2026-12-22T14:05:00Z",
+    "2026-12-22T14:05:00.0000Z",
+    "not-a-date"
+  ];
+  for (const expiresAt of malformedExpiries) {
+    const fixture = createFixture(), { sqlite, db } = fixture.open();
+    try {
+      sqlite.prepare("UPDATE owner_reconciliation_approvals SET expires_at=? WHERE approval_id=?")
+        .run(expiresAt, approval.approvalId);
+
+      const result = await commit({ db, ...args() });
+      assert.equal(result.committed, false, expiresAt);
+      assert.equal(result.replayed, false, expiresAt);
+      assert.equal(result.reason, "approval_or_lease_not_current", expiresAt);
+      assert.equal(sqlite.prepare("SELECT consumed_at FROM owner_reconciliation_approvals").get().consumed_at, null);
+      assert.equal(sqlite.prepare("SELECT consumption_event_id FROM owner_reconciliation_approvals").get().consumption_event_id, null);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_approval_audit").get().n, 0);
+      assert.equal(sqlite.prepare("SELECT state FROM agent_task_effects WHERE id=1").get().state, "unknown");
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agent_task_reconciliation_audit WHERE event_type='effect_resolved'").get().n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_reconciliation_resolution_commits").get().n, 0);
+      assert.equal(sqlite.prepare("SELECT lease_token FROM agent_task_reconciliation_leases WHERE task_id=42").get().lease_token, token);
+    } finally { sqlite.close(); fixture.cleanup(); }
+  }
+});
