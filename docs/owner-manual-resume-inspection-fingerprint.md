@@ -6,8 +6,8 @@ The owner manual-resume preflight returns a versioned SHA-256 fingerprint of the
 
 - Fingerprint version: `v1`
 - Algorithm: SHA-256 over a deterministic JSON projection.
-- Inputs: task identity/state and lease metadata, checkpoint presence/stage/version/digest, execution-policy provenance and retry limits, verified effect identities/states/generations/timestamps, reconciliation lease metadata, approval state, and immutable resolution receipt metadata.
-- Observation timestamps and derived report freshness fields are intentionally excluded from snapshot identity. Freshness is evaluated separately by the eligibility policy.
+- Inputs: task identity/state and lease metadata, checkpoint presence/stage/version/digest, execution-policy provenance and retry limits, verified effect identities/states/generations/timestamps, reconciliation lease metadata, approval records, and immutable resolution receipt metadata.
+- Observation timestamps and derived activity/count flags are intentionally excluded from snapshot identity. Their underlying timestamps and immutable records remain bound; freshness and current activity are evaluated separately by policy and commit-time SQL predicates.
 - The checkpoint body, task payload, provider data, operation keys, approval identifiers, lease credentials, and raw evidence inputs are never returned by the fingerprint helper or preflight response.
 
 The fingerprint is an opaque change detector and audit reference. It is not a signature, authorization token, proof of eligibility, or permission to resume.
@@ -31,4 +31,4 @@ A missing SHA-256 provider, malformed fingerprint, or unavailable inspection fai
 
 ## Validation
 
-Unit tests prove deterministic output, SHA-256 format, privacy minimization, stable identity across observation-time changes, and fingerprint changes when checkpoint digest/stage version, effect state, approval state, policy provenance, or resolution receipt count changes. Authorization issuance tests prove that the persisted digest remains stable across observation-only changes and changes when trusted snapshot state changes. Local D1 integration tests continue to validate atomic authorization consumption, task transition, event/outbox creation, replay, concurrency, and rollback.
+Unit tests prove deterministic output, SHA-256 format, privacy minimization, stable identity across observation-time and derived-flag changes, and fingerprint changes when checkpoint digest/stage version, effect state, approval records, policy provenance, or resolution receipt count changes. Authorization issuance tests prove that the persisted digest remains stable across observation-only changes and changes when trusted snapshot state changes. Local D1 integration tests continue to validate atomic authorization consumption, task transition, event/outbox creation, replay, concurrency, and rollback.
