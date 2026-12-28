@@ -19,7 +19,7 @@ const approval = { approvalId: "approval-commit-1", ownerId: "owner", taskId: 42
   evidenceDigest: evidence, expiresAt: "2026-12-22T14:05:00.000Z", consumedAt: null, revokedAt: null };
 const eventIdFactory = () => "b".repeat(32);
 
-function createFixture({ durable = false, resolution = 'applied' } = {}) {
+function createFixture({ durable = false, resolution = 'applied', approvalExpiresAt = '2026-12-22T14:05:00.000Z' } = {}) {
   // Use an on-disk SQLite file for every fixture so setup and reopened
   // connections always observe the same schema and rows. durable documents
   // the explicit process-restart scenario exercised by its caller.
@@ -76,8 +76,8 @@ function createFixture({ durable = false, resolution = 'applied' } = {}) {
     INSERT INTO owner_reconciliation_approvals
       (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
        request_fingerprint, evidence_digest, expires_at, created_at)
-    VALUES (?, 'owner', 42, 1, ?, 'op-42', ?, ?, '2026-12-22T14:05:00.000Z', ?)
-  `).run(approval.approvalId, resolution, fingerprint, evidence, now);
+    VALUES (?, 'owner', 42, 1, ?, 'op-42', ?, ?, ?, ?)
+  `).run(approval.approvalId, resolution, fingerprint, evidence, approvalExpiresAt, now);
   connection.sqlite.exec(fs.readFileSync(new URL("../migrations/0015_owner_reconciliation_atomic_commit.sql", import.meta.url), "utf8"));
   connection.sqlite.close();
   return {
@@ -384,10 +384,8 @@ test("atomic commit rejects malformed legacy approval expiry values at the stora
     "not-a-date"
   ];
   for (const expiresAt of malformedExpiries) {
-    const fixture = createFixture(), { sqlite, db } = fixture.open();
+    const fixture = createFixture({ approvalExpiresAt: expiresAt }), { sqlite, db } = fixture.open();
     try {
-      sqlite.prepare("UPDATE owner_reconciliation_approvals SET expires_at=? WHERE approval_id=?")
-        .run(expiresAt, approval.approvalId);
 
       const result = await commit({ db, ...args() });
       assert.equal(result.committed, false, expiresAt);
