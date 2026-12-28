@@ -77,7 +77,7 @@ test("migration creates constrained approval storage and append-only audit recei
     assert.throws(() => db.prepare("DELETE FROM owner_reconciliation_approval_audit").run(), /append-only/);
     assert.throws(() => db.prepare("UPDATE owner_reconciliation_approvals SET evidence_digest = ? WHERE approval_id = ?").run("a".repeat(64), grant.approval_id), /identity is immutable/);
     assert.throws(() => db.prepare("UPDATE owner_reconciliation_approvals SET consumed_at = ?, revoked_at = ? WHERE approval_id = ?").run(now, now, grant.approval_id), /CHECK constraint failed/);
-    assert.throws(() => db.prepare("INSERT INTO owner_reconciliation_approvals VALUES ('bad','intruder',42,7,'applied','op','f','e','x',NULL,NULL,'x')").run(), /CHECK constraint failed/);
+    assert.throws(() => db.prepare("INSERT INTO owner_reconciliation_approvals VALUES ('bad','intruder',42,7,'applied','op','f','e','x',NULL,NULL,'x')").run(), /canonical UTC timestamp/);
     for (const [index, expiresAt] of [
       "2026-12-22T13:05:00Z",
       "2026-12-22T13:05:00.000+00:00",
