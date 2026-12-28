@@ -6,7 +6,7 @@ on:
     paths:
       - "src/agents/owner-reconciliation-authorization-policy.js"
       - "src/agents/owner-reconciliation-approval-store.js"
-      - "migrations/0014_owner_reconciliation_approval_consumption.sql"
+      - "migrations/0018_owner_reconciliation_approval_expiry_invariant.sql"
       - "tests/owner-reconciliation-authorization-policy.test.mjs"
       - "tests/owner-reconciliation-approval-store-sqlite.test.mjs"
       - "docs/owner-reconciliation-mutation-surface-security-review.md"
@@ -16,7 +16,7 @@ on:
     paths:
       - "src/agents/owner-reconciliation-authorization-policy.js"
       - "src/agents/owner-reconciliation-approval-store.js"
-      - "migrations/0014_owner_reconciliation_approval_consumption.sql"
+      - "migrations/0018_owner_reconciliation_approval_expiry_invariant.sql"
       - "tests/owner-reconciliation-authorization-policy.test.mjs"
       - "tests/owner-reconciliation-approval-store-sqlite.test.mjs"
       - "docs/owner-reconciliation-mutation-surface-security-review.md"
