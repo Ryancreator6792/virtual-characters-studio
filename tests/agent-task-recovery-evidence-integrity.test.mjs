@@ -80,6 +80,26 @@ test("recovery states require their corresponding legacy task status",async()=>{
 });
 
 
+test("ready recovery state requires a processing task",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='ready' WHERE id=102");
+  const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_state_status_mismatch"&&issue.recoveryState==="ready"&&issue.status==="queued"));
+ }finally{sqlite.close();}
+});
+
+test("retry_wait recovery state requires a queued task",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  sqlite.exec("UPDATE agent_tasks SET status='processing',recovery_state='retry_wait' WHERE id=102");
+  const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_state_status_mismatch"&&issue.recoveryState==="retry_wait"&&issue.status==="processing"));
+ }finally{sqlite.close();}
+});
+
 test("unknown persisted task recovery states fail closed even if database constraints were bypassed",async()=>{
  const {sqlite,db}=fixture();
  try{
