@@ -101,6 +101,37 @@ test("policy approval cannot override a changed or revoked durable record", asyn
   }
 });
 
+test("legacy malformed durable expiry values fail closed after a valid policy snapshot", async () => {
+  const malformedExpiries = [
+    "2026-12-22T13:05:00Z",
+    "2026-12-22T13:05:00.000+00:00",
+    "2026-12-22T15:05:00.000+02:00",
+    "2026-02-30T13:05:00.000Z",
+    "2026-12-22T13:05:00.123456Z",
+    "not-a-timestamp"
+  ];
+
+  for (const expiresAt of malformedExpiries) {
+    // The policy snapshot stays canonical and valid; only the durable row is
+    // malformed. This proves SQL independently rejects legacy storage.
+    const { sqlite, db } = fixture({ expiresAt });
+    try {
+      const result = await authorizeAndConsume({ db, ...input() });
+      assert.equal(result.authorized, false);
+      assert.equal(result.consumed, false);
+      assert.equal(result.reason, "approval_not_current_or_tuple_mismatch");
+      assert.equal(sqlite.prepare(
+        "SELECT consumed_at FROM owner_reconciliation_approvals WHERE approval_id=?"
+      ).get(approval.approvalId).consumed_at, null);
+      assert.equal(sqlite.prepare(
+        "SELECT COUNT(*) AS count FROM owner_reconciliation_approval_audit"
+      ).get().count, 0);
+    } finally {
+      sqlite.close();
+    }
+  }
+});
+
 test("simultaneous policy passes yield exactly one consumed approval and one audit receipt", async () => {
   const { sqlite, db } = fixture();
   try {
