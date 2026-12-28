@@ -15,15 +15,6 @@ export async function resolveOwnerAccessPrincipal({
   access,
   expectedEmail
 } = {}) {
-  const configuredEmail = normalizeEmail(expectedEmail);
-  if (!configuredEmail) {
-    return {
-      ok: false,
-      status: 503,
-      reason: "owner_identity_not_configured"
-    };
-  }
-
   let getIdentity;
   try {
     getIdentity = access?.getIdentity;
@@ -39,6 +30,15 @@ export async function resolveOwnerAccessPrincipal({
       ok: false,
       status: 401,
       reason: "access_required"
+    };
+  }
+
+  const configuredEmail = normalizeEmail(expectedEmail);
+  if (!configuredEmail) {
+    return {
+      ok: false,
+      status: 503,
+      reason: "owner_identity_not_configured"
     };
   }
 
