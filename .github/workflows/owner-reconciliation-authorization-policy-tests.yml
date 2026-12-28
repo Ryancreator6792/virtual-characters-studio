@@ -5,13 +5,21 @@ on:
     branches: [main]
     paths:
       - "src/agents/owner-reconciliation-authorization-policy.js"
+      - "src/agents/owner-reconciliation-approval-store.js"
+      - "migrations/0014_owner_reconciliation_approval_consumption.sql"
       - "tests/owner-reconciliation-authorization-policy.test.mjs"
+      - "tests/owner-reconciliation-approval-store-sqlite.test.mjs"
+      - "docs/owner-reconciliation-mutation-surface-security-review.md"
       - ".github/workflows/owner-reconciliation-authorization-policy-tests.yml"
   push:
     branches: [main]
     paths:
       - "src/agents/owner-reconciliation-authorization-policy.js"
+      - "src/agents/owner-reconciliation-approval-store.js"
+      - "migrations/0014_owner_reconciliation_approval_consumption.sql"
       - "tests/owner-reconciliation-authorization-policy.test.mjs"
+      - "tests/owner-reconciliation-approval-store-sqlite.test.mjs"
+      - "docs/owner-reconciliation-mutation-surface-security-review.md"
       - ".github/workflows/owner-reconciliation-authorization-policy-tests.yml"
 
 permissions:
