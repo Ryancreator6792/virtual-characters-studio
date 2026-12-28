@@ -27,9 +27,9 @@ function selectTask(task) {
 }
 
 /**
- * Hash only the bounded predicates consumed by the manual-resume evaluator.
- * The returned digest is safe to expose; the selected values and checkpoint
- * body are never returned by this module.
+ * Hash only the bounded state predicates consumed by the manual-resume
+ * evaluator. Observation time is intentionally excluded so an unchanged
+ * snapshot has the same identity across fresh inspections.
  */
 export async function createOwnerManualResumeInspectionFingerprint(
   inspection,
@@ -47,7 +47,6 @@ export async function createOwnerManualResumeInspectionFingerprint(
   const canonical = {
     version: FINGERPRINT_VERSION,
     taskId: inspection.taskId ?? null,
-    observedAt: inspection.observedAt ?? null,
     safeToResume: inspection.safeToResume ?? null,
     executionInvoked: inspection.executionInvoked ?? null,
     task: selectTask(inspection.task),
