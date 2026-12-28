@@ -21,6 +21,7 @@ Use Cloudflare Access as the identity-aware entry layer for the Owner Companion.
 - The email is not returned to the browser, stored in D1, or included in the Companion session context.
 - Missing Access context, missing identity, provider errors, missing owner configuration, and identity mismatches fail closed.
 - The trusted identity method is invoked with `Reflect.apply` and the Access execution context as its receiver. This avoids dispatch through a mutable `call` property on the function object, which must never be allowed to substitute a caller-controlled identity result.
+- The resolver reads the Access method exactly once, invokes that captured method exactly once with the original Access object as its receiver, and converts throwing method or identity-claim accessors into fail-closed denials. Accessor failures must never trigger a second lookup or fall back to caller-controlled identity data.
 - The Owner Companion session endpoint is read-only. It does not read D1, invoke AI, write records, or execute tasks.
 - The Owner Companion overview endpoint reuses the existing read-only observer, task-queue, and AI-budget data sources. It requires the same verified Access owner identity and never writes to D1, invokes AI, executes tasks, or changes budgets.
 
