@@ -16,12 +16,13 @@ const migrationNames = [
   "0014_owner_reconciliation_approval_consumption.sql",
   "0015_owner_reconciliation_atomic_commit.sql",
   "0016_manual_resume_authorization.sql",
-  "0017_manual_resume_audit_invariants.sql"
+  "0017_manual_resume_audit_invariants.sql",
+  "0018_owner_reconciliation_approval_expiry_invariant.sql"
 ];
 
 const readSql = async path => readFile(new URL(path, migrationRoot), "utf8");
 
-test("migrations 0006-0017 apply in order and preserve the legacy task baseline", async () => {
+test("migrations 0006-0018 apply in order and preserve the legacy task baseline", async () => {
   const sqlite = new DatabaseSync(":memory:");
   try {
     sqlite.exec("PRAGMA foreign_keys = ON");
@@ -84,6 +85,11 @@ test("migrations 0006-0017 apply in order and preserve the legacy task baseline"
       "PRAGMA table_info(owner_reconciliation_approvals)"
     ).all().map(column => column.name));
     assert.ok(approvalColumns.has("consumption_event_id"));
+    const expiryTriggers = new Set(sqlite.prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'trigger'"
+    ).all().map(row => row.name));
+    assert.ok(expiryTriggers.has("owner_reconciliation_approvals_canonical_expiry_insert"));
+    assert.ok(expiryTriggers.has("owner_reconciliation_approvals_canonical_expiry_update"));
 
     const auditEvent = "a".repeat(32);
     const issuedAt = "2026-12-25T10:00:00.000Z";
