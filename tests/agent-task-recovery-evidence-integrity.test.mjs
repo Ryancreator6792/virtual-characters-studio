@@ -191,7 +191,7 @@ test("a stale atomic transition marker cannot be validated by an older audit rec
 test("the latest atomic recovery receipt remains valid when referenced by the task marker",async()=>{
  const {sqlite,db}=fixture();
  try{
-  sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait' WHERE id=102");
+  sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='retry_wait',next_attempt_at='2026-12-22T02:00:00.000Z' WHERE id=102");
   audit(sqlite,"reclaim_ready");
   sqlite.prepare("UPDATE agent_tasks SET recovery_transition_id=? WHERE id=102").run("f".repeat(32));
   const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
