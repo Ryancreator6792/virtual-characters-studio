@@ -173,7 +173,7 @@ test("durable root route requires an idempotency key and replays safely", async 
     DURABLE_AGENT_ROOT_CREATE_ENABLED: "true",
     AI: { async run() { throw new Error("AI must not be called"); } }
   };
-  const makeRequest = (key, topic = "Route story") => new Request("https://example.com/api/agent-tasks", {
+  const makeRequest = (key, topic = "Route story", taskType = "episode_outline_draft", agentId = "scriptwriter") => new Request("https://example.com/api/agent-tasks", {
     method: "POST",
     headers: {
       Authorization: "Bearer route-test-token",
@@ -181,8 +181,8 @@ test("durable root route requires an idempotency key and replays safely", async 
       ...(key === null ? {} : { "Idempotency-Key": key })
     },
     body: JSON.stringify({
-      agentId: "scriptwriter",
-      taskType: "episode_outline_draft",
+      agentId,
+      taskType,
       inputData: { topic }
     })
   });
@@ -190,6 +190,12 @@ test("durable root route requires an idempotency key and replays safely", async 
   const missing = await handleAgentTaskRoute(makeRequest(null), env);
   assert.equal(missing.status, 400);
   assert.equal((await missing.json()).reason, "idempotency_key_required");
+
+  const unsupported = await handleAgentTaskRoute(makeRequest("route-invalid-type", "Invalid", "write_script"), env);
+  assert.equal(unsupported.status, 400);
+
+  const mismatchedAgent = await handleAgentTaskRoute(makeRequest("route-agent-mismatch", "Mismatch", "episode_outline_draft", "production_manager"), env);
+  assert.equal(mismatchedAgent.status, 400);
 
   const first = await handleAgentTaskRoute(makeRequest("route-key-1"), env);
   assert.equal(first.status, 201);
