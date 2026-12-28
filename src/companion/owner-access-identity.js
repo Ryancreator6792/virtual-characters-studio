@@ -15,14 +15,6 @@ export async function resolveOwnerAccessPrincipal({
   access,
   expectedEmail
 } = {}) {
-  if (!access || typeof access.getIdentity !== "function") {
-    return {
-      ok: false,
-      status: 401,
-      reason: "access_required"
-    };
-  }
-
   const configuredEmail = normalizeEmail(expectedEmail);
   if (!configuredEmail) {
     return {
@@ -32,9 +24,27 @@ export async function resolveOwnerAccessPrincipal({
     };
   }
 
+  let getIdentity;
+  try {
+    getIdentity = access?.getIdentity;
+  } catch {
+    return {
+      ok: false,
+      status: 401,
+      reason: "identity_unavailable"
+    };
+  }
+  if (typeof getIdentity !== "function") {
+    return {
+      ok: false,
+      status: 401,
+      reason: "access_required"
+    };
+  }
+
   let identity;
   try {
-    identity = await access.getIdentity();
+    identity = await getIdentity.call(access);
   } catch {
     return {
       ok: false,
