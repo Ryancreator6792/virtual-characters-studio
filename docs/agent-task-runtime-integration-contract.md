@@ -27,6 +27,7 @@ The current baseline is the main branch at the commit from which this document i
 - Every durable attempt begins with `claimAgentTaskWithLease`.
 - Lease tokens and generations remain in trusted server-side execution state. Never return them from APIs, expose them to task handlers, or write them to ordinary logs.
 - Every heartbeat, checkpoint, fan-out, completion, and failure mutation must be fenced by task ID, agent role, lease token, lease generation, and a non-expired lease.
+- Heartbeat and checkpoint timestamps must be monotonic within a lease generation. A delayed or out-of-order request with a timestamp older than the persisted heartbeat is rejected rather than moving the lease's observed progress backward.
 - A stale executor must never overwrite a newer executor's state. A rejected fenced write is a lost-ownership outcome; never fall back to an unfenced legacy write.
 - Lease expiry does not prove that an external provider operation did not happen.
 - Automatic and handler-requested heartbeat renewals share the same fenced renewal path. A renewal that returns `renewed: false` or throws immediately aborts the handler signal; a handler cannot treat a failed manual renewal as a recoverable success.
