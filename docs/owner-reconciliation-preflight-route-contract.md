@@ -41,7 +41,7 @@ sensitive primitives re-check the route boundary.
 - The route is Owner Access protected and returns `Cache-Control: no-store`.
 - Only POST is accepted; authentication occurs before request-body processing.
 - Cross-origin requests and non-JSON content types are rejected.
-- The request body is bounded before JSON parsing.
+- The request body is bounded during streaming and before JSON parsing. The reader cancels immediately when accumulated bytes exceed 1024; it does not first materialize an unbounded request string and then measure it.
 - The preflight is read-only and uses SELECT statements only.
 - A successful preflight remains informational: `commitAllowed` is always false.
 - It does not consume approvals, acquire leases, mutate effects, resume tasks,
