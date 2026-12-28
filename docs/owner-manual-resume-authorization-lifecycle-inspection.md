@@ -16,6 +16,12 @@ Before returning a record, the route verifies that the issued receipt exists exa
 
 Authorization identifiers, audit event identifiers, inspection digests, owner identifiers, task payloads, provider data, raw evidence, approval identifiers, and lease credentials are not returned.
 
+## Database invariants and validation
+
+Migrations 0016 and 0017 establish the authorization lifecycle storage contract. The local SQLite integration suite applies both migrations and verifies that audit receipts cannot be updated or deleted, receipt types cannot be duplicated, lifecycle timestamps must remain strictly inside the authorization validity window, and audit receipts must exactly match persisted state. These checks exercise the database triggers and indexes rather than relying only on mocked route rows.
+
+The Companion contract workflow is configured to run when either migration changes, on both pull requests and pushes to `main`. This keeps schema-level lifecycle guarantees covered by the same integration suite that exercises the read route.
+
 ## Safety boundary
 
 This is a read-only audit view. It does not issue, consume, or revoke authorizations; mutate tasks; create dispatch intent; acquire leases; publish Queue messages; execute handlers; invoke providers; or change budgets. A consumed authorization means only that the one-time authorization was consumed by the separate owner-controlled atomic commit path. It does not prove that task execution or business completion occurred.

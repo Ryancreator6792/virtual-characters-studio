@@ -38,6 +38,7 @@ on:
       - "docs/owner-manual-resume-inspection-fingerprint.md"
       - "docs/fresh-owner-manual-resume-authorization-consumption.md"
       - "migrations/0016_manual_resume_authorization.sql"
+      - "migrations/0017_manual_resume_audit_invariants.sql"
       - "docs/owner-manual-resume-authorization-route.md"
       - "tests/owner-companion-chat-route.test.mjs"
       - "tests/owner-companion-knowledge.test.mjs"
