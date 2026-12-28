@@ -13,7 +13,6 @@ function selectTask(task) {
     updatedAt: task.updatedAt ?? null,
     lease: task.lease ? {
       hasToken: task.lease.hasToken ?? null,
-      active: task.lease.active ?? null,
       expiresAt: task.lease.expiresAt ?? null
     } : null,
     checkpoint: task.checkpoint ? {
@@ -28,8 +27,8 @@ function selectTask(task) {
 
 /**
  * Hash only the bounded state predicates consumed by the manual-resume
- * evaluator. Observation time is intentionally excluded so an unchanged
- * snapshot has the same identity across fresh inspections.
+ * evaluator. Derived activity flags and observation time are intentionally
+ * excluded; their underlying timestamps remain bound in the snapshot.
  */
 export async function createOwnerManualResumeInspectionFingerprint(
   inspection,
@@ -79,7 +78,6 @@ export async function createOwnerManualResumeInspectionFingerprint(
     } : null,
     reconciliationLease: reconciliationLease ? {
       present: reconciliationLease.present ?? null,
-      active: reconciliationLease.active ?? null,
       actorId: reconciliationLease.actorId ?? null,
       generation: reconciliationLease.generation ?? null,
       expiresAt: reconciliationLease.expiresAt ?? null
