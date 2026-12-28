@@ -96,6 +96,17 @@ test("claims one due pending event with a bounded lease and increments attempts"
   native.close();
 });
 
+test("rejects an outbox delivery lease shorter than one second", async () => {
+  const { native, db } = setup();
+  await assert.rejects(
+    () => claimNextAgentTaskOutbox({ db, now: "2026-12-19T10:00:00.000Z", leaseMs: 999, cryptoProvider: fixedCrypto }),
+    /leaseMs must be between 1000 and 300000/
+  );
+  assert.equal(native.prepare("SELECT delivery_state, attempt_count FROM agent_task_outbox").get().delivery_state, "pending");
+  assert.equal(native.prepare("SELECT attempt_count FROM agent_task_outbox").get().attempt_count, 0);
+  native.close();
+});
+
 test("does not claim an event before its available_at time", async () => {
   const { native, db } = setup();
   const claimed = await claimNextAgentTaskOutbox({ db, now: "2026-12-19T09:59:59.000Z", cryptoProvider: fixedCrypto });
@@ -227,7 +238,7 @@ test("dead-letters a non-dispatch outbox event without changing task lifecycle",
 
 test("rejects an oversized lease duration and missing secure randomness", async () => {
   const { native, db } = setup();
-  await assert.rejects(() => claimNextAgentTaskOutbox({ db, leaseMs: 300001, cryptoProvider: fixedCrypto }), /leaseMs is invalid/);
+  await assert.rejects(() => claimNextAgentTaskOutbox({ db, leaseMs: 300001, cryptoProvider: fixedCrypto }), /leaseMs must be between 1000 and 300000/);
   await assert.rejects(() => claimNextAgentTaskOutbox({ db, cryptoProvider: null }), /secure random source/);
   native.close();
 });

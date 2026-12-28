@@ -4,6 +4,9 @@ function timestamp(value, field) {
   return date.toISOString();
 }
 
+const MIN_OUTBOX_LEASE_MS = 1000;
+const MAX_OUTBOX_LEASE_MS = 300000;
+
 function positiveInteger(value, field, max) {
   if (!Number.isSafeInteger(value) || value < 1 || value > max) {
     throw new Error(field + " is invalid.");
@@ -249,7 +252,10 @@ export async function claimNextAgentTaskOutbox({
     throw new Error("A D1 database is required.");
   }
   const nowIso = timestamp(now, "now");
-  const leaseDuration = positiveInteger(leaseMs, "leaseMs", 300_000);
+  if (!Number.isSafeInteger(leaseMs) || leaseMs < MIN_OUTBOX_LEASE_MS || leaseMs > MAX_OUTBOX_LEASE_MS) {
+    throw new Error("leaseMs must be between 1000 and 300000.");
+  }
+  const leaseDuration = leaseMs;
   const attemptsLimit = positiveInteger(maxAttempts, "maxAttempts", 100);
   const leaseToken = createLeaseToken(cryptoProvider);
   const leaseExpiresAt = new Date(Date.parse(nowIso) + leaseDuration).toISOString();
