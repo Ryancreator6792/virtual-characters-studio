@@ -134,6 +134,11 @@ test("returns a bounded read-only policy candidate without granting resume autho
   assert.equal(inspected, true);
   assert.equal(evaluated, true);
   assert.equal(body.preflight.policyEligible, true);
+  assert.equal(body.preflight.snapshotFingerprint.version, "v1");
+  assert.match(body.preflight.snapshotFingerprint.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(body.preflight.checkpoint.present, false);
+  assert.equal(body.preflight.checkpoint.valid, true);
+  assert.equal(body.preflight.policyProvenance.resumePolicyVersion, DURABLE_TASK_RESUME_POLICY_VERSION);
   assert.equal(body.preflight.resumeAuthorized, false);
   assert.equal(body.preflight.authorizationRequired, true);
   assert.equal(body.preflight.atomicCommitRequired, true);
@@ -206,4 +211,21 @@ test("fails closed for unavailable storage, inspection, identity, or malformed p
     evaluateEligibility: async () => ({ policyEligible: true, reason: "unsafe", executionInvoked: true })
   });
   assert.equal(malformedDecision.status, 503);
+});
+
+
+test("fails closed when the inspection fingerprint is malformed or unavailable", async () => {
+  const malformed = await handleOwnerManualResumePreflightRoute(request(), env(), access(), {
+    inspectRecovery: async () => eligibleInspection(),
+    createFingerprint: async () => ({ version: "v1", sha256: "not-a-digest" }),
+    now: () => NOW
+  });
+  assert.equal(malformed.status, 503);
+
+  const unavailable = await handleOwnerManualResumePreflightRoute(request(), env(), access(), {
+    inspectRecovery: async () => eligibleInspection(),
+    createFingerprint: async () => { throw new Error("digest unavailable"); },
+    now: () => NOW
+  });
+  assert.equal(unavailable.status, 503);
 });
