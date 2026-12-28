@@ -58,7 +58,7 @@ a{color:var(--gold);font-size:12px;text-decoration:none;border-bottom:1px solid 
 <header><div class="eyebrow">Virtual Characters Studio · Owner Console</div><h1>Durable Recovery Workspace</h1><p class="subtitle">A consolidated, read-only view of recovery candidates, outbox delivery state, and evidence for an individual task.</p></header>
 <section class="panel">
 <div class="notice"><strong>Inspection only.</strong> This workspace does not resume tasks, issue or consume authorizations, mutate records, publish Queue messages, claim leases, invoke providers, or spend budgets. A recovery candidate is not permission to execute.</div>
-<div class="toolbar"><label for="taskId">Task ID (optional)<input id="taskId" inputmode="numeric" autocomplete="off" placeholder="Inspect a specific task"></label><button id="refresh" type="button">Refresh workspace</button></div>
+<div class="toolbar"><label for="taskId">Task ID (optional)<input id="taskId" inputmode="numeric" autocomplete="off" placeholder="Inspect a specific task"></label><button id="inspect" type="button">Inspect task</button><button id="refresh" type="button">Refresh workspace</button></div>
 <div id="message" class="status" role="status" aria-live="polite">Loading owner-authenticated recovery data…</div>
 </section>
 <section class="panel">
@@ -77,7 +77,7 @@ a{color:var(--gold);font-size:12px;text-decoration:none;border-bottom:1px solid 
 <div id="dispatchCounts" class="grid"></div>
 <div id="dispatchItems" class="candidates"></div>
 </section>
-<section id="inspectionPanel" class="panel hidden" aria-live="polite">
+<section id="inspection" class="panel hidden" aria-live="polite">
 <h2 id="inspectionTitle">Task recovery inspection</h2>
 <div id="inspectionMeta" class="meta"></div>
 <div id="inspectionDetails" class="details"></div>
@@ -154,10 +154,11 @@ async function refreshWorkspace(){
  finally{button.disabled=false;}
 }
 byId("refresh").addEventListener("click",refreshWorkspace);
+byId("inspect").addEventListener("click",()=>inspectTask(byId("taskId").value.trim()));
 byId("taskId").addEventListener("keydown",event=>{if(event.key==="Enter")inspectTask(byId("taskId").value.trim());});
 const requested=new URLSearchParams(window.location.search).get("taskId");
 if(requested!==null){if(validId(requested))byId("taskId").value=requested;else byId("message").textContent="The supplied task ID is invalid.";}
-refreshWorkspace().then(()=>{if(requested!==null&&validId(requested))inspectTask(requested);});
+refreshWorkspace().then(()=>{if(requested!==null){if(validId(requested))inspectTask(requested);else byId("message").textContent="The supplied task ID is invalid.";}});
 </script>
 </body>
 </html>`;
