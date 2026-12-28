@@ -45,7 +45,7 @@ const request = (overrides = {}) => ({
   db: currentDb,
   creatorAgentId: "production_manager",
   agentId: "scriptwriter",
-  taskType: "write_script",
+  taskType: "episode_outline_draft",
   inputData: { topic: "Atomic story", style: "cinematic" },
   idempotencyScope: "owner-admin-api-v1",
   idempotencyKey: "request-0001",
@@ -121,7 +121,7 @@ test("keeps different idempotency scopes isolated", async () => {
 test("rejects an event identity collision without inserting a root task", async () => {
   const { native, db } = setup();
   currentDb = db;
-  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('scriptwriter', 'write_script', '{}')").run();
+  native.prepare("INSERT INTO agent_tasks (agent_role, task_type, input_data) VALUES ('scriptwriter', 'episode_outline_draft', '{}')").run();
   const digest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode("owner-admin-api-v1\u0000request-0001"));
   const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
   const eventId = "task-created-v1-" + hash;
@@ -136,6 +136,32 @@ test("requires D1 batch support and a valid idempotency identity", async () => {
   const { db } = setup();
   await assert.rejects(() => createAtomicIdempotentRootAgentTask({ ...request(), db: { prepare: db.prepare.bind(db) } }), /atomic batch support/);
   await assert.rejects(() => createAtomicIdempotentRootAgentTask(request({ idempotencyKey: "" })), /idempotencyKey is required/);
+});
+
+test("rejects task types outside the durable executor allowlist before writing", async () => {
+  const { native, db } = setup();
+  currentDb = db;
+  await assert.rejects(
+    () => createAtomicIdempotentRootAgentTask(request({ taskType: "write_script" })),
+    /Task type is not enabled for durable execution/
+  );
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
+});
+
+test("rejects an agent that does not match the durable task policy before writing", async () => {
+  const { native, db } = setup();
+  currentDb = db;
+  await assert.rejects(
+    () => createAtomicIdempotentRootAgentTask(request({ agentId: "production_manager" })),
+    /Task type requires agent scriptwriter/
+  );
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_tasks").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_events").get().n, 0);
+  assert.equal(native.prepare("SELECT COUNT(*) AS n FROM agent_task_outbox").get().n, 0);
+  native.close();
 });
 
 test("durable root route requires an idempotency key and replays safely", async () => {
@@ -156,7 +182,7 @@ test("durable root route requires an idempotency key and replays safely", async 
     },
     body: JSON.stringify({
       agentId: "scriptwriter",
-      taskType: "write_script",
+      taskType: "episode_outline_draft",
       inputData: { topic }
     })
   });
