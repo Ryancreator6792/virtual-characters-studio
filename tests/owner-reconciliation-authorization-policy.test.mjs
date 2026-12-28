@@ -59,6 +59,17 @@ test("rejects consumed, revoked, expired, and malformed approvals", () => {
   assert.equal(evaluate(input({ approval: { ...approval, revokedAt: now } })).reason, "approval_revoked");
   assert.equal(evaluate(input({ approval: { ...approval, expiresAt: now } })).reason, "approval_expired_or_invalid");
   assert.equal(evaluate(input({ approval: { ...approval, expiresAt: "invalid" } })).reason, "approval_expired_or_invalid");
+  for (const expiresAt of [
+    "2026-12-22T13:05:00Z",
+    "2026-12-22T13:05:00.000+00:00",
+    "2026-12-22T15:05:00.000+02:00",
+    "2026-12-22",
+    "2026-02-30T13:05:00.000Z",
+    "2026-12-22T13:05:00.123456Z"
+  ]) {
+    assert.equal(evaluate(input({ approval: { ...approval, expiresAt } })).reason,
+      "approval_expired_or_invalid", expiresAt);
+  }
 });
 
 test("does not mutate inputs or claim to consume approval", () => {
