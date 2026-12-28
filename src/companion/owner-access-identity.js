@@ -44,7 +44,10 @@ export async function resolveOwnerAccessPrincipal({
 
   let identity;
   try {
-    identity = await getIdentity.call(access);
+    // Avoid dispatching through the callable's mutable `.call` property.
+// Reflect.apply preserves the Access receiver without consulting properties
+// on the function object itself.
+identity = await Reflect.apply(getIdentity, access, []);
   } catch {
     return {
       ok: false,

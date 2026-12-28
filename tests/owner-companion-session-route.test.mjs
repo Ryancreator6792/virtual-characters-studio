@@ -69,6 +69,27 @@ test("a different Access identity is rejected", async () => {
   assert.equal(result.reason, "owner_identity_mismatch");
 });
 
+test("owner identity cannot be forged by overriding the trusted function call property", async () => {
+  let actualInvocations = 0;
+  const access = {};
+  async function getIdentity() {
+    actualInvocations += 1;
+    assert.equal(this, access);
+    return { email: "attacker@example.com" };
+  }
+  getIdentity.call = async () => ({ email: OWNER_EMAIL });
+  access.getIdentity = getIdentity;
+
+  const result = await resolveOwnerAccessPrincipal({
+    access,
+    expectedEmail: OWNER_EMAIL
+  });
+
+  assert.equal(actualInvocations, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.reason, "owner_identity_mismatch");
+});
 test("missing identity and identity provider errors fail closed", async () => {
   const missing = await resolveOwnerAccessPrincipal({
     access: { async getIdentity() { return {}; } },
