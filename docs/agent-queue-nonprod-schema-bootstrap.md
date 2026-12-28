@@ -12,8 +12,9 @@ The isolated migration directory contains:
 1. `0000_create_agent_task_legacy_baseline.sql`: a synthetic legacy-shaped baseline for `projects`, `characters`, `content`, and `agent_tasks`, with four synthetic task rows.
 2. `0006_durable_agent_task_recovery.sql`: byte-identical copy of the canonical migration.
 3. `0007_durable_agent_task_queue_inbox.sql`: byte-identical copy of the canonical migration.
+4. `0008_monotonic_queue_inbox_heartbeats.sql`: byte-identical copy of canonical migration `0019_monotonic_queue_inbox_heartbeats.sql`, adding monotonic heartbeat evidence to active inbox reservations.
 
-The local test enforces byte equality for migrations 0006 and 0007. It also checks that all four legacy statuses and task values survive, recovery defaults are conservative, append-only triggers work, and foreign keys remain clean.
+The local test enforces byte equality for migrations 0006, 0007, and the monotonic inbox heartbeat migration. It also checks that all four legacy statuses and task values survive, recovery defaults are conservative, append-only triggers work, and foreign keys remain clean.
 
 ## Isolation guarantees
 
@@ -21,7 +22,7 @@ The local test enforces byte equality for migrations 0006 and 0007. It also chec
 - It has no Worker entrypoint, routes, AI binding, R2 binding, Queue producer/consumer binding, or Production resource identifiers.
 - The workflow never deploys a Worker, binds or activates a Queue, publishes messages, creates/deletes Cloudflare resources, or accesses Production.
 - The remote preflight verifies both exact D1 name and UUID and refuses any non-empty application schema before Wrangler can write.
-- Postflight verifies the three expected migration names, four synthetic rows, recovery defaults, inbox/outbox/event tables and indexes, append-only triggers, and foreign-key integrity.
+- Postflight verifies the four expected migration names, four synthetic rows, recovery defaults, inbox/outbox/event tables and indexes, append-only triggers, and foreign-key integrity.
 - The remote job is manual-only on `main` and requires approval through GitHub Environment `vcs-agent-queue-schema-nonprod`.
 
 ## Required one-time GitHub setup
