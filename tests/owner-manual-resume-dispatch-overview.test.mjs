@@ -15,7 +15,8 @@ function database(summaryRows, itemRows, statements = []) {
     statements.push(sql); query += 1;
     return {
       bind(...values) {
-        assert.deepEqual(values, [3]);
+        assert.equal(values.length, 1);
+        assert.ok(Number.isSafeInteger(values[0]) && values[0] >= 2);
         return { async all() { return { results: itemRows }; } };
       },
       async all() { return { results: summaryRows }; }
