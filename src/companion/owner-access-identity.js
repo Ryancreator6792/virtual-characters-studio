@@ -43,7 +43,16 @@ export async function resolveOwnerAccessPrincipal({
     };
   }
 
-  const authenticatedEmail = normalizeEmail(identity?.email);
+  let authenticatedEmail;
+  try {
+    authenticatedEmail = normalizeEmail(identity?.email);
+  } catch {
+    return {
+      ok: false,
+      status: 401,
+      reason: "identity_missing"
+    };
+  }
   if (!authenticatedEmail) {
     return {
       ok: false,
