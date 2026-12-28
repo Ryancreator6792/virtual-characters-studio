@@ -4,7 +4,10 @@ import { getAIBudgetReport } from "../ai/budget-report.js";
 import { getOwnerReconciliationQueue } from "../agents/owner-reconciliation-queue-read-model.js";
 import { scanDurableTaskRecoveryCandidates } from "../agents/agent-task-recovery-candidate-scanner.js";
 import { getOwnerManualResumeDispatchOverview } from "../agents/owner-manual-resume-dispatch-overview.js";
+import { inspectOwnerManualResumeDispatch } from "../agents/owner-manual-resume-dispatch-inspection.js";
 import { resolveOwnerAccessPrincipal } from "./owner-access-identity.js";
+
+const DISPATCH_INSPECTION_PREFIX = "/api/companion/owner/manual-resume-dispatch-inspections/";
 
 function jsonResponse(data, status = 200) {
   return Response.json(data, {
@@ -33,13 +36,12 @@ async function readSection(loader) {
 
 /**
  * Return a read-only operational snapshot to the authenticated Owner Companion.
- * Uses the same operational data sources as the existing owner dashboard.
  * This route never writes to D1, invokes AI, executes tasks, or changes budgets.
  */
 export async function handleOwnerCompanionOverviewRoute(request, env, access) {
   const url = new URL(request.url);
-
-  if (url.pathname !== "/api/companion/owner/overview") {
+  const isDispatchInspection = url.pathname.startsWith(DISPATCH_INSPECTION_PREFIX);
+  if (url.pathname !== "/api/companion/owner/overview" && !isDispatchInspection) {
     return null;
   }
 
@@ -64,6 +66,34 @@ export async function handleOwnerCompanionOverviewRoute(request, env, access) {
     return jsonResponse({
       error: "Operations database is unavailable."
     }, 503);
+  }
+
+  if (isDispatchInspection) {
+    const rawTaskId = url.pathname.slice(DISPATCH_INSPECTION_PREFIX.length);
+    if (!/^[1-9][0-9]{0,15}$/.test(rawTaskId)) {
+      return jsonResponse({ error: "A positive task ID is required." }, 400);
+    }
+    const taskId = Number(rawTaskId);
+    if (!Number.isSafeInteger(taskId)) {
+      return jsonResponse({ error: "A positive task ID is required." }, 400);
+    }
+    try {
+      const inspection = await inspectOwnerManualResumeDispatch({ db: env.DB, taskId });
+      return jsonResponse({
+        success: true,
+        inspection,
+        safety: {
+          ownerAuthenticated: true,
+          readOnly: true,
+          databaseWrites: false,
+          queuePublication: false,
+          taskExecution: false,
+          providerInvocation: false
+        }
+      });
+    } catch {
+      return jsonResponse({ error: "Manual-resume dispatch inspection is currently unavailable." }, 503);
+    }
   }
 
   const [observer, queue, budget, reconciliation, recoveryCandidates, manualResumeDispatch] = await Promise.all([
