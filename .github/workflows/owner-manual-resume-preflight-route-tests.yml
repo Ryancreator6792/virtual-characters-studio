@@ -6,22 +6,28 @@ on:
     paths:
       - "src/companion/owner-manual-resume-preflight-route.js"
       - "src/agents/owner-manual-resume-eligibility-evaluator.js"
+      - "src/agents/owner-manual-resume-inspection-fingerprint.js"
       - "src/entry.js"
       - "tests/owner-manual-resume-preflight-route.test.mjs"
       - "tests/owner-manual-resume-eligibility-evaluator.test.mjs"
+      - "tests/owner-manual-resume-inspection-fingerprint.test.mjs"
       - "docs/owner-manual-resume-preflight-route.md"
       - "docs/owner-manual-resume-eligibility-policy.md"
+      - "docs/owner-manual-resume-inspection-fingerprint.md"
       - ".github/workflows/owner-manual-resume-preflight-route-tests.yml"
   push:
     branches: [main]
     paths:
       - "src/companion/owner-manual-resume-preflight-route.js"
       - "src/agents/owner-manual-resume-eligibility-evaluator.js"
+      - "src/agents/owner-manual-resume-inspection-fingerprint.js"
       - "src/entry.js"
       - "tests/owner-manual-resume-preflight-route.test.mjs"
       - "tests/owner-manual-resume-eligibility-evaluator.test.mjs"
+      - "tests/owner-manual-resume-inspection-fingerprint.test.mjs"
       - "docs/owner-manual-resume-preflight-route.md"
       - "docs/owner-manual-resume-eligibility-policy.md"
+      - "docs/owner-manual-resume-inspection-fingerprint.md"
       - ".github/workflows/owner-manual-resume-preflight-route-tests.yml"
 
 permissions:
@@ -43,5 +49,5 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: Run owner manual-resume preflight route and policy tests
-        run: node --test tests/owner-manual-resume-preflight-route.test.mjs tests/owner-manual-resume-eligibility-evaluator.test.mjs
+      - name: Run owner manual-resume preflight, fingerprint, and policy tests
+        run: node --test tests/owner-manual-resume-preflight-route.test.mjs tests/owner-manual-resume-eligibility-evaluator.test.mjs tests/owner-manual-resume-inspection-fingerprint.test.mjs
