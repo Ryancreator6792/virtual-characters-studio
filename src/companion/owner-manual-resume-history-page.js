@@ -148,6 +148,15 @@ async function loadHistory(){
 }
 byId("load").addEventListener("click",loadHistory);
 byId("taskId").addEventListener("keydown",event=>{if(event.key==="Enter")loadHistory();});
+const requestedTaskId=new URLSearchParams(window.location.search).get("taskId");
+if(requestedTaskId!==null){
+ if(/^[1-9][0-9]{0,14}$/.test(requestedTaskId)&&Number.isSafeInteger(Number(requestedTaskId))){
+  byId("taskId").value=requestedTaskId;
+  loadHistory();
+ }else{
+  byId("message").textContent="The supplied task ID is invalid.";
+ }
+}
 </script>
 </body>
 </html>`;
