@@ -26,9 +26,9 @@ function selectTask(task) {
 }
 
 /**
- * Hash only the bounded state predicates consumed by the manual-resume
- * evaluator. Derived activity flags and observation time are intentionally
- * excluded; their underlying timestamps remain bound in the snapshot.
+ * Hash only bounded state predicates consumed by the manual-resume evaluator.
+ * Observation time and derived activity/count flags are intentionally
+ * excluded; their underlying timestamps and immutable records remain bound.
  */
 export async function createOwnerManualResumeInspectionFingerprint(
   inspection,
@@ -83,7 +83,6 @@ export async function createOwnerManualResumeInspectionFingerprint(
       expiresAt: reconciliationLease.expiresAt ?? null
     } : null,
     approvals: approvals ? {
-      pendingCount: approvals.pendingCount ?? null,
       records: Array.isArray(approvals.records) ? approvals.records.map(item => ({
         approvalId: item?.approvalId ?? null,
         expiresAt: item?.expiresAt ?? null,
