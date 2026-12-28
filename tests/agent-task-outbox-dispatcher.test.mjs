@@ -457,3 +457,34 @@ test("prevents a stale failed publisher from releasing a reclaimed lease for ret
   assert.equal(finalRow.attempt_count, 2);
   native.close();
 });
+
+
+test("keeps the outbox lease fenced when retry policy returns a past timestamp", async () => {
+  const { native, db } = setup();
+  const result = await dispatchNextAgentTaskOutbox({
+    db, now, clock, retryAt: async () => "2026-12-19T09:59:59.999Z",
+    cryptoProvider: fixedCrypto,
+    publish: async () => { throw new Error("transport failure"); }
+  });
+  assert.equal(result.reason, "retry_policy_unavailable");
+  const row = native.prepare("SELECT delivery_state, lease_token, available_at FROM agent_task_outbox").get();
+  assert.equal(row.delivery_state, "delivering");
+  assert.equal(row.lease_token, "09".repeat(24));
+  assert.equal(row.available_at, now);
+  native.close();
+});
+
+test("keeps the outbox lease fenced when retry policy exceeds the 15-minute maximum", async () => {
+  const { native, db } = setup();
+  const result = await dispatchNextAgentTaskOutbox({
+    db, now, clock, retryAt: async () => "2026-12-19T10:15:00.001Z",
+    cryptoProvider: fixedCrypto,
+    publish: async () => { throw new Error("transport failure"); }
+  });
+  assert.equal(result.reason, "retry_policy_unavailable");
+  const row = native.prepare("SELECT delivery_state, lease_token, available_at FROM agent_task_outbox").get();
+  assert.equal(row.delivery_state, "delivering");
+  assert.equal(row.lease_token, "09".repeat(24));
+  assert.equal(row.available_at, now);
+  native.close();
+});
