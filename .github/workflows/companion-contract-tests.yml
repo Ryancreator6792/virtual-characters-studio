@@ -54,6 +54,7 @@ on:
       - "tests/owner-companion-content-draft-route.test.mjs"
       - "tests/owner-companion-content-drafts-page.test.mjs"
       - "tests/owner-companion-audit-history-page.test.mjs"
+      - "tests/owner-companion-manual-resume-history-page.test.mjs"
       - "tests/owner-permission-contracts.test.mjs"
       - "tests/owner-permission-storage-migration.test.mjs"
       - "docs/owner-companion-permission-model.md"
@@ -186,6 +187,8 @@ jobs:
         run: node --experimental-default-type=module tests/owner-companion-content-drafts-page.test.mjs
       - name: Run Owner Companion audit history dashboard tests
         run: node --experimental-default-type=module tests/owner-companion-audit-history-page.test.mjs
+      - name: Run Owner manual-resume history dashboard tests
+        run: node --experimental-default-type=module tests/owner-companion-manual-resume-history-page.test.mjs
       - name: Run Owner Companion permission contract tests
         run: node --experimental-default-type=module tests/owner-permission-contracts.test.mjs
       - name: Run Owner Companion permission storage migration tests

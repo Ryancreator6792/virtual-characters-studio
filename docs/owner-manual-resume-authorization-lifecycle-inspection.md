@@ -8,6 +8,10 @@ The route is protected by the existing Cloudflare Access owner identity resolver
 
 The joined result is bounded to 64 rows. Migration 0017 limits each authorization to at most three receipt types, so a complete 21-record look-ahead can contain at most 63 rows. Reaching the 64-row guard is treated as incomplete evidence and fails closed. Pagination is based on authorization records, not joined receipt rows.
 
+## Owner dashboard
+
+The protected page `GET /api/companion/owner/manual-resume-history` provides a browser view for entering a task ID and loading this inspection endpoint. It displays lifecycle state, issue/expiry/revocation/consumption timestamps, ordered event receipts, observation time, and source provenance. The page is GET-only, uses the existing Cloudflare Access owner identity resolver, and renders server values through DOM `textContent` rather than HTML injection. It does not expose authorization identifiers, audit IDs, digests, or any mutation control.
+
 ## Response contract
 
 Each record reports a derived lifecycle state (`active`, `expired`, `revoked`, or `consumed`), issue/expiry/revocation/consumption timestamps, and the ordered audit event types and timestamps. The response includes an observation timestamp, source provenance, availability status, and explicit read-only safety flags.
@@ -35,3 +39,8 @@ Run:
 - `node --experimental-default-type=module tests/owner-manual-resume-authorization-inspection-route.test.mjs`
 - `node --experimental-default-type=module tests/owner-manual-resume-authorization-inspection-sqlite.test.mjs`
 - The Companion contract workflow
+
+
+## Dashboard validation
+
+Run `node --experimental-default-type=module tests/owner-companion-manual-resume-history-page.test.mjs` to verify owner authentication, GET-only behavior, security headers, read-only endpoint usage, and Worker routing.
