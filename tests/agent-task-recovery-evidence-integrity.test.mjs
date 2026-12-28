@@ -41,3 +41,20 @@ test("matching recovery audit evidence verifies",async()=>{const {sqlite,db}=fix
 test("missing append-only journal events fail closed",async()=>{const {sqlite,db}=fixture();try{const e=await seed(db);sqlite.exec("DROP TRIGGER agent_task_effect_events_block_delete");sqlite.prepare("DELETE FROM agent_task_effect_events WHERE effect_id=?").run(e.effect.id);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="effect_event_history_missing"));}finally{sqlite.close();}});
 test("a regressed event generation fails closed",async()=>{const {sqlite,db}=fixture();try{const e=await seed(db);sqlite.exec("DROP TRIGGER agent_task_effect_events_block_update");sqlite.prepare("UPDATE agent_task_effect_events SET attempt_generation=3 WHERE effect_id=?").run(e.effect.id);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="effect_event_identity_or_generation_invalid"));}finally{sqlite.close();}});
 test("an effect snapshot detached from its final event fails closed",async()=>{const {sqlite,db}=fixture();try{const e=await seed(db);sqlite.exec("DROP TRIGGER agent_task_effects_identity_immutable");sqlite.prepare("UPDATE agent_task_effects SET updated_at='2026-12-22T00:31:00.000Z' WHERE id=?").run(e.effect.id);const r=await verifyAgentTaskRecoveryEvidence({db,taskId:102});assert.equal(r.verified,false);assert.ok(r.issues.some(x=>x.code==="effect_snapshot_does_not_match_event_history"));}finally{sqlite.close();}});
+
+
+test("unknown recovery audit decisions fail closed even when stored outside the schema constraint",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  sqlite.exec("DROP TRIGGER agent_task_recovery_audit_block_update; DROP TRIGGER agent_task_recovery_audit_block_delete; DROP TABLE agent_task_recovery_audit;");
+  sqlite.exec(`CREATE TABLE agent_task_recovery_audit (
+   event_id TEXT PRIMARY KEY NOT NULL, task_id INTEGER NOT NULL REFERENCES agent_tasks(id),
+   agent_id TEXT NOT NULL, stage TEXT NOT NULL, decision TEXT NOT NULL,
+   reason_code TEXT NOT NULL, observed_at TEXT NOT NULL, created_at TEXT NOT NULL
+  );`);
+  sqlite.prepare("INSERT INTO agent_task_recovery_audit (event_id,task_id,agent_id,stage,decision,reason_code,observed_at,created_at) VALUES (?,102,'system_observer','preview','owner_identity_override','unspecified','2026-12-22T01:00:00.000Z','2026-12-22T01:00:00.000Z')").run("b".repeat(32));
+  const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_audit_record_invalid"));
+ }finally{sqlite.close();}
+});
