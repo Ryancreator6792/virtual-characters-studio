@@ -51,6 +51,7 @@ The current baseline is the main branch at the commit from which this document i
 - Every outbox row must retain matching event/task provenance. Child outbox delivery and dead-letter exhaustion must remain blocked until the exact correlated parent task is completed. Missing, malformed, or mismatched parent correlation identities fail closed.
 - A workflow must not create children through legacy `createAgentTask` and separately complete its parent after it has migrated to durable fan-out.
 - Propagate the outbox deduplication key as the downstream delivery idempotency key. Delivery is at-least-once, never claim exactly-once external side effects.
+- Outbox delivery leases must be bounded between 1 second and 5 minutes. Sub-second leases are rejected before any row can be claimed, preventing accidental rapid lease expiry and unnecessary duplicate publication.
 - A duplicate queue message must be deduplicated by a durable inbox record before task execution.
 
 ### Authorization, budgets, and isolation
