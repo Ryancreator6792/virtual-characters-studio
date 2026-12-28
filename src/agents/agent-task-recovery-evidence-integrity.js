@@ -2,7 +2,7 @@ const EFFECT_STATES = new Set(["prepared","dispatching","applied","not_applied",
 const EFFECT_TRANSITIONS = {prepared:new Set(["dispatching","not_applied"]),dispatching:new Set(["applied","not_applied","unknown"]),unknown:new Set(["reconciled_applied","reconciled_not_applied"])};
 const TASK_RECOVERY_STATES = new Set(["legacy","ready","retry_wait","awaiting_reconciliation","dead_letter","cancelled"]);
 const RECOVERY_STATES = new Set(["retry_wait","awaiting_reconciliation","dead_letter"]);
-const RECOVERY_STATUS_BY_STATE = {retry_wait:"queued",awaiting_reconciliation:"failed",dead_letter:"failed"};
+const RECOVERY_STATUS_BY_STATE = {ready:"processing",retry_wait:"queued",awaiting_reconciliation:"failed",dead_letter:"failed"};
 const DECISION_BY_STATE = {retry_wait:"reclaim_ready",awaiting_reconciliation:"awaiting_reconciliation",dead_letter:"dead_letter"};
 const RECOVERY_DECISIONS = new Set(["reclaim_ready","awaiting_reconciliation","dead_letter"]);
 const AUDIT_STAGES = new Set(["dry_run","preview","recover"]);
@@ -71,7 +71,7 @@ function verifyEffect(effect, events) {
 export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
   if (!db||typeof db.prepare!=="function") throw new Error("A read-only database with prepared statements is required.");
   if (!Number.isSafeInteger(taskId)||taskId<1) throw new Error("taskId must be a positive integer.");
-  const task=await db.prepare("SELECT id,agent_role,status,recovery_state,recovery_transition_id FROM agent_tasks WHERE id=? LIMIT 1").bind(taskId).first();
+  const task=await db.prepare("SELECT id,agent_role,status,recovery_state,recovery_transition_id,lease_token,lease_generation,lease_expires_at,next_attempt_at FROM agent_tasks WHERE id=? LIMIT 1").bind(taskId).first();
   if (!task) return {verified:false,taskId,effectCount:0,auditCount:0,issues:[issue("task_not_found")]};
   const taskStateIssues=[];
   if (!TASK_RECOVERY_STATES.has(task.recovery_state)) {
@@ -79,6 +79,15 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
   }
   if (task.recovery_transition_id!=null&&!validEventId(task.recovery_transition_id)) {
     taskStateIssues.push(issue("recovery_transition_id_invalid"));
+  }
+  if (task.recovery_state==="ready" && task.status==="processing" &&
+      (!validText(task.lease_token,128)||task.lease_token.length<16||
+       !Number.isSafeInteger(task.lease_generation)||task.lease_generation<1||
+       !validTimestamp(task.lease_expires_at))) {
+    taskStateIssues.push(issue("recovery_processing_lease_invalid"));
+  }
+  if (task.recovery_state==="retry_wait" && task.status==="queued" && !validTimestamp(task.next_attempt_at)) {
+    taskStateIssues.push(issue("recovery_retry_schedule_invalid"));
   }
   const [effectsResult,auditsResult]=await Promise.all([
     db.prepare("SELECT id,task_id,operation_key,operation_type,request_fingerprint,correlation_id,attempt_generation,last_lease_generation,state,created_at,updated_at,resolved_at FROM agent_task_effects WHERE task_id=? ORDER BY id ASC").bind(taskId).all(),
@@ -112,7 +121,7 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
       issues.push(issue("recovery_audit_record_invalid",{eventId:audit.event_id??null}));
     }
   }
-  if (RECOVERY_STATES.has(task.recovery_state) && task.status!==RECOVERY_STATUS_BY_STATE[task.recovery_state]) {
+  if (Object.hasOwn(RECOVERY_STATUS_BY_STATE,task.recovery_state) && task.status!==RECOVERY_STATUS_BY_STATE[task.recovery_state]) {
     issues.push(issue("recovery_state_status_mismatch",{recoveryState:task.recovery_state,status:task.status}));
   }
   const latestRecoveryAudit=[...audits].reverse().find(a=>a.stage==="recover");
