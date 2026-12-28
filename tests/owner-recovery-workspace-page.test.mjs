@@ -86,7 +86,7 @@ test("workspace client references existing DOM elements and parses as valid Java
   const referencedIds = [...new Set([...html.matchAll(/byId\("([^"]+)"\)/g)].map(match => match[1]))];
   const missingIds = referencedIds.filter(id => !declaredIds.has(id));
   assert.deepEqual(missingIds, []);
-  const script = html.match(/<script>([\s\S]*?)<\/script>/);
+  const script = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/i);
   assert.ok(script, "workspace client script must be present");
   assert.doesNotThrow(() => new vm.Script(script[1]), "workspace client script must parse");
   assert.match(script[1], /byId\("inspection"\)/);
