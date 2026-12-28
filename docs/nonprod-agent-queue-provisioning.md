@@ -40,6 +40,20 @@ After this change is merged to `main`:
 4. Review the resulting D1 UUID and Queue ID in the workflow summary/log.
 5. Revoke the one-time Cloudflare provisioning token.
 
-## Next integration gate
+## Dead-letter delivery protection
 
-Resource creation alone does not activate Queue processing. A separate reviewed change must add the dedicated Nonprod Worker configuration, bind only this D1 and Queue, apply the required schema to this empty D1, and run controlled end-to-end tests. The production Worker, production D1, and Production deployment remain out of scope.
+The dedicated Nonprod consumer configuration routes messages that exhaust the configured three delivery retries to:
+
+`vcs-agent-task-dispatch-nonprod-dlq`
+
+Cloudflare creates the DLQ automatically when the consumer configuration is deployed if the queue does not already exist. Cloudflare creates it in the same jurisdiction as the source queue. The DLQ is intentionally not attached to an automatic consumer: messages remain quarantined for operator inspection instead of being silently acknowledged or replayed without checking the durable task, inbox, and outbox state.
+
+This is a bounded recovery buffer, not permanent storage. Cloudflare documents four days of retention for an unconsumed DLQ on the standard retention setting; Workers Free accounts have a 24-hour maximum. Inspect and preserve DLQ evidence before the account's retention window expires. Never blindly replay a DLQ message: first verify its event/task identity and persisted D1 state, then use an approved recovery path that preserves idempotency.
+
+## Deployment and verification
+
+The dedicated Nonprod consumer deployment workflow is triggered when its reviewed configuration, entrypoint, runtime test, or deployment workflow changes on `main`. The job remains restricted to the `vcs-agent-queue-smoke-nonprod` GitHub environment and requires the existing `CLOUDFLARE_NONPROD_CONSUMER_DEPLOY_TOKEN` secret. It deploys only `wrangler.agent-queue-nonprod-worker.jsonc`; it does not deploy the public VCS Worker or Production resources.
+
+After deployment, verify in Cloudflare that the consumer for `vcs-agent-task-dispatch-nonprod` reports the exact DLQ name and that the DLQ exists in the same jurisdiction. Run the controlled Nonprod smoke workflow only after the consumer and D1 schema have been verified.
+
+The production Worker, production D1, and Production deployment remain out of scope.
