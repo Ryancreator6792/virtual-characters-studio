@@ -199,3 +199,44 @@ test("owner reconciliation HTTP route commits through the coordinator and replay
     sqlite.close();
   }
 });
+
+
+test("concurrent owner HTTP submissions produce at most one durable reconciliation commit", async () => {
+  const { sqlite, db } = createRouteFixture();
+  try {
+    const input = await seedApprovedUnknownEffect({ sqlite, db });
+    const env = { OWNER_ACCESS_EMAIL: "owner@example.invalid", DB: db };
+
+    const responses = await Promise.all([
+      handleOwnerReconciliationCommitRoute(createRequest(input), env, access),
+      handleOwnerReconciliationCommitRoute(createRequest(input), env, access)
+    ]);
+    const results = await Promise.all(responses.map(async response => ({
+      status: response.status,
+      body: await response.json()
+    })));
+
+    const successes = results.filter(result => result.status === 200);
+    assert.equal(successes.length >= 1, true, JSON.stringify(results));
+    assert.equal(successes.filter(result => result.body.commit?.replayed === false).length, 1);
+    assert.equal(successes.filter(result => result.body.commit?.replayed === true).length <= 1, true);
+    assert.equal(results.every(result => result.status === 200 || result.status === 409), true,
+      JSON.stringify(results));
+    for (const rejected of results.filter(result => result.status === 409)) {
+      assert.equal(rejected.body.safety.mutationPerformed, false);
+      assert.equal(rejected.body.safety.taskResumed, false);
+      assert.equal(rejected.body.safety.retryScheduled, false);
+      assert.equal(rejected.body.safety.queuePublished, false);
+      assert.equal(rejected.body.safety.providerInvoked, false);
+    }
+
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM owner_reconciliation_resolution_commits").get().count, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit WHERE event_type = 'effect_resolved'").get().count, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_reconciliation_audit WHERE event_type = 'lease_claimed'").get().count, 1);
+    assert.equal(sqlite.prepare("SELECT consumed_at FROM owner_reconciliation_approvals WHERE approval_id = ?").get(input.approvalId).consumed_at !== null, true);
+    assert.equal(sqlite.prepare("SELECT status, recovery_state FROM agent_tasks WHERE id = ?").get(input.taskId).status, "failed");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agent_task_outbox").get().count, 0);
+  } finally {
+    sqlite.close();
+  }
+});
