@@ -4,13 +4,17 @@
 
 `GET /api/companion/owner/manual-resume-authorization-inspections/{taskId}`
 
-The route is protected by the existing Cloudflare Access owner identity resolver. It reads authorization records and their append-only audit events for one task, with a bounded result window of 20 authorization records and a 101-row SQL look-ahead.
+The route is protected by the existing Cloudflare Access owner identity resolver. It first selects at most 21 authorization records for the requested task, ordered by issue time and authorization identity, then joins the immutable audit receipts for those records. The displayed page contains at most 20 authorizations.
+
+The joined result is bounded to 64 rows. Migration 0017 limits each authorization to at most three receipt types, so a complete 21-record look-ahead can contain at most 63 rows. Reaching the 64-row guard is treated as incomplete evidence and fails closed. Pagination is based on authorization records, not joined receipt rows.
 
 ## Response contract
 
 Each record reports a derived lifecycle state (`active`, `expired`, `revoked`, or `consumed`), issue/expiry/revocation/consumption timestamps, and the ordered audit event types and timestamps. The response includes an observation timestamp, source provenance, availability status, and explicit read-only safety flags.
 
-Authorization identifiers, audit event identifiers, inspection digests, owner identifiers, task payloads, provider data, raw evidence, approval identifiers, and lease credentials are not returned. Malformed rows or unavailable storage fail closed with an unavailable response; no partial history is presented as complete.
+Before returning a record, the route verifies that the issued receipt exists exactly once and matches the persisted issue timestamp. Revocation/consumption receipts must exactly match their persisted lifecycle timestamps. Audit owner, task, and inspection digest must match the parent authorization. Duplicate, missing, contradictory, malformed, or over-bound receipt history makes the entire response unavailable; partial history is never presented as complete.
+
+Authorization identifiers, audit event identifiers, inspection digests, owner identifiers, task payloads, provider data, raw evidence, approval identifiers, and lease credentials are not returned.
 
 ## Safety boundary
 
@@ -20,4 +24,8 @@ No schema migration, remote D1 operation, secret change, Queue/Cron activation, 
 
 ## Validation
 
-Run `node --experimental-default-type=module tests/owner-manual-resume-authorization-inspection-route.test.mjs` and the Companion contract workflow.
+Run:
+
+- `node --experimental-default-type=module tests/owner-manual-resume-authorization-inspection-route.test.mjs`
+- `node --experimental-default-type=module tests/owner-manual-resume-authorization-inspection-sqlite.test.mjs`
+- The Companion contract workflow

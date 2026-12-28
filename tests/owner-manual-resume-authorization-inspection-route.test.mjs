@@ -5,11 +5,45 @@ import worker from "../src/entry.js";
 
 const OWNER_EMAIL = "owner@example.com";
 const PREFIX = "/api/companion/owner/manual-resume-authorization-inspections/";
+const DIGEST = "a".repeat(64);
 function request({ taskId = 73, method = "GET" } = {}) {
   return new Request("https://vcs.example.workers.dev" + PREFIX + taskId, { method });
 }
 function access(email = OWNER_EMAIL) {
   return { async getIdentity() { return { email }; } };
+}
+function authRow({
+  authorizationId = "secret-authorization-id-0001",
+  issuedAt = "2026-12-28T08:00:00.000Z",
+  expiresAt = "2026-12-28T08:15:00.000Z",
+  revokedAt = null,
+  consumedAt = null,
+  eventType = "issued",
+  eventAt = issuedAt,
+  eventId = "secret-audit-event-0001",
+  ownerId = "owner",
+  taskId = 73,
+  digest = DIGEST,
+  auditOwnerId = ownerId,
+  auditTaskId = taskId,
+  auditDigest = digest
+} = {}) {
+  return {
+    authorization_id: authorizationId,
+    owner_id: ownerId,
+    task_id: taskId,
+    inspection_digest: digest,
+    issued_at: issuedAt,
+    expires_at: expiresAt,
+    revoked_at: revokedAt,
+    consumed_at: consumedAt,
+    audit_event_id: eventId,
+    audit_owner_id: auditOwnerId,
+    audit_task_id: auditTaskId,
+    audit_inspection_digest: auditDigest,
+    event_type: eventType,
+    event_at: eventAt
+  };
 }
 function dbMock(rows = []) {
   const calls = [];
@@ -59,26 +93,15 @@ test("inspection route is GET-only and rejects malformed task IDs", async () => 
   }
 });
 
-test("inspection returns bounded privacy-minimized lifecycle history without side effects", async () => {
+test("inspection returns complete privacy-minimized lifecycle history without side effects", async () => {
   const DB = dbMock([
-    {
-      authorization_id: "secret-authorization-id-0001",
-      issued_at: "2026-12-28T08:00:00.000Z",
-      expires_at: "2026-12-28T08:15:00.000Z",
-      revoked_at: null,
-      consumed_at: "2026-12-28T08:03:00.000Z",
-      event_type: "issued",
-      event_at: "2026-12-28T08:00:00.000Z"
-    },
-    {
-      authorization_id: "secret-authorization-id-0001",
-      issued_at: "2026-12-28T08:00:00.000Z",
-      expires_at: "2026-12-28T08:15:00.000Z",
-      revoked_at: null,
-      consumed_at: "2026-12-28T08:03:00.000Z",
-      event_type: "consumed",
-      event_at: "2026-12-28T08:03:00.000Z"
-    }
+    authRow({ consumedAt: "2026-12-28T08:03:00.000Z" }),
+    authRow({
+      eventType: "consumed",
+      eventAt: "2026-12-28T08:03:00.000Z",
+      consumedAt: "2026-12-28T08:03:00.000Z",
+      eventId: "secret-audit-event-0002"
+    })
   ]);
   const response = await handleOwnerManualResumeAuthorizationInspectionRoute(
     request(), env(DB), access()
@@ -94,11 +117,100 @@ test("inspection returns bounded privacy-minimized lifecycle history without sid
   ]);
   assert.equal(JSON.stringify(body).includes("secret-authorization-id"), false);
   assert.equal(JSON.stringify(body).includes("inspection_digest"), false);
+  assert.equal(JSON.stringify(body).includes("secret-audit-event"), false);
   assert.equal(body.safety.readOnly, true);
   assert.equal(body.safety.authorizationConsumed, false);
   assert.equal(DB.calls.length, 1);
   assert.equal(DB.calls[0].values[0], 73);
-  assert.equal(DB.calls[0].values[1], 101);
+  assert.equal(DB.calls[0].values[1], 21);
+  assert.equal(DB.calls[0].values[2], 64);
+  assert.match(DB.calls[0].sql, /WITH selected_authorizations AS/);
+  assert.match(DB.calls[0].sql, /ORDER BY issued_at DESC, authorization_id DESC/);
+});
+
+test("inspection paginates by authorization records rather than joined receipt rows", async () => {
+  const rows = [];
+  for (let index = 0; index < 21; index += 1) {
+    const suffix = String(index).padStart(4, "0");
+    rows.push(authRow({
+      authorizationId: "secret-authorization-id-" + suffix,
+      eventId: "secret-audit-event-" + suffix,
+      issuedAt: new Date(Date.parse("2026-12-28T08:00:00.000Z") + index * 1000).toISOString(),
+      expiresAt: new Date(Date.parse("2026-12-28T08:15:00.000Z") + index * 1000).toISOString()
+    }));
+  }
+  rows.reverse();
+  const response = await handleOwnerManualResumeAuthorizationInspectionRoute(
+    request(), env(dbMock(rows)), access()
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.authorizations.length, 20);
+  assert.equal(body.hasMore, true);
+  assert.equal(body.authorizations[0].issuedAt, rows[0].issued_at);
+  assert.equal(body.authorizations[19].issuedAt, rows[19].issued_at);
+});
+
+test("inspection fails closed when issued receipt is missing", async () => {
+  const response = await handleOwnerManualResumeAuthorizationInspectionRoute(
+    request(), env(dbMock([{
+      ...authRow(),
+      audit_event_id: null,
+      audit_owner_id: null,
+      audit_task_id: null,
+      audit_inspection_digest: null,
+      event_type: null,
+      event_at: null
+    }])), access()
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual((await response.json()).authorizations, []);
+});
+
+test("inspection fails closed on mismatched or duplicate audit receipts", async () => {
+  const cases = [
+    [authRow({ auditOwnerId: "other" })],
+    [authRow({ auditTaskId: 74 })],
+    [authRow({ auditDigest: "b".repeat(64) })],
+    [
+      authRow(),
+      authRow({ eventId: "secret-audit-event-0002" })
+    ],
+    [
+      authRow(),
+      authRow({
+        eventType: "consumed",
+        eventAt: "2026-12-28T08:03:00.000Z",
+        consumedAt: "2026-12-28T08:03:00.000Z",
+        eventId: "secret-audit-event-0002"
+      }),
+      authRow({
+        eventType: "revoked",
+        eventAt: "2026-12-28T08:04:00.000Z",
+        revokedAt: "2026-12-28T08:04:00.000Z",
+        eventId: "secret-audit-event-0003"
+      })
+    ]
+  ];
+  for (const rows of cases) {
+    const response = await handleOwnerManualResumeAuthorizationInspectionRoute(
+      request(), env(dbMock(rows)), access()
+    );
+    assert.equal(response.status, 503);
+    assert.deepEqual((await response.json()).authorizations, []);
+  }
+});
+
+test("inspection fails closed when bounded join look-ahead is exceeded", async () => {
+  const rows = Array.from({ length: 64 }, (_, index) => authRow({
+    authorizationId: "secret-authorization-id-" + String(index).padStart(4, "0"),
+    eventId: "secret-audit-event-" + String(index).padStart(4, "0")
+  }));
+  const response = await handleOwnerManualResumeAuthorizationInspectionRoute(
+    request(), env(dbMock(rows)), access()
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual((await response.json()).authorizations, []);
 });
 
 test("inspection reports unavailable storage and malformed rows fail closed", async () => {
