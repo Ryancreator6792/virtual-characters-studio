@@ -13,7 +13,7 @@ function createEnv() {
     DB: {
       calls: [],
       prepare(sql) {
-        this.calls.push(sql.trim().replace(/\s+/g, " "));
+        this.calls.push(sql.trim().replace(/\\s+/g, " "));
         return {
           bind() {
             return {
@@ -43,6 +43,19 @@ function request(body = validBody, overrides = {}) {
     method,
     headers,
     body: method === "GET" ? undefined : (overrides.rawBody ?? JSON.stringify(body))
+  });
+}
+
+function streamingRequest(stream, headers = {}) {
+  return new Request(path, {
+    method: "POST",
+    headers: new Headers({
+      Origin: "https://vcs.example",
+      "Content-Type": "application/json",
+      ...headers
+    }),
+    body: stream,
+    duplex: "half"
   });
 }
 
@@ -77,11 +90,44 @@ test("route requires JSON content type before reading or querying database", asy
   assert.equal(env.DB.calls.length, 0);
 });
 
-test("route rejects oversized bodies before querying database", async () => {
+test("route cancels an oversized streamed body as soon as the byte limit is crossed", async () => {
   const env = createEnv();
-  const response = await handle(request(undefined, { rawBody: " ".repeat(1025) }), env, access);
+  let cancelled = false;
+  let pulled = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      pulled += 1;
+      controller.enqueue(new Uint8Array(1025));
+    },
+    cancel() {
+      cancelled = true;
+    }
+  });
+  const response = await handle(streamingRequest(stream), env, access);
   assert.equal(response.status, 413);
+  assert.equal(cancelled, true);
+  assert.equal(pulled, 1);
   assert.equal(env.DB.calls.length, 0);
+});
+
+test("route accepts a valid JSON body split across stream chunks", async () => {
+  const env = createEnv();
+  const encoded = new TextEncoder().encode(JSON.stringify(validBody));
+  const split = Math.floor(encoded.byteLength / 2);
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoded.slice(0, split));
+      controller.enqueue(encoded.slice(split));
+      controller.close();
+    }
+  });
+  const response = await handle(streamingRequest(stream), env, access);
+  const data = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(data.success, true);
+  assert.equal(data.safety.readOnly, true);
+  assert.equal(env.DB.calls.length > 0, true);
+  assert.equal(env.DB.calls.every(sql => sql.startsWith("SELECT")), true);
 });
 
 test("route rejects malformed JSON and caller-supplied identity or evidence fields", async () => {
