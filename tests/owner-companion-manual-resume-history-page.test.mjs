@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleOwnerManualResumeHistoryPageRoute } from "../src/companion/owner-manual-resume-history-page.js";
 import worker from "../src/entry.js";
+import { handleOwnerOperationsDashboardPageRoute } from "../src/agents/owner-operations-dashboard-page.js";
 
 const OWNER_EMAIL = "owner@example.com";
 const PATH = "/api/companion/owner/manual-resume-history";
@@ -55,6 +56,32 @@ test("manual resume history page is read-only and requests only the owner GET in
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal(response.headers.get("X-Frame-Options"), "DENY");
   assert.match(response.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
+});
+
+test("manual resume history page preloads only a valid task ID from its query string", async () => {
+  const valid = await handleOwnerManualResumeHistoryPageRoute(
+    request(PATH + "?taskId=73"), { OWNER_ACCESS_EMAIL: OWNER_EMAIL }, access()
+  );
+  const invalid = await handleOwnerManualResumeHistoryPageRoute(
+    request(PATH + "?taskId=0"), { OWNER_ACCESS_EMAIL: OWNER_EMAIL }, access()
+  );
+  const validHtml = await valid.text();
+  const invalidHtml = await invalid.text();
+  assert.match(validHtml, /new URLSearchParams\(window\.location\.search\)/);
+  assert.match(validHtml, /byId\("taskId"\)\.value=requestedTaskId/);
+  assert.match(validHtml, /Number\.isSafeInteger\(Number\(requestedTaskId\)\)/);
+  assert.match(invalidHtml, /The supplied task ID is invalid/);
+});
+
+test("owner operations dashboard links queued task IDs to protected resume history", async () => {
+  const response = await handleOwnerOperationsDashboardPageRoute(
+    new Request("https://vcs.example.workers.dev/owner-operations")
+  );
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /manual-resume-history\?taskId=/);
+  assert.match(html, /Number\.isSafeInteger\(taskId\)&&taskId>0/);
+  assert.match(html, /encodeURIComponent\(String\(taskId\)\)/);
 });
 
 test("main Worker serves the owner-authenticated manual resume history page", async () => {
