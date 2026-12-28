@@ -6,9 +6,12 @@ on:
     paths:
       - "src/agents/agent-task-recovery-pass.js"
       - "src/agents/agent-task-recovery-coordinator.js"
+      - "src/agents/agent-task-recovery-candidate-scanner.js"
       - "src/agents/agent-task-recovery-evidence-integrity.js"
       - "tests/agent-task-recovery-coordinator.test.mjs"
       - "tests/agent-task-recovery-coordinator-atomic-default.test.mjs"
+      - "tests/agent-task-recovery-candidate-scanner.test.mjs"
+      - "tests/agent-task-recovery-pass-local-d1.test.mjs"
       - "tests/agent-task-recovery-evidence-integrity.test.mjs"
       - "docs/durable-execution-recovery-coordinator.md"
       - "tests/agent-task-recovery-pass.test.mjs"
@@ -18,9 +21,12 @@ on:
     paths:
       - "src/agents/agent-task-recovery-pass.js"
       - "src/agents/agent-task-recovery-coordinator.js"
+      - "src/agents/agent-task-recovery-candidate-scanner.js"
       - "src/agents/agent-task-recovery-evidence-integrity.js"
       - "tests/agent-task-recovery-coordinator.test.mjs"
       - "tests/agent-task-recovery-coordinator-atomic-default.test.mjs"
+      - "tests/agent-task-recovery-candidate-scanner.test.mjs"
+      - "tests/agent-task-recovery-pass-local-d1.test.mjs"
       - "tests/agent-task-recovery-evidence-integrity.test.mjs"
       - "docs/durable-execution-recovery-coordinator.md"
       - "tests/agent-task-recovery-pass.test.mjs"
@@ -37,7 +43,7 @@ jobs:
   recovery-pass-tests:
     name: Validate explicit-mode recovery pass integration
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,5 +51,5 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: Run recovery pass integration tests
-        run: node --test tests/agent-task-recovery-pass.test.mjs tests/agent-task-recovery-coordinator.test.mjs tests/agent-task-recovery-coordinator-atomic-default.test.mjs tests/agent-task-recovery-evidence-integrity.test.mjs
+      - name: Run recovery pass and candidate scanner tests
+        run: node --test tests/agent-task-recovery-pass.test.mjs tests/agent-task-recovery-pass-local-d1.test.mjs tests/agent-task-recovery-candidate-scanner.test.mjs tests/agent-task-recovery-coordinator.test.mjs tests/agent-task-recovery-coordinator-atomic-default.test.mjs tests/agent-task-recovery-evidence-integrity.test.mjs
