@@ -58,3 +58,23 @@ test("unknown recovery audit decisions fail closed even when stored outside the 
   assert.ok(result.issues.some(issue=>issue.code==="recovery_audit_record_invalid"));
  }finally{sqlite.close();}
 });
+
+
+test("recovery states require their corresponding legacy task status",async()=>{
+ const retry=fixture();
+ try{
+  retry.sqlite.exec("UPDATE agent_tasks SET status='failed',recovery_state='retry_wait' WHERE id=102");
+  audit(retry.sqlite,"reclaim_ready");
+  const result=await verifyAgentTaskRecoveryEvidence({db:retry.db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_state_status_mismatch"&&issue.recoveryState==="retry_wait"&&issue.status==="failed"));
+ }finally{retry.sqlite.close();}
+ const reconciliation=fixture();
+ try{
+  reconciliation.sqlite.exec("UPDATE agent_tasks SET status='queued',recovery_state='awaiting_reconciliation' WHERE id=102");
+  audit(reconciliation.sqlite,"awaiting_reconciliation");
+  const result=await verifyAgentTaskRecoveryEvidence({db:reconciliation.db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="recovery_state_status_mismatch"&&issue.recoveryState==="awaiting_reconciliation"&&issue.status==="queued"));
+ }finally{reconciliation.sqlite.close();}
+});
