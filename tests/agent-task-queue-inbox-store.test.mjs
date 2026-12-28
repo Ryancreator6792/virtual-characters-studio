@@ -168,3 +168,39 @@ test("only the current unexpired inbox owner can renew its lease", async () => {
   assert.equal(expiredRenewal, false);
   native.close();
 });
+
+
+test("rejects a shorter inbox lease renewal without reducing persisted expiry", async () => {
+  const { native, db } = setup();
+  const first = await reserveAgentTaskQueueInbox({
+    db, ...identity, now: "2026-12-19T12:00:00.000Z",
+    leaseMs: 5000, tokenFactory: fixed("a".repeat(48))
+  });
+  assert.equal(first.reserved, true);
+
+  const shortened = await renewAgentTaskQueueInbox({
+    db, ...identity, leaseToken: first.leaseToken,
+    now: "2026-12-19T12:00:01.000Z", leaseMs: 1000
+  });
+  assert.equal(shortened, false);
+
+  const unchanged = native.prepare(
+    "SELECT lease_token, lease_expires_at, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(identity.eventId);
+  assert.equal(unchanged.lease_token, first.leaseToken);
+  assert.equal(unchanged.lease_expires_at, "2026-12-19T12:00:05.000Z");
+  assert.equal(unchanged.attempt_count, 1);
+
+  const extended = await renewAgentTaskQueueInbox({
+    db, ...identity, leaseToken: first.leaseToken,
+    now: "2026-12-19T12:00:02.000Z", leaseMs: 5000
+  });
+  assert.equal(extended, true);
+  const finalRow = native.prepare(
+    "SELECT lease_token, lease_expires_at, attempt_count FROM agent_task_queue_inbox WHERE event_id = ?"
+  ).get(identity.eventId);
+  assert.equal(finalRow.lease_token, first.leaseToken);
+  assert.equal(finalRow.lease_expires_at, "2026-12-19T12:00:07.000Z");
+  assert.equal(finalRow.attempt_count, 1);
+  native.close();
+});

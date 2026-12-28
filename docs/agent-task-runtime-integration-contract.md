@@ -158,3 +158,12 @@ The current baseline is the main branch at the commit from which this document i
 ## Exit criteria
 
 The next runtime integration change may proceed only when the exact target task type has a testable adapter contract, every state mutation is fenced, crash-window tests prove safe resume and atomic fan-out where applicable, duplicate delivery is deduplicated, and authorization/budget protections are preserved. Queue activation and Production cutover remain separately approval-gated.
+
+
+## Monotonic Queue inbox lease renewal
+
+- A live inbox reservation may be renewed only when the proposed expiry is equal to or later than its currently persisted expiry.
+- A shorter renewal is rejected without changing the lease token, expiry, or reservation attempt count.
+- The SQL update checks the existing expiry and proposed expiry atomically with the event, task, idempotency, state, token, and unexpired-lease fences.
+- This prevents delayed or inconsistent heartbeat calculations from shortening a consumer's live reservation and allowing premature duplicate processing.
+- The local SQLite inbox-store test proves shorter renewals are rejected and a subsequent valid extension succeeds.

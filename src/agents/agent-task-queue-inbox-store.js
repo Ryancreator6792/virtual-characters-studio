@@ -81,7 +81,8 @@ export async function renewAgentTaskQueueInbox({
     SET lease_expires_at = ?
     WHERE event_id = ? AND task_id = ? AND idempotency_key = ?
       AND state = 'processing' AND lease_token = ? AND lease_expires_at > ?
-  `).bind(expiresAt, safeEventId, taskId, safeKey, safeToken, nowIso).run();
+      AND lease_expires_at <= ?
+  `).bind(expiresAt, safeEventId, taskId, safeKey, safeToken, nowIso, expiresAt).run();
   return Number(result?.meta?.changes ?? 0) === 1;
 }
 
