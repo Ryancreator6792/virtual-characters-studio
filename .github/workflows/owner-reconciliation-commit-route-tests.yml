@@ -13,6 +13,7 @@ on:
       - "src/companion/owner-access-identity.js"
       - "src/entry.js"
       - "tests/owner-reconciliation-commit-route.test.mjs"
+      - "tests/owner-reconciliation-commit-route-sqlite.test.mjs"
       - "tests/owner-reconciliation-commit-coordinator.test.mjs"
       - "tests/owner-reconciliation-atomic-commit-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
@@ -29,6 +30,7 @@ on:
       - "src/companion/owner-access-identity.js"
       - "src/entry.js"
       - "tests/owner-reconciliation-commit-route.test.mjs"
+      - "tests/owner-reconciliation-commit-route-sqlite.test.mjs"
       - "tests/owner-reconciliation-commit-coordinator.test.mjs"
       - "tests/owner-reconciliation-atomic-commit-sqlite.test.mjs"
       - "tests/agent-task-reconciliation-lease-sqlite.test.mjs"
@@ -55,5 +57,7 @@ jobs:
           node-version: 22
       - name: Run owner reconciliation commit route tests
         run: node --test tests/owner-reconciliation-commit-route.test.mjs
+      - name: Run HTTP-to-SQLite owner reconciliation route proof
+        run: node --test tests/owner-reconciliation-commit-route-sqlite.test.mjs
       - name: Run owner reconciliation coordinator and SQLite atomicity tests
         run: node --test tests/owner-reconciliation-commit-coordinator.test.mjs tests/owner-reconciliation-atomic-commit-sqlite.test.mjs tests/agent-task-reconciliation-lease-sqlite.test.mjs
