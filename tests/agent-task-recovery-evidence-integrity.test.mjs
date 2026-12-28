@@ -25,7 +25,7 @@ function fixture(){
  };
  return {sqlite,db};
 }
-async function seed(db){return prepareAgentTaskEffect({db,taskId:102,operationKey:"integrity:test:operation",operationType:"provider.request",requestFingerprint:"e".repeat(64),attemptGeneration:4,leaseToken:token,provider:"synthetic-provider",now:"2026-12-22T00:30:00.000Z"});}
+async function seed(db){return prepareAgentTaskEffect({db,taskId:102,operationKey:"integrity:test:operation",operationType:"provider.request",requestFingerprint:"e".repeat(64),attemptGeneration:4,leaseToken:token,provider:"synthetic-provider",correlationId:"integrity-correlation-0001",now:"2026-12-22T00:30:00.000Z"});}
 function audit(sqlite,decision="reclaim_ready"){
  const reason=decision==="awaiting_reconciliation"?"reconciliation_required":decision==="dead_letter"?"unspecified":"expired_lease_requires_side_effect_journal_and_retry_policy";
  sqlite.prepare("INSERT INTO agent_task_recovery_audit(event_id,task_id,agent_id,stage,decision,reason_code,observed_at) VALUES(?,102,'system_observer','recover',?,?,?)").run("f".repeat(32),decision,reason,"2026-12-22T01:00:00.000Z");
@@ -176,5 +176,19 @@ test("effect event timestamps cannot regress across the append-only journal sequ
   const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
   assert.equal(result.verified,false);
   assert.ok(result.issues.some(issue=>issue.code==="effect_event_timestamp_regression"&&issue.effectId===prepared.effect.id));
+ }finally{sqlite.close();}
+});
+
+
+test("effect event correlation identifiers must match the immutable effect identity",async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  const prepared=await seed(db);
+  sqlite.exec("DROP TRIGGER agent_task_effect_events_block_update");
+  sqlite.prepare("UPDATE agent_task_effect_events SET correlation_id=? WHERE effect_id=?")
+   .run("forged-correlation-id",prepared.effect.id);
+  const result=await verifyAgentTaskRecoveryEvidence({db,taskId:102});
+  assert.equal(result.verified,false);
+  assert.ok(result.issues.some(issue=>issue.code==="effect_event_identity_or_generation_invalid"&&issue.effectId===prepared.effect.id));
  }finally{sqlite.close();}
 });
