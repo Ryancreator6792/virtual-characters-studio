@@ -57,6 +57,15 @@ test("produces a deterministic versioned SHA-256 fingerprint without returning s
   assert.equal(JSON.stringify(first).includes("effectId"), false);
 });
 
+test("keeps the snapshot fingerprint stable when only observation time changes", async () => {
+  const first = inspection();
+  const second = structuredClone(first);
+  second.observedAt = "2026-12-28T08:00:45.000Z";
+  const firstFingerprint = await createOwnerManualResumeInspectionFingerprint(first, webcrypto);
+  const secondFingerprint = await createOwnerManualResumeInspectionFingerprint(second, webcrypto);
+  assert.equal(firstFingerprint.sha256, secondFingerprint.sha256);
+});
+
 test("binds checkpoint identity, effect state, approvals, and policy provenance", async () => {
   const base = inspection();
   const baseHash = await createOwnerManualResumeInspectionFingerprint(base, webcrypto);
