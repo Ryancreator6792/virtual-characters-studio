@@ -9,6 +9,12 @@ function normalizeNow(value) {
   return date.toISOString();
 }
 
+function validIsoTimestamp(value) {
+  return typeof value === "string" &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString() === value;
+}
+
 function validateDatabase(db) {
   if (!db || typeof db.prepare !== "function") {
     throw new Error("A valid D1 database is required.");
@@ -25,12 +31,13 @@ function validateLimit(value) {
 function validCandidate(row) {
   return Boolean(row &&
     Number.isSafeInteger(row.task_id) && row.task_id > 0 &&
-    typeof row.agent_id === "string" && row.agent_id.length > 0 && row.agent_id.length <= 128 &&
+    typeof row.agent_id === "string" && row.agent_id.length > 0 &&
+    row.agent_id.length <= 128 && row.agent_id.trim() === row.agent_id &&
     ((row.status === "processing" && row.recovery_state === "ready" && row.candidate_reason === "expired_lease") ||
       (row.status === "queued" && row.recovery_state === "retry_wait" && row.candidate_reason === "retry_due")) &&
     Number.isSafeInteger(row.priority) && row.priority >= 1 && row.priority <= 10 &&
     typeof row.created_at === "string" && row.created_at.length > 0 && row.created_at.length <= 64 &&
-    typeof row.due_at === "string" && row.due_at.length > 0 && row.due_at.length <= 64);
+    validIsoTimestamp(row.due_at));
 }
 
 /**
