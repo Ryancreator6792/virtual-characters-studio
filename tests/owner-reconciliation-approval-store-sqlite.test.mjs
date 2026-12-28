@@ -40,12 +40,12 @@ function createAdapter(sqlite) {
   };
 }
 
-function seed(sqlite, approval = grant) {
+function seed(sqlite, approval = grant, { installExpiryInvariant = true } = {}) {
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec("CREATE TABLE agent_tasks (id INTEGER PRIMARY KEY)");
   sqlite.exec("INSERT INTO agent_tasks (id) VALUES (42)");
   sqlite.exec(migration);
-  sqlite.exec(expiryInvariantMigration);
+  if (installExpiryInvariant) sqlite.exec(expiryInvariantMigration);
   sqlite.prepare(`
     INSERT INTO owner_reconciliation_approvals
       (approval_id, owner_id, task_id, effect_id, resolution, operation_key,
@@ -138,6 +138,42 @@ test("mismatched tuples, expired, revoked, and previously consumed approvals fai
     const expired = await consume({ db: createAdapter(expiredDb), ...args() });
     assert.equal(expired.consumed, false);
   } finally { expiredDb.close(); }
+});
+
+test("legacy malformed expiry values cannot be consumed by the isolated approval store", async () => {
+  const malformedExpiries = [
+    "2026-12-22T13:05:00Z",
+    "2026-12-22T13:05:00.000+00:00",
+    "2026-12-22T15:05:00.000+02:00",
+    "2026-02-30T13:05:00.000Z",
+    "2026-12-22T13:05:00.123456Z",
+    "not-a-timestamp"
+  ];
+
+  for (const [index, expiresAt] of malformedExpiries.entries()) {
+    const db = new DatabaseSync(":memory:");
+    const approvalId = "legacy-expiry-" + index;
+    try {
+      // Model a pre-invariant database containing a legacy row. The atomic
+      // consume statement must reject it even when migration 0018 triggers
+      // are absent.
+      seed(db, { ...grant, approval_id: approvalId, expires_at: expiresAt },
+        { installExpiryInvariant: false });
+      const result = await consume({ db: createAdapter(db), ...args({ approvalId }) });
+      assert.deepEqual(result, {
+        consumed: false,
+        reason: "approval_not_current_or_tuple_mismatch"
+      });
+      assert.equal(db.prepare(
+        "SELECT consumed_at FROM owner_reconciliation_approvals WHERE approval_id=?"
+      ).get(approvalId).consumed_at, null);
+      assert.equal(db.prepare(
+        "SELECT COUNT(*) AS count FROM owner_reconciliation_approval_audit WHERE approval_id=?"
+      ).get(approvalId).count, 0);
+    } finally {
+      db.close();
+    }
+  }
 });
 
 test("audit insertion failure rolls back consumption", async () => {
