@@ -1,6 +1,7 @@
 const EFFECT_STATES = new Set(["prepared","dispatching","applied","not_applied","unknown","reconciled_applied","reconciled_not_applied"]);
 const EFFECT_TRANSITIONS = {prepared:new Set(["dispatching","not_applied"]),dispatching:new Set(["applied","not_applied","unknown"]),unknown:new Set(["reconciled_applied","reconciled_not_applied"])};
 const RECOVERY_STATES = new Set(["retry_wait","awaiting_reconciliation","dead_letter"]);
+const RECOVERY_STATUS_BY_STATE = {retry_wait:"queued",awaiting_reconciliation:"failed",dead_letter:"failed"};
 const DECISION_BY_STATE = {retry_wait:"reclaim_ready",awaiting_reconciliation:"awaiting_reconciliation",dead_letter:"dead_letter"};
 const RECOVERY_DECISIONS = new Set(["reclaim_ready","awaiting_reconciliation","dead_letter"]);
 const AUDIT_STAGES = new Set(["dry_run","preview","recover"]);
@@ -97,6 +98,9 @@ export async function verifyAgentTaskRecoveryEvidence({db,taskId}={}) {
         !validTimestamp(audit.observed_at)||!validTimestamp(audit.created_at)) {
       issues.push(issue("recovery_audit_record_invalid",{eventId:audit.event_id??null}));
     }
+  }
+  if (RECOVERY_STATES.has(task.recovery_state) && task.status!==RECOVERY_STATUS_BY_STATE[task.recovery_state]) {
+    issues.push(issue("recovery_state_status_mismatch",{recoveryState:task.recovery_state,status:task.status}));
   }
   if (task.recovery_transition_id!=null) {
     const match=audits.find(a=>a.event_id===task.recovery_transition_id&&a.stage==="recover"&&a.agent_id===task.agent_role);
