@@ -93,10 +93,11 @@ function createDatabase(seed = {}) {
             return { meta: { changes: 1 } };
           }
           if (normalized.includes("SET heartbeat_at = ?, lease_expires_at = ?")) {
-            const [heartbeatAt, expiresAt, taskId, agentId, token, generation, now] = values;
+            const [heartbeatAt, expiresAt, taskId, agentId, token, generation, now, , maxExpiresAt] = values;
             if (task.id !== taskId || task.agent_role !== agentId || task.status !== "processing" ||
               task.lease_token !== token || task.lease_generation !== generation ||
-              !(task.lease_expires_at > now) || (task.heartbeat_at && task.heartbeat_at > now)) return { meta: { changes: 0 } };
+              !(task.lease_expires_at > now) || (task.heartbeat_at && task.heartbeat_at > now) ||
+              task.lease_expires_at > maxExpiresAt) return { meta: { changes: 0 } };
             task.heartbeat_at = heartbeatAt; task.lease_expires_at = expiresAt;
             return { meta: { changes: 1 } };
           }
@@ -246,6 +247,32 @@ test("heartbeat extends only the current unexpired lease", async () => {
     now: fixedNow + 11000
   });
   assert.equal(stale.renewed, false);
+});
+
+test("heartbeat renewal never shortens an existing live lease", async () => {
+  const { db, rows } = createDatabase();
+  const acquired = await claim(db);
+  const originalExpiry = rows.get(1).lease_expires_at;
+
+  const shorter = await heartbeatAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    now: fixedNow + 10000, leaseDurationMs: 1000
+  });
+
+  assert.equal(shorter.renewed, false);
+  assert.equal(rows.get(1).lease_expires_at, originalExpiry);
+  assert.equal(rows.get(1).heartbeat_at, new Date(fixedNow).toISOString());
+
+  const extended = await heartbeatAgentTaskLease({
+    db, taskId: 1, agentId: "scriptwriter",
+    leaseToken: acquired.lease.token, leaseGeneration: acquired.lease.generation,
+    now: fixedNow + 10000, leaseDurationMs: 90000
+  });
+
+  assert.equal(extended.renewed, true);
+  assert.equal(extended.expiresAt, new Date(fixedNow + 100000).toISOString());
+  assert.ok(rows.get(1).lease_expires_at >= originalExpiry);
 });
 
 test("checkpoint writes require matching token, generation and live expiry", async () => {

@@ -265,9 +265,10 @@ export async function heartbeatAgentTaskLease({
       AND lease_generation = ?
       AND lease_expires_at > ?
       AND (heartbeat_at IS NULL OR heartbeat_at <= ?)
+      AND lease_expires_at <= ?
   `).bind(
     nowIso, expiresAt, id, safeAgentId,
-    lease.token, lease.generation, nowIso, nowIso
+    lease.token, lease.generation, nowIso, nowIso, expiresAt
   ).run();
 
   const renewed = assertChanged(result);
