@@ -1,0 +1,41 @@
+name: VCS Owner Durable Recovery Workspace Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/companion/owner-recovery-workspace-page.js"
+      - "tests/owner-recovery-workspace-page.test.mjs"
+      - "docs/owner-durable-recovery-workspace.md"
+      - "src/entry.js"
+      - ".github/workflows/owner-durable-recovery-workspace-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/companion/owner-recovery-workspace-page.js"
+      - "tests/owner-recovery-workspace-page.test.mjs"
+      - "docs/owner-durable-recovery-workspace.md"
+      - "src/entry.js"
+      - ".github/workflows/owner-durable-recovery-workspace-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-owner-durable-recovery-workspace
+  cancel-in-progress: false
+
+jobs:
+  owner-durable-recovery-workspace:
+    name: Validate owner durable recovery workspace
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Run owner durable recovery workspace tests
+        run: node --test tests/owner-recovery-workspace-page.test.mjs

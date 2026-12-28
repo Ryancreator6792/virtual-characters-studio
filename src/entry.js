@@ -32,6 +32,7 @@ import { handleOwnerManualResumeAuthorizationRoute, handleOwnerManualResumeAutho
 import { handleOwnerManualResumeAuthorizationInspectionRoute } from "./companion/owner-manual-resume-authorization-inspection-route.js";
 import { handleOwnerManualResumeHistoryPageRoute } from "./companion/owner-manual-resume-history-page.js";
 import { handleOwnerManualResumePreflightPageRoute } from "./companion/owner-manual-resume-preflight-page.js";
+import { handleOwnerRecoveryWorkspacePageRoute } from "./companion/owner-recovery-workspace-page.js";
 import { handleOwnerManualResumeCommitRoute } from "./companion/owner-manual-resume-commit-route.js";
 import { handleOwnerCompanionOverviewRoute } from "./companion/owner-companion-overview-route.js";
 import { handleOwnerRecoveryInspectionRoute } from "./companion/owner-recovery-inspection-route.js";
@@ -400,6 +401,12 @@ export default {
       await handleOwnerManualResumePreflightPageRoute(request, env, ctx?.access);
     if (ownerManualResumePreflightPageResponse) {
       return ownerManualResumePreflightPageResponse;
+    }
+
+    const ownerRecoveryWorkspacePageResponse =
+      await handleOwnerRecoveryWorkspacePageRoute(request, env, ctx?.access);
+    if (ownerRecoveryWorkspacePageResponse) {
+      return ownerRecoveryWorkspacePageResponse;
     }
 
     const ownerManualResumeCommitResponse =
