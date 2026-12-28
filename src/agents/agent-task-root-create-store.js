@@ -8,6 +8,10 @@ import {
   createTaskRequestFingerprint
 } from "./agent-task-recovery-policy.js";
 
+import {
+  DURABLE_AGENT_TASK_ALLOWLIST
+} from "./agent-task-durable-allowlist.js";
+
 const TASK_COLUMNS = `
   id, project_id, character_id, content_id, agent_role, task_type,
   input_data, output_data, status, priority, attempts, error_message,
@@ -100,6 +104,13 @@ export async function createAtomicIdempotentRootAgentTask({
   const scope = requiredText(idempotencyScope, "idempotencyScope");
   const key = requiredText(idempotencyKey, "idempotencyKey", 256);
   const safeTaskType = requiredText(taskType, "taskType", 128);
+  const requiredAgentId = DURABLE_AGENT_TASK_ALLOWLIST[safeTaskType];
+  if (!requiredAgentId) {
+    throw new Error("Task type is not enabled for durable execution.");
+  }
+  if (requiredAgentId !== assignedAgentId) {
+    throw new Error("Task type requires agent " + requiredAgentId + ".");
+  }
   const creator = getAgent(creatorId);
   const assignedAgent = getAgent(assignedAgentId);
 
