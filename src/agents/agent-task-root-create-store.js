@@ -104,7 +104,9 @@ export async function createAtomicIdempotentRootAgentTask({
   const scope = requiredText(idempotencyScope, "idempotencyScope");
   const key = requiredText(idempotencyKey, "idempotencyKey", 256);
   const safeTaskType = requiredText(taskType, "taskType", 128);
-  const requiredAgentId = DURABLE_AGENT_TASK_ALLOWLIST[safeTaskType];
+  const requiredAgentId = Object.hasOwn(DURABLE_AGENT_TASK_ALLOWLIST, safeTaskType)
+    ? DURABLE_AGENT_TASK_ALLOWLIST[safeTaskType]
+    : null;
   if (!requiredAgentId) {
     throw new Error("Task type is not enabled for durable execution.");
   }
