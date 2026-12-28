@@ -45,13 +45,21 @@ function insertAuthorization(sqlite, index, state = "issued") {
   sqlite.prepare(`
     INSERT INTO owner_manual_resume_authorizations
       (authorization_id, owner_id, task_id, scope, inspection_digest, issued_at, expires_at, revoked_at, consumed_at, consumed_by)
-    VALUES (?, 'owner', 73, 'manual_resume', ?, ?, ?, ?, ?, ?)
-  `).run(authorizationId, digest, issuedAt, expiresAt, revokedAt, consumedAt, consumedAt ? "owner" : null);
+    VALUES (?, 'owner', 73, 'manual_resume', ?, ?, ?, NULL, NULL, NULL)
+  `).run(authorizationId, digest, issuedAt, expiresAt);
   sqlite.prepare(`
     INSERT INTO owner_manual_resume_authorization_audit
       (event_id, authorization_id, owner_id, task_id, inspection_digest, event_type, event_at)
     VALUES (?, ?, 'owner', 73, ?, 'issued', ?)
   `).run("manual-resume-issued-event-" + suffix, authorizationId, digest, issuedAt);
+  if (revokedAt) {
+    sqlite.prepare("UPDATE owner_manual_resume_authorizations SET revoked_at=? WHERE authorization_id=?")
+      .run(revokedAt, authorizationId);
+  }
+  if (consumedAt) {
+    sqlite.prepare("UPDATE owner_manual_resume_authorizations SET consumed_at=?, consumed_by='owner' WHERE authorization_id=?")
+      .run(consumedAt, authorizationId);
+  }
   if (revokedAt || consumedAt) {
     sqlite.prepare(`
       INSERT INTO owner_manual_resume_authorization_audit
