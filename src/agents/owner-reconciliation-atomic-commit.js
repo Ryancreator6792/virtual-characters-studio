@@ -156,7 +156,10 @@ export async function commitOwnerReconciliationResolution({
     WHERE approval_id = ? AND owner_id = 'owner'
       AND task_id = ? AND effect_id = ? AND resolution = ?
       AND operation_key = ? AND request_fingerprint = ? AND evidence_digest = ?
-      AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ?
+      AND consumed_at IS NULL AND revoked_at IS NULL
+      AND expires_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+      AND strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) = expires_at
+      AND expires_at > ?
       AND EXISTS (
         SELECT 1 FROM agent_tasks task
         JOIN agent_task_effects effect_row ON effect_row.task_id = task.id
