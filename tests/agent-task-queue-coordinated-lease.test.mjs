@@ -54,8 +54,8 @@ function setup() {
   `);
   native.exec(recoveryMigration);
   native.exec(inboxMigration);
-  native.exec(inboxHeartbeatMigration);
   native.exec(effectsMigration);
+  native.exec(inboxHeartbeatMigration);
   native.prepare(`
     INSERT INTO agent_tasks (
       agent_role, task_type, input_data, status, priority, attempts, recovery_state
