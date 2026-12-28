@@ -90,6 +90,73 @@ test("owner identity cannot be forged by overriding the trusted function call pr
   assert.equal(result.status, 403);
   assert.equal(result.reason, "owner_identity_mismatch");
 });
+
+test("a throwing Access identity method accessor fails closed without retrying lookup", async () => {
+  let getterCalls = 0;
+  const access = Object.defineProperty({}, "getIdentity", {
+    get() {
+      getterCalls += 1;
+      throw new Error("identity accessor unavailable");
+    }
+  });
+
+  const result = await resolveOwnerAccessPrincipal({
+    access,
+    expectedEmail: OWNER_EMAIL
+  });
+
+  assert.equal(getterCalls, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 401);
+  assert.equal(result.reason, "identity_unavailable");
+});
+
+test("owner identity snapshots the trusted method once and preserves its receiver", async () => {
+  let getterCalls = 0;
+  let methodCalls = 0;
+  const access = {};
+  Object.defineProperty(access, "getIdentity", {
+    get() {
+      getterCalls += 1;
+      return async function getTrustedIdentity() {
+        methodCalls += 1;
+        assert.equal(this, access);
+        return { email: OWNER_EMAIL };
+      };
+    }
+  });
+
+  const result = await resolveOwnerAccessPrincipal({
+    access,
+    expectedEmail: OWNER_EMAIL
+  });
+
+  assert.equal(getterCalls, 1);
+  assert.equal(methodCalls, 1);
+  assert.equal(result.ok, true);
+});
+
+test("a throwing identity email accessor fails closed", async () => {
+  const access = {
+    async getIdentity() {
+      return Object.defineProperty({}, "email", {
+        get() {
+          throw new Error("identity claim unavailable");
+        }
+      });
+    }
+  };
+
+  const result = await resolveOwnerAccessPrincipal({
+    access,
+    expectedEmail: OWNER_EMAIL
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 401);
+  assert.equal(result.reason, "identity_missing");
+});
+
 test("missing identity and identity provider errors fail closed", async () => {
   const missing = await resolveOwnerAccessPrincipal({
     access: { async getIdentity() { return {}; } },
