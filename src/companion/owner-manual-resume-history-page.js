@@ -63,6 +63,7 @@ footer{text-align:center;color:#777b8e;font-size:11px;margin-top:22px}
 <div class="toolbar">
 <label for="taskId">Task ID<input id="taskId" inputmode="numeric" autocomplete="off" placeholder="Enter a positive task ID"></label>
 <button id="load" type="button">Load history</button>
+<a id="preflightLink" href="#" hidden style="color:#d9bd83;font-size:12px">Inspect current policy preflight</a>
 </div>
 <div id="message" class="status" role="status" aria-live="polite">Enter a task ID to inspect its authorization history.</div>
 <div class="summary">
@@ -146,12 +147,21 @@ async function loadHistory(){
   recordsNode.replaceChildren();
  }finally{byId("load").disabled=false;}
 }
+function updatePreflightLink(){
+ const taskId=byId("taskId").value.trim();
+ const link=byId("preflightLink");
+ const valid=/^[1-9][0-9]{0,14}$/.test(taskId)&&Number.isSafeInteger(Number(taskId));
+ link.hidden=!valid;
+ if(valid)link.href="/api/companion/owner/manual-resume-preflight?taskId="+encodeURIComponent(taskId);
+}
 byId("load").addEventListener("click",loadHistory);
+byId("taskId").addEventListener("input",updatePreflightLink);
 byId("taskId").addEventListener("keydown",event=>{if(event.key==="Enter")loadHistory();});
 const requestedTaskId=new URLSearchParams(window.location.search).get("taskId");
 if(requestedTaskId!==null){
  if(/^[1-9][0-9]{0,14}$/.test(requestedTaskId)&&Number.isSafeInteger(Number(requestedTaskId))){
   byId("taskId").value=requestedTaskId;
+  updatePreflightLink();
   loadHistory();
  }else{
   byId("message").textContent="The supplied task ID is invalid.";

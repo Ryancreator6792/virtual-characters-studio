@@ -49,6 +49,8 @@ test("manual resume history page is read-only and requests only the owner GET in
   assert.match(html, /Manual Resume Authorization History/);
   assert.match(html, /Read-only owner view/);
   assert.match(html, /manual-resume-authorization-inspections/);
+  assert.match(html, /manual-resume-preflight\?taskId=/);
+  assert.match(html, /updatePreflightLink/);
   assert.match(html, /method:"GET"/);
   assert.match(html, /textContent/);
   assert.doesNotMatch(html, /method:"POST"|method:"PUT"|method:"DELETE"|<form\b/i);
