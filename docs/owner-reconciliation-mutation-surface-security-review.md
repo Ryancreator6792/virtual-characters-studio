@@ -163,3 +163,10 @@ Each gate requires its own evidence and explicit owner approval. The repository 
 - Reconciliation approval cannot grant task-resume authority.
 - No task resume, retry, dispatch, Queue publication, or provider call can occur in the reconciliation path.
 - The implementation and rollout gates are explicit, testable, and separately approved.
+
+
+### Additional automated concurrency evidence
+
+The HTTP-to-SQLite route fixture also submits two identical, owner-authenticated reconciliation requests concurrently against the same synthetic approval. The test requires exactly one non-replayed durable commit, permits only a replay of that same immutable receipt or a fail-closed conflict for the competing request, and verifies one lease claim, one resolution audit event, one commit receipt, one consumed approval, no task resumption, and no dispatch outbox work. This is local SQLite concurrency evidence; it is not a live D1 contention or Cloudflare Worker load test.
+
+The dedicated route workflow watches every migration used by this SQLite fixture. A change to the baseline, durable task/effect, reconciliation lease, approval, or atomic-commit schema therefore reruns the HTTP-to-SQLite proof instead of silently bypassing its validation.
