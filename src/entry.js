@@ -31,6 +31,7 @@ import { handleOwnerCompanionChatRoute } from "./companion/owner-companion-chat-
 import { handleOwnerManualResumeAuthorizationRoute, handleOwnerManualResumeAuthorizationConsumptionRoute } from "./companion/owner-companion-manual-resume-authorization-route.js";
 import { handleOwnerManualResumeAuthorizationInspectionRoute } from "./companion/owner-manual-resume-authorization-inspection-route.js";
 import { handleOwnerManualResumeHistoryPageRoute } from "./companion/owner-manual-resume-history-page.js";
+import { handleOwnerManualResumePreflightPageRoute } from "./companion/owner-manual-resume-preflight-page.js";
 import { handleOwnerManualResumeCommitRoute } from "./companion/owner-manual-resume-commit-route.js";
 import { handleOwnerCompanionOverviewRoute } from "./companion/owner-companion-overview-route.js";
 import { handleOwnerRecoveryInspectionRoute } from "./companion/owner-recovery-inspection-route.js";
@@ -393,6 +394,12 @@ export default {
       await handleOwnerManualResumeHistoryPageRoute(request, env, ctx?.access);
     if (ownerManualResumeHistoryPageResponse) {
       return ownerManualResumeHistoryPageResponse;
+    }
+
+    const ownerManualResumePreflightPageResponse =
+      await handleOwnerManualResumePreflightPageRoute(request, env, ctx?.access);
+    if (ownerManualResumePreflightPageResponse) {
+      return ownerManualResumePreflightPageResponse;
     }
 
     const ownerManualResumeCommitResponse =
