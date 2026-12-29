@@ -43,14 +43,27 @@ test("inspects only the selected run and both Queue depths using GET and read-on
           { name: "attempt_count" }, { name: "received_at" },
           ...(overridesMissingHeartbeat ? [] : [{ name: "heartbeat_at" }])
         ] }];
-      } else if (requestBody.sql.includes("sqlite_schema")) {
+      } else if (requestBody.sql.includes("sqlite_schema") && requestBody.sql.includes("'d1_migrations'")) {
         result = [{ success: true, results: [{ name: "d1_migrations" }] }];
+      } else if (requestBody.sql.includes("sqlite_schema") && requestBody.sql.includes("'agent_task_effects'")) {
+        result = [{ success: true, results: [
+          { name: "agent_task_effects" }, { name: "agent_task_effect_events" }
+        ] }];
       } else if (requestBody.sql.startsWith("SELECT name FROM d1_migrations")) {
         result = [{ success: true, results: [
           { name: "0000_create_agent_task_legacy_baseline.sql" },
           { name: "0006_durable_agent_task_recovery.sql" },
           { name: "0007_durable_agent_task_queue_inbox.sql" },
-          { name: "0008_monotonic_queue_inbox_heartbeats.sql" }
+          { name: "0008_monotonic_queue_inbox_heartbeats.sql" },
+          { name: "0009_durable_agent_task_effect_journal.sql" }
+        ] }];
+      } else if (requestBody.sql.includes("FROM agent_task_effects WHERE task_id")) {
+        assert.deepEqual(requestBody.params, [207]);
+        result = [{ success: true, results: [
+          { effect_id: 3, operation_key: "observer.snapshot", operation_type: "read_snapshot",
+            state: "prepared", provider: null, provider_operation_id: null,
+            attempt_generation: 1, last_lease_generation: 1, error_class: null,
+            created_at: "2026-12-29T00:00:00.000Z", updated_at: "2026-12-29T00:00:00.000Z", resolved_at: null }
         ] }];
       } else {
         const params = requestBody.params;
@@ -58,6 +71,7 @@ test("inspects only the selected run and both Queue depths using GET and read-on
         result = [{ success: true, results: [{
         task_id: 207, agent_role: "system_observer", task_type: "agent_registry_snapshot",
         task_status: "queued", attempts: 0, recovery_state: "ready",
+        error_message: null,
         event_id: EVENT_ID, event_type: "agent_task_dispatch",
         dedupe_key: IDEMPOTENCY_KEY,
         payload_json: JSON.stringify({ version: 1, taskId: 207, eventId: EVENT_ID }),
@@ -98,14 +112,19 @@ test("inspects only the selected run and both Queue depths using GET and read-on
   assert.equal(result.schemaReadiness.ready, true);
   assert.equal(result.schemaReadiness.migrationLedgerPresent, true);
   assert.equal(result.schemaReadiness.requiredMigrationRecorded, true);
+  assert.equal(result.schemaReadiness.effectJournalMigrationRecorded, true);
+  assert.equal(result.schemaReadiness.effectJournalTablesPresent, true);
+  assert.equal(result.durableState.effectJournal.length, 1);
+  assert.equal(result.durableState.effectJournal[0].state, "prepared");
   assert.deepEqual(result.schemaReadiness.appliedMigrations, [
     "0000_create_agent_task_legacy_baseline.sql",
     "0006_durable_agent_task_recovery.sql",
     "0007_durable_agent_task_queue_inbox.sql",
-    "0008_monotonic_queue_inbox_heartbeats.sql"
+    "0008_monotonic_queue_inbox_heartbeats.sql",
+    "0009_durable_agent_task_effect_journal.sql"
   ]);
   assert.equal(result.safety.readOnly, true);
-  assert.equal(calls.length, 10);
+  assert.equal(calls.length, 12);
   for (const call of calls) {
     if (call.path.includes("/queues/")) assert.equal(call.method, "GET");
     if (call.path.endsWith("/query")) {
