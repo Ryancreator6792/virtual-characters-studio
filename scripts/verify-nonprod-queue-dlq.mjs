@@ -50,14 +50,36 @@ async function listQueues(token, fetchImpl) {
   throw new Error("Cloudflare Queue inventory exceeded the safe pagination limit.");
 }
 
-function safeConsumerInventorySummary(consumers) {
-  return consumers.map(item => ({
+function valuesFor(records, selector) {
+  return [...new Set(records.map(selector).filter(value =>
+    value !== undefined && value !== null && value !== ""
+  ))];
+}
+
+function safeConsumerInventorySummary(records) {
+  return records.map(item => ({
     consumerIdPresent: typeof item?.consumer_id === "string" && item.consumer_id.length > 0,
     queueName: typeof item?.queue_name === "string" ? item.queue_name : null,
     scriptName: typeof item?.script_name === "string" ? item.script_name : null,
     type: typeof item?.type === "string" ? item.type : null,
     deadLetterQueue: typeof item?.dead_letter_queue === "string" ? item.dead_letter_queue : null,
     maxRetries: Number.isInteger(item?.settings?.max_retries) ? item.settings.max_retries : null
+  }));
+}
+
+function safeResolvedConsumerSummary(records) {
+  return records.map(({ records: sources, consumer }) => ({
+    consumerIdPresent: true,
+    scriptNameCandidates: valuesFor(sources, item => item?.script_name),
+    queueNameCandidates: valuesFor(sources, item => item?.queue_name),
+    typeCandidates: valuesFor(sources, item => item?.type),
+    deadLetterQueueCandidates: valuesFor(sources, item => item?.dead_letter_queue),
+    maxRetriesCandidates: valuesFor(sources, item => item?.settings?.max_retries),
+    resolvedScriptName: consumer.script_name,
+    resolvedQueueName: consumer.queue_name,
+    resolvedType: consumer.type,
+    resolvedDeadLetterQueue: consumer.dead_letter_queue,
+    resolvedMaxRetries: consumer.settings?.max_retries ?? null
   }));
 }
 
@@ -82,6 +104,21 @@ async function getQueueConsumer(queueIdValue, consumerId, token, fetchImpl) {
     "Cloudflare Queue consumer detail response was malformed."
   );
   return payload.result;
+}
+
+function resolveConsumer(records) {
+  const scriptNames = valuesFor(records, item => item?.script_name);
+  const queueNames = valuesFor(records, item => item?.queue_name);
+  const types = valuesFor(records, item => item?.type);
+  const deadLetterQueues = valuesFor(records, item => item?.dead_letter_queue);
+  const maxRetries = valuesFor(records, item => item?.settings?.max_retries);
+  return {
+    script_name: scriptNames.length === 1 ? scriptNames[0] : null,
+    queue_name: queueNames.length === 1 ? queueNames[0] : null,
+    type: types.length === 1 ? types[0] : null,
+    dead_letter_queue: deadLetterQueues.length === 1 ? deadLetterQueues[0] : null,
+    settings: { max_retries: maxRetries.length === 1 ? maxRetries[0] : null }
+  };
 }
 
 export async function verifyNonprodQueueDlq({
@@ -114,31 +151,46 @@ export async function verifyNonprodQueueDlq({
   assert(source.queue_name === SOURCE_QUEUE_NAME, "The configured source Queue name did not match.");
 
   const consumers = await listQueueConsumers(sourceQueueId, token, fetchImpl);
-  // The list endpoint can omit optional script_name. Resolve each safely
-  // identified Worker consumer through Cloudflare's detail endpoint before
-  // making an identity decision. Consumer IDs are used only in the request
-  // path and are never emitted in logs or verification output.
-  const workerCandidates = consumers.filter(item =>
-    item.type === "worker" &&
-    typeof item.consumer_id === "string" &&
-    /^[a-f0-9]{32}$/i.test(item.consumer_id) &&
-    (item.queue_name === undefined || item.queue_name === SOURCE_QUEUE_NAME)
+  const queueDetailConsumers = Array.isArray(source.consumers) ? source.consumers : [];
+  // Cloudflare exposes consumer metadata through both the Queue detail and
+  // dedicated consumer APIs. Some responses omit optional script_name fields;
+  // reconcile all read-only representations and reject conflicting values.
+  const recordsById = new Map();
+  for (const item of [...queueDetailConsumers, ...consumers]) {
+    if (
+      typeof item?.consumer_id !== "string" ||
+      !/^[a-f0-9]{32}$/i.test(item.consumer_id)
+    ) continue;
+    const records = recordsById.get(item.consumer_id) ?? [];
+    records.push(item);
+    recordsById.set(item.consumer_id, records);
+  }
+
+  const workerCandidates = [...recordsById.entries()].filter(([, records]) =>
+    records.some(item => item.type === "worker") &&
+    valuesFor(records, item => item.queue_name).every(name => name === SOURCE_QUEUE_NAME)
   );
   const resolvedConsumers = [];
-  for (const item of workerCandidates) {
-    const detail = await getQueueConsumer(sourceQueueId, item.consumer_id, token, fetchImpl);
-    resolvedConsumers.push(detail);
+  for (const [consumerId, records] of workerCandidates) {
+    const detail = await getQueueConsumer(sourceQueueId, consumerId, token, fetchImpl);
+    const allRecords = [...records, detail];
+    resolvedConsumers.push({
+      records: allRecords,
+      consumer: resolveConsumer(allRecords)
+    });
   }
-  const consumerMatches = resolvedConsumers.filter(item =>
-    item.script_name === CONSUMER_NAME &&
-    item.type === "worker" &&
-    (item.queue_name === undefined || item.queue_name === SOURCE_QUEUE_NAME)
+
+  const consumerMatches = resolvedConsumers.filter(({ consumer }) =>
+    consumer.script_name === CONSUMER_NAME &&
+    consumer.type === "worker" &&
+    (consumer.queue_name === null || consumer.queue_name === SOURCE_QUEUE_NAME)
   );
   assert(
     consumerMatches.length === 1,
-    "The dedicated Nonprod Worker consumer must resolve exactly once from Cloudflare's consumer detail API. " +
-    "Safe inventory diagnostics: " + JSON.stringify({
-      consumerCount: consumers.length,
+    "The dedicated Nonprod Worker consumer must resolve exactly once across Cloudflare's Queue detail, " +
+    "consumer inventory, and consumer detail APIs. Safe diagnostics: " + JSON.stringify({
+      queueDetailConsumerCount: queueDetailConsumers.length,
+      consumerInventoryCount: consumers.length,
       workerCandidateCount: workerCandidates.length,
       expected: {
         scriptName: CONSUMER_NAME,
@@ -147,10 +199,15 @@ export async function verifyNonprodQueueDlq({
         deadLetterQueue: DLQ_NAME,
         maxRetries: EXPECTED_MAX_RETRIES
       },
-      observed: safeConsumerInventorySummary(resolvedConsumers)
+      observed: safeResolvedConsumerSummary(resolvedConsumers),
+      unresolvableInventory: safeConsumerInventorySummary(
+        [...queueDetailConsumers, ...consumers].filter(item =>
+          item?.type === "worker" && !recordsById.has(item?.consumer_id)
+        )
+      )
     })
   );
-  const consumer = consumerMatches[0];
+  const consumer = consumerMatches[0].consumer;
   assert(consumer.dead_letter_queue === DLQ_NAME, "The source consumer is not configured with the expected DLQ.");
   assert(
     consumer.settings && consumer.settings.max_retries === EXPECTED_MAX_RETRIES,
