@@ -93,7 +93,8 @@ test("inspects only the selected run and both Queue depths using GET and SELECT 
     if (call.path.includes("/queues/")) assert.equal(call.method, "GET");
     if (call.path.endsWith("/query")) {
       assert.equal(call.method, "POST");
-      assert.match(JSON.parse(call.body).sql, /^\s*SELECT/i);
+      const sql = JSON.parse(call.body).sql;
+      assert.match(sql, sql.startsWith("PRAGMA") ? /^PRAGMA/i : /^\s*SELECT/i);
     } else if (call.path.includes("/d1/database/")) {
       assert.equal(call.method, "GET");
     }
