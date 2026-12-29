@@ -35,7 +35,12 @@ function createHarness(overrides = {}) {
       if (Array.isArray(body.batch)) return response((overrides.batchChanges || [1,1,1]).map(changes => ({ success: true, results: [], meta: { changes } })));
       const sql = body.sql || "";
       if (sql.includes("sqlite_schema")) return d1(["agent_task_events","agent_task_outbox","agent_task_queue_inbox","agent_tasks"].map(name => ({ name })));
-      if (sql.includes("PRAGMA table_info")) return d1(["agent_role","task_type","input_data","status","attempts","idempotency_scope","idempotency_key","request_fingerprint","recovery_state"].map(name => ({ name })));
+      if (sql.includes("PRAGMA table_info(agent_task_queue_inbox)")) {
+        const inboxColumns = ["event_id","task_id","idempotency_key","state","lease_token","lease_expires_at","attempt_count","received_at"];
+        if (!overrides.missingInboxHeartbeat) inboxColumns.push("heartbeat_at");
+        return d1(inboxColumns.map(name => ({ name })));
+      }
+      if (sql.includes("PRAGMA table_info(agent_tasks)")) return d1(["agent_role","task_type","input_data","status","attempts","idempotency_scope","idempotency_key","request_fingerprint","recovery_state"].map(name => ({ name })));
       if (sql.includes("PRAGMA index_list(agent_tasks)")) return d1([{ name: "idx_agent_tasks_idempotency_scope_key", unique: 1 }]);
       if (sql.includes("PRAGMA index_list(agent_task_outbox)")) return d1([{ name: "outbox_unique", unique: 1 }]);
       if (sql.includes("PRAGMA index_list(agent_task_queue_inbox)")) return d1([{ name: "inbox_unique", unique: 1 }]);
@@ -101,6 +106,16 @@ test("refuses to publish an outbox payload that violates the production consumer
     /persisted task\/outbox record differs from the fixed duplicate-delivery contract/
   );
   assert.equal(h.calls.filter(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`)).length, 0);
+});
+
+test("aborts before any D1 writes or Queue publishes when the inbox heartbeat migration is missing", async () => {
+  const h = createHarness({ missingInboxHeartbeat:true });
+  await assert.rejects(
+    runNonprodDuplicateQueueDelivery({ ...input, fetchImpl:h.fetchImpl }),
+    /heartbeat_at column is missing; apply migration 0008/
+  );
+  assert.equal(h.calls.some(call => call.body?.batch), false);
+  assert.equal(h.calls.some(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`)), false);
 });
 
 test("rejects missing confirmation before remote access", async () => {
