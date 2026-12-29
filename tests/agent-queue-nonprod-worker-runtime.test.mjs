@@ -42,7 +42,7 @@ function queueMessage(body) {
   };
 }
 
-test("actual Nonprod Worker entrypoint acknowledges malformed input without D1 access", async () => {
+test("actual Nonprod Worker entrypoint retries malformed input without D1 access", async () => {
   let d1Touched = false;
   const env = {
     DB: {
@@ -56,8 +56,8 @@ test("actual Nonprod Worker entrypoint acknowledges malformed input without D1 a
 
   const result = await worker.queue({ messages: [message] }, env);
 
-  assert.deepEqual(result, { received: 1, acknowledged: 1, retried: 0 });
-  assert.deepEqual(message.calls, ["ack"]);
+  assert.deepEqual(result, { received: 1, acknowledged: 0, retried: 1 });
+  assert.deepEqual(message.calls, [["retry", { delaySeconds: 30 }]]);
   assert.equal(d1Touched, false);
 });
 
