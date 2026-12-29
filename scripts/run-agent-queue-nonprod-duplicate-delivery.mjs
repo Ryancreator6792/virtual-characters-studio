@@ -104,6 +104,12 @@ async function verifySchemaAndBaseline(fetchImpl, token) {
   const inboxColumns = await queryD1(fetchImpl, token, "PRAGMA table_info(agent_task_queue_inbox)");
   assert((inboxColumns.results || []).some(column => column.name === "heartbeat_at"),
     "Required Nonprod Queue inbox heartbeat_at column is missing; apply migration 0008 before publishing.");
+  const effectJournalMigration = await queryD1(fetchImpl, token,
+    "SELECT name FROM d1_migrations WHERE name = ? LIMIT 1",
+    ["0009_durable_agent_task_effect_journal.sql"]);
+  assert((effectJournalMigration.results || []).length === 1,
+    "Required Nonprod migration 0009 is not recorded in the D1 migration ledger; refusing to publish.");
+
   const effectObjects = await queryD1(fetchImpl, token, `
     SELECT name FROM sqlite_schema WHERE name IN (
       'agent_task_effects', 'agent_task_effect_events',

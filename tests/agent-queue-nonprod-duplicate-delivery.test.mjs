@@ -34,6 +34,7 @@ function createHarness(overrides = {}) {
     if (url.endsWith(`/d1/database/${DATABASE_ID}/query`) && method === "POST") {
       if (Array.isArray(body.batch)) return response((overrides.batchChanges || [1,1,1]).map(changes => ({ success: true, results: [], meta: { changes } })));
       const sql = body.sql || "";
+      if (sql.includes("FROM d1_migrations")) return d1(overrides.missingEffectJournalLedger ? [] : [{ name: "0009_durable_agent_task_effect_journal.sql" }]);
       if (sql.includes("idx_agent_task_effects_task_state")) return d1(overrides.missingEffectJournal ? [] : ["agent_task_effects","agent_task_effect_events","idx_agent_task_effects_task_state","idx_agent_task_effect_events_task_created","agent_task_effects_identity_immutable","agent_task_effects_valid_transition","agent_task_effects_append_insert_event","agent_task_effects_append_transition_event","agent_task_effect_events_block_update","agent_task_effect_events_block_delete"].map(name => ({ name })));
       if (sql.includes("sqlite_schema") && sql.includes("type = 'table'")) return d1(["agent_task_events","agent_task_outbox","agent_task_queue_inbox","agent_tasks"].map(name => ({ name })));
       if (sql.includes("PRAGMA table_info(agent_task_queue_inbox)")) {
@@ -125,6 +126,16 @@ test("aborts before any D1 writes or Queue publishes when the durable effect jou
   await assert.rejects(
     runNonprodDuplicateQueueDelivery({ ...input, fetchImpl:h.fetchImpl }),
     /durable effect journal schema is incomplete; apply migration 0009/
+  );
+  assert.equal(h.calls.some(call => call.body?.batch), false);
+  assert.equal(h.calls.some(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`)), false);
+});
+
+test("aborts before any D1 writes or Queue publishes when migration 0009 is absent from the ledger", async () => {
+  const h = createHarness({ missingEffectJournalLedger:true });
+  await assert.rejects(
+    runNonprodDuplicateQueueDelivery({ ...input, fetchImpl:h.fetchImpl }),
+    /migration 0009 is not recorded in the D1 migration ledger/
   );
   assert.equal(h.calls.some(call => call.body?.batch), false);
   assert.equal(h.calls.some(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`)), false);
