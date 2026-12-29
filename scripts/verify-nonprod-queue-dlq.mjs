@@ -50,6 +50,16 @@ async function listQueues(token, fetchImpl) {
   throw new Error("Cloudflare Queue inventory exceeded the safe pagination limit.");
 }
 
+async function listQueueConsumers(queueIdValue, token, fetchImpl) {
+  const payload = await cloudflareGet(
+    "/accounts/" + ACCOUNT_ID + "/queues/" + queueIdValue + "/consumers",
+    token,
+    fetchImpl
+  );
+  assert(Array.isArray(payload.result), "Cloudflare Queue consumer inventory response was malformed.");
+  return payload.result;
+}
+
 export async function verifyNonprodQueueDlq({
   token,
   fetchImpl = globalThis.fetch
@@ -81,13 +91,19 @@ export async function verifyNonprodQueueDlq({
   );
   assert(source.queue_name === SOURCE_QUEUE_NAME, "The configured source Queue name did not match.");
 
-  const consumers = Array.isArray(source.consumers) ? source.consumers : [];
-  const consumer = consumers.find(item =>
+  // Use Cloudflare's dedicated List Queue Consumers endpoint. The Queue detail
+  // response may omit or incompletely represent the consumer collection.
+  const consumers = await listQueueConsumers(sourceQueueId, token, fetchImpl);
+  const consumerMatches = consumers.filter(item =>
     item.queue_name === SOURCE_QUEUE_NAME &&
     item.script_name === CONSUMER_NAME &&
     item.type === "worker"
   );
-  assert(consumer, "The dedicated Nonprod Worker consumer was not found on the source Queue.");
+  assert(
+    consumerMatches.length === 1,
+    "The dedicated Nonprod Worker consumer must resolve exactly once from the Queue consumer inventory."
+  );
+  const consumer = consumerMatches[0];
   assert(consumer.dead_letter_queue === DLQ_NAME, "The source consumer is not configured with the expected DLQ.");
   assert(
     consumer.settings && consumer.settings.max_retries === EXPECTED_MAX_RETRIES,
