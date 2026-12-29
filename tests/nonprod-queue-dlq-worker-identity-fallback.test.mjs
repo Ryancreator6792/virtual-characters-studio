@@ -67,6 +67,28 @@ test("reports partial verification when Cloudflare omits script_name from every 
   assert.ok(requests.every(request => request.method === "GET"));
 });
 
+test("identifies a missing Workers Scripts Read permission without exposing the token", async () => {
+  const { fetchImpl } = createFetch();
+  const deniedFetch = async (url, options) => {
+    if (url.endsWith("/workers/scripts/" + workerName + "/settings")) {
+      return {
+        ok: false,
+        status: 403,
+        async json() { return { success: false, errors: [{ code: 10000, message: "Authentication error" }] }; }
+      };
+    }
+    return fetchImpl(url, options);
+  };
+  await assert.rejects(
+    verifyNonprodQueueDlq({ token: "never-log-this-token", fetchImpl: deniedFetch }),
+    error => {
+      assert.match(error.message, /Workers Scripts Read permission/);
+      assert.doesNotMatch(error.message, /never-log-this-token/);
+      return true;
+    }
+  );
+});
+
 test("fails closed when the expected Worker script has the wrong D1 binding", async () => {
   const { fetchImpl } = createFetch({
     workerBindings: [{ name: "DB", type: "d1", database_id: "ffffffffffffffffffffffffffffffff" }]
