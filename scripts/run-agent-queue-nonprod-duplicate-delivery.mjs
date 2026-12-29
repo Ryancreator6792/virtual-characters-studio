@@ -152,7 +152,7 @@ async function createTaskAndOutbox(fetchImpl, token, runId, now) {
     { sql: `INSERT OR IGNORE INTO agent_task_outbox
       (event_id, task_id, dedupe_key, event_type, payload_json,
        delivery_state, attempt_count, available_at, created_at)
-      SELECT e.event_id, t.id, ?, ?, json_object('version', 1, 'taskId', t.id, 'eventId', e.event_id), 'pending', 0, ?
+      SELECT e.event_id, t.id, ?, ?, json_object('version', 1, 'taskId', t.id, 'eventId', e.event_id), 'pending', 0, ?, ?
       FROM agent_tasks t INNER JOIN agent_task_events e ON e.task_id = t.id
       WHERE t.idempotency_scope = ? AND t.idempotency_key = ?
         AND e.event_id = ? AND e.event_type = ?`,
