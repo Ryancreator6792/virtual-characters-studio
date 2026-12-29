@@ -108,11 +108,24 @@ async function getQueueConsumer(queueIdValue, consumerId, token, fetchImpl) {
 }
 
 async function getWorkerScriptSettings(token, fetchImpl) {
-  const payload = await cloudflareGet(
-    "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + CONSUMER_NAME + "/settings",
-    token,
-    fetchImpl
-  );
+  let payload;
+  try {
+    payload = await cloudflareGet(
+      "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + CONSUMER_NAME + "/settings",
+      token,
+      fetchImpl
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown Cloudflare API error.";
+    if (/HTTP 403|API codes 10000|API codes 9109/.test(message)) {
+      throw new Error(
+        "Cloudflare accepted the Queue read checks but denied the Worker settings read. " +
+        "Check that this token has account-scoped Workers Scripts Read permission for the VCS account. " +
+        "No token value is logged. Original response: " + message
+      );
+    }
+    throw error;
+  }
   assert(
     payload.result && typeof payload.result === "object",
     "Cloudflare Worker settings response was malformed."
