@@ -43,6 +43,15 @@ test("inspects only the selected run and both Queue depths using GET and read-on
           { name: "attempt_count" }, { name: "received_at" },
           ...(overridesMissingHeartbeat ? [] : [{ name: "heartbeat_at" }])
         ] }];
+      } else if (requestBody.sql.includes("sqlite_schema")) {
+        result = [{ success: true, results: [{ name: "d1_migrations" }] }];
+      } else if (requestBody.sql.startsWith("SELECT name FROM d1_migrations")) {
+        result = [{ success: true, results: [
+          { name: "0000_create_agent_task_legacy_baseline.sql" },
+          { name: "0006_durable_agent_task_recovery.sql" },
+          { name: "0007_durable_agent_task_queue_inbox.sql" },
+          { name: "0008_monotonic_queue_inbox_heartbeats.sql" }
+        ] }];
       } else {
         const params = requestBody.params;
         assert.deepEqual(params, [EVENT_ID, EVENT_ID, EVENT_ID, IDEMPOTENCY_KEY]);
@@ -87,8 +96,16 @@ test("inspects only the selected run and both Queue depths using GET and read-on
   assert.equal(result.queueDepth.dlqMetricsAvailable, true);
   assert.equal(result.schemaReadiness.inboxHeartbeatAtColumnPresent, true);
   assert.equal(result.schemaReadiness.ready, true);
+  assert.equal(result.schemaReadiness.migrationLedgerPresent, true);
+  assert.equal(result.schemaReadiness.requiredMigrationRecorded, true);
+  assert.deepEqual(result.schemaReadiness.appliedMigrations, [
+    "0000_create_agent_task_legacy_baseline.sql",
+    "0006_durable_agent_task_recovery.sql",
+    "0007_durable_agent_task_queue_inbox.sql",
+    "0008_monotonic_queue_inbox_heartbeats.sql"
+  ]);
   assert.equal(result.safety.readOnly, true);
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 10);
   for (const call of calls) {
     if (call.path.includes("/queues/")) assert.equal(call.method, "GET");
     if (call.path.endsWith("/query")) {
