@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+
+const ACCOUNT_ID = "a1e4daaab4f7530b73066d440323d390";
+const DATABASE_ID = "436b1bbd-a360-40f4-9777-eb7c550e0c61";
+const QUEUE_ID = "3cf20668c6ad4f439e8e245fc44b9d4e";
+const API_BASE = "https://api.cloudflare.com/client/v4";
+const TARGET_RUN_ID = "52534446592";
+const EVENT_ID = `evt_vcs_duplicate_${TARGET_RUN_ID}`;
+const IDEMPOTENCY_KEY = `vcs-agent-queue-duplicate-delivery:${TARGET_RUN_ID}`;
+
+async function request(fetchImpl, token, path, options = {}) {
+  const response = await fetchImpl(`${API_BASE}${path}`, {
+    ...options,
+    redirect: "error",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+  });
+  const payload = await response.json();
+  assert.equal(response.ok && payload?.success === true, true,
+    `Cloudflare read failed (HTTP ${response.status}).`);
+  return payload.result;
+}
+
+async function query(fetchImpl, token, sql, params = []) {
+  const result = await request(fetchImpl, token,
+    `/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}/query`,
+    { method: "POST", body: JSON.stringify({ sql, params }) });
+  assert.equal(Array.isArray(result) && result.length === 1 && result[0]?.success === true, true,
+    "D1 read response was incomplete.");
+  return result[0].results || [];
+}
+
+export async function inspectPreviousDuplicateDelivery({
+  token, fetchImpl = fetch
+} = {}) {
+  assert.equal(typeof token === "string" && token.length > 0, true,
+    "CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN is required.");
+
+  const [database, queue, metrics, rows] = await Promise.all([
+    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}`),
+    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${QUEUE_ID}`),
+    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${QUEUE_ID}/metrics`),
+    query(fetchImpl, token, `
+      SELECT t.id AS task_id, t.agent_role, t.task_type, t.status AS task_status,
+        t.attempts, t.recovery_state,
+        e.event_id, e.event_type,
+        o.dedupe_key, o.payload_json, o.delivery_state, o.attempt_count AS outbox_attempt_count,
+        i.event_id AS inbox_event_id, i.state AS inbox_state, i.outcome
+      FROM agent_tasks t
+      LEFT JOIN agent_task_events e ON e.task_id = t.id AND e.event_id = ?
+      LEFT JOIN agent_task_outbox o ON o.task_id = t.id AND o.event_id = ?
+      LEFT JOIN agent_task_queue_inbox i ON i.task_id = t.id AND i.event_id = ?
+      WHERE t.idempotency_scope = 'nonprod-duplicate-delivery-smoke-v1'
+        AND t.idempotency_key = ? LIMIT 2
+    `, [EVENT_ID, EVENT_ID, EVENT_ID, IDEMPOTENCY_KEY])
+  ]);
+
+  assert.equal(database?.uuid, DATABASE_ID, "D1 identity mismatch.");
+  assert.equal(queue?.queue_id, QUEUE_ID, "Queue identity mismatch.");
+  assert.equal(rows.length <= 1, true, "Multiple task rows found; preserve evidence.");
+  const row = rows[0] || null;
+  let payloadSummary = null;
+  if (row?.payload_json) {
+    try {
+      const parsed = JSON.parse(row.payload_json);
+      payloadSummary = {
+        validJson: true,
+        keys: Object.keys(parsed).sort(),
+        hasConsumerEnvelope: parsed.version === 1 &&
+          Number(parsed.taskId) === Number(row.task_id) && parsed.eventId === EVENT_ID
+      };
+    } catch {
+      payloadSummary = { validJson: false };
+    }
+  }
+
+  return {
+    targetRunId: TARGET_RUN_ID,
+    resources: { database: database.name, queue: queue.queue_name },
+    queueBacklogCount: Number.isFinite(metrics?.backlog_count) ? metrics.backlog_count : null,
+    taskFound: Boolean(row),
+    durableState: row ? {
+      taskId: row.task_id, role: row.agent_role, taskType: row.task_type,
+      taskStatus: row.task_status, attempts: row.attempts, recoveryState: row.recovery_state,
+      eventId: row.event_id, eventType: row.event_type,
+      outboxDedupeKey: row.dedupe_key, outboxState: row.delivery_state,
+      outboxAttemptCount: row.outbox_attempt_count,
+      inboxEventId: row.inbox_event_id, inboxState: row.inbox_state, inboxOutcome: row.outcome,
+      payload: payloadSummary
+    } : null,
+    safety: {
+      readOnly: true,
+      d1Statements: "SELECT only",
+      queueOperations: "GET only",
+      noMessagesPublished: true,
+      noRowsModified: true
+    }
+  };
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  try {
+    const result = await inspectPreviousDuplicateDelivery({
+      token: process.env.CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN
+    });
+    console.log(JSON.stringify(result, null, 2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Evidence inspection failed.");
+    process.exitCode = 1;
+  }
+}
