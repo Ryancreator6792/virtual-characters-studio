@@ -218,7 +218,8 @@ test("retries malformed envelopes and acknowledges untrusted dispatch references
   const untrusted = queueMessage({
     ...valid,
     eventId: "evt_untrusted_dispatch_0002",
-    idempotencyKey: "task:1:unknown-dispatch:v1"
+    idempotencyKey: "task:1:dispatch:v1",
+    payloadJson: JSON.stringify({ version: 1, taskId: 1, eventId: "evt_untrusted_dispatch_0002" })
   });
 
   const result = await createHandler(db)({ messages: [malformed, untrusted] });
