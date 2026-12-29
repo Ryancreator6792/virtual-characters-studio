@@ -1,5 +1,4 @@
 const ACCOUNT_ID = "a1e4daaab4f7530b73066d440323d390";
-const SOURCE_QUEUE_ID = "3cf20668c6ad4f439e8e245fc44b9d4e";
 const SOURCE_QUEUE_NAME = "vcs-agent-task-dispatch-nonprod";
 const CONSUMER_NAME = "vcs-agent-queue-consumer-nonprod";
 const DLQ_NAME = "vcs-agent-task-dispatch-nonprod-dlq";
@@ -8,6 +7,10 @@ const API_BASE = "https://api.cloudflare.com/client/v4";
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function queueId(queue) {
+  return typeof queue?.queue_id === "string" ? queue.queue_id : queue?.id;
 }
 
 async function cloudflareGet(path, token, fetchImpl) {
@@ -31,6 +34,22 @@ async function cloudflareGet(path, token, fetchImpl) {
   return payload;
 }
 
+async function listQueues(token, fetchImpl) {
+  const queues = [];
+  for (let page = 1; page <= 20; page += 1) {
+    const payload = await cloudflareGet(
+      "/accounts/" + ACCOUNT_ID + "/queues?page=" + page + "&per_page=100",
+      token,
+      fetchImpl
+    );
+    assert(Array.isArray(payload.result), "Cloudflare Queue inventory response was malformed.");
+    queues.push(...payload.result);
+    const totalPages = Number(payload.result_info?.total_pages ?? 1);
+    if (page >= totalPages) return queues;
+  }
+  throw new Error("Cloudflare Queue inventory exceeded the safe pagination limit.");
+}
+
 export async function verifyNonprodQueueDlq({
   token,
   fetchImpl = globalThis.fetch
@@ -38,13 +57,28 @@ export async function verifyNonprodQueueDlq({
   assert(typeof token === "string" && token.length > 0, "Cloudflare API token is required.");
   assert(typeof fetchImpl === "function", "A fetch implementation is required.");
 
+  // Discover the Queue ID from the live account inventory. Cloudflare's Queue
+  // response exposes queue_id (not consistently id across API representations).
+  const queues = await listQueues(token, fetchImpl);
+  const sourceMatches = queues.filter(queue => queue.queue_name === SOURCE_QUEUE_NAME);
+  assert(sourceMatches.length === 1, "The source Queue name must resolve to exactly one Nonprod Queue.");
+  const sourceInventoryEntry = sourceMatches[0];
+  const sourceQueueId = queueId(sourceInventoryEntry);
+  assert(
+    typeof sourceQueueId === "string" && /^[a-f0-9]{32}$/i.test(sourceQueueId),
+    "The source Queue inventory entry did not contain a valid Queue ID."
+  );
+
   const sourcePayload = await cloudflareGet(
-    "/accounts/" + ACCOUNT_ID + "/queues/" + SOURCE_QUEUE_ID,
+    "/accounts/" + ACCOUNT_ID + "/queues/" + sourceQueueId,
     token,
     fetchImpl
   );
   const source = sourcePayload.result;
-  assert(source && source.id === SOURCE_QUEUE_ID, "The configured source Queue ID did not match.");
+  assert(
+    source && queueId(source) === sourceQueueId,
+    "The discovered source Queue ID did not match the Queue detail response."
+  );
   assert(source.queue_name === SOURCE_QUEUE_NAME, "The configured source Queue name did not match.");
 
   const consumers = Array.isArray(source.consumers) ? source.consumers : [];
@@ -60,22 +94,9 @@ export async function verifyNonprodQueueDlq({
     "The source consumer retry limit does not match the expected value."
   );
 
-  const queues = [];
-  for (let page = 1; page <= 20; page += 1) {
-    const listPayload = await cloudflareGet(
-      "/accounts/" + ACCOUNT_ID + "/queues?page=" + page + "&per_page=100",
-      token,
-      fetchImpl
-    );
-    assert(Array.isArray(listPayload.result), "Cloudflare Queue inventory response was malformed.");
-    queues.push(...listPayload.result);
-    const totalPages = Number(listPayload.result_info?.total_pages ?? 1);
-    if (page >= totalPages) break;
-    assert(page < 20, "Cloudflare Queue inventory exceeded the safe pagination limit.");
-  }
-
-  const dlq = queues.find(queue => queue.queue_name === DLQ_NAME);
-  assert(dlq, "The configured Dead Letter Queue does not exist in the Nonprod account.");
+  const dlqMatches = queues.filter(queue => queue.queue_name === DLQ_NAME);
+  assert(dlqMatches.length === 1, "The configured Dead Letter Queue must resolve to exactly one Nonprod Queue.");
+  const dlq = dlqMatches[0];
   assert(
     typeof source.jurisdiction === "string" &&
     dlq.jurisdiction === source.jurisdiction,
@@ -86,7 +107,7 @@ export async function verifyNonprodQueueDlq({
     verified: true,
     accountId: ACCOUNT_ID,
     sourceQueue: SOURCE_QUEUE_NAME,
-    sourceQueueId: SOURCE_QUEUE_ID,
+    sourceQueueId,
     consumer: CONSUMER_NAME,
     deadLetterQueue: DLQ_NAME,
     jurisdiction: source.jurisdiction,

@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { verifyNonprodQueueDlq } from "../scripts/verify-nonprod-queue-dlq.mjs";
 
+const SOURCE_QUEUE_ID = "3cf20668c6ad4f439e8e245fc44b9d4e";
 const sourceQueue = {
-  id: "3cf20668c6ad4f439e8e245fc44b9d4e",
+  queue_id: SOURCE_QUEUE_ID,
   queue_name: "vcs-agent-task-dispatch-nonprod",
   jurisdiction: "eu",
   consumers: [{
@@ -16,6 +17,7 @@ const sourceQueue = {
 };
 
 const dlq = {
+  queue_id: "a1b2c3d4e5f60718293a4b5c6d7e8f90",
   queue_name: "vcs-agent-task-dispatch-nonprod-dlq",
   jurisdiction: "eu"
 };
@@ -23,7 +25,7 @@ const dlq = {
 function fakeFetch(responses, requests = []) {
   return async (url, options) => {
     requests.push({ url, method: options.method, authorization: options.headers.Authorization });
-    const payload = url.includes("/queues/3cf20668c6ad4f439e8e245fc44b9d4e")
+    const payload = url.includes("/queues/" + SOURCE_QUEUE_ID)
       ? responses.source
       : responses.inventory;
     return {
@@ -42,7 +44,7 @@ function validResponses(overrides = {}) {
   };
 }
 
-test("verifies the dedicated Nonprod consumer and same-jurisdiction DLQ using GET only", async () => {
+test("discovers the live source Queue ID from inventory and verifies the same-jurisdiction DLQ using GET only", async () => {
   const requests = [];
   const result = await verifyNonprodQueueDlq({
     token: "test-token",
@@ -51,11 +53,47 @@ test("verifies the dedicated Nonprod consumer and same-jurisdiction DLQ using GE
 
   assert.equal(result.verified, true);
   assert.equal(result.verificationMode, "read-only");
+  assert.equal(result.sourceQueueId, SOURCE_QUEUE_ID);
   assert.equal(result.deadLetterQueue, "vcs-agent-task-dispatch-nonprod-dlq");
   assert.equal(result.jurisdiction, "eu");
   assert.equal(requests.length, 2);
+  assert.ok(requests[0].url.includes("/queues?page=1&per_page=100"));
+  assert.ok(requests[1].url.endsWith("/queues/" + SOURCE_QUEUE_ID));
   assert.ok(requests.every(request => request.method === "GET"));
   assert.ok(requests.every(request => request.authorization === "Bearer test-token"));
+});
+
+test("fails closed when the source Queue name is missing or ambiguous", async () => {
+  await assert.rejects(
+    verifyNonprodQueueDlq({
+      token: "test-token",
+      fetchImpl: fakeFetch(validResponses({
+        inventory: { success: true, result: [dlq], result_info: { total_pages: 1 } }
+      }))
+    }),
+    /source Queue name must resolve to exactly one/
+  );
+  await assert.rejects(
+    verifyNonprodQueueDlq({
+      token: "test-token",
+      fetchImpl: fakeFetch(validResponses({
+        inventory: { success: true, result: [sourceQueue, { ...sourceQueue, queue_id: "11111111111111111111111111111111" }, dlq], result_info: { total_pages: 1 } }
+      }))
+    }),
+    /source Queue name must resolve to exactly one/
+  );
+});
+
+test("fails closed when the discovered source Queue ID is malformed", async () => {
+  await assert.rejects(
+    verifyNonprodQueueDlq({
+      token: "test-token",
+      fetchImpl: fakeFetch(validResponses({
+        inventory: { success: true, result: [{ ...sourceQueue, queue_id: undefined, id: undefined }, dlq], result_info: { total_pages: 1 } }
+      }))
+    }),
+    /did not contain a valid Queue ID/
+  );
 });
 
 test("fails closed when the consumer does not reference the expected DLQ", async () => {
@@ -78,7 +116,7 @@ test("fails closed when the DLQ is missing from the account inventory", async ()
         inventory: { success: true, result: [sourceQueue], result_info: { total_pages: 1 } }
       }))
     }),
-    /does not exist in the Nonprod account/
+    /Dead Letter Queue must resolve to exactly one/
   );
 });
 
