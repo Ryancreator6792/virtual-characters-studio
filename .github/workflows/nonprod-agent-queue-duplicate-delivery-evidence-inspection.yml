@@ -1,0 +1,33 @@
+name: VCS Nonprod Duplicate Delivery Evidence Inspection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-agent-queue-duplicate-delivery-evidence-inspection
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Read-only inspection of the previously published duplicate messages
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment:
+      name: vcs-agent-queue-smoke-nonprod
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Validate evidence inspector syntax
+        run: node --check scripts/inspect-agent-queue-nonprod-duplicate-delivery.mjs
+      - name: Inspect exact prior run identity without mutation
+        env:
+          CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN: ${{ secrets.CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN }}
+        run: node scripts/inspect-agent-queue-nonprod-duplicate-delivery.mjs
