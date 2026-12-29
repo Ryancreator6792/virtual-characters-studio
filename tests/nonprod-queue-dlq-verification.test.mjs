@@ -59,7 +59,6 @@ function validResponses(overrides = {}) {
         settings: consumer.settings
       }]
     },
-    consumerDetail: { success: true, result: consumer },
     inventory: { success: true, result: [sourceQueue, dlq], result_info: { total_pages: 1 } },
     ...overrides
   };
