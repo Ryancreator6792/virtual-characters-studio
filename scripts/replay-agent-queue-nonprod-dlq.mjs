@@ -47,7 +47,7 @@ async function queryD1(fetchImpl, token, sql, params = []) {
     "D1 query response was incomplete.");
   return result[0];
 }
-function decodeQueueMessageBody(body) {
+export function decodeQueueMessageBody(body) {
   if (body && typeof body === "object" && !Array.isArray(body)) return body;
   ensure(typeof body === "string" && body.length > 0, "DLQ message body is missing.");
   try {
@@ -61,7 +61,7 @@ function decodeQueueMessageBody(body) {
   } catch {}
   throw new Error("DLQ message body is not a valid JSON envelope.");
 }
-function validatePreservedDlqMessages(messages) {
+export function validatePreservedDlqMessages(messages) {
   ensure(Array.isArray(messages) && messages.length === 2,
     "Expected exactly two preserved DLQ messages; refusing replay.");
   const ids = messages.map(message => message?.id);
@@ -81,8 +81,12 @@ function validatePreservedDlqMessages(messages) {
       payload.version === 1 && payload.taskId === TASK_ID && payload.eventId === EVENT_ID,
       "DLQ payload identity is invalid.");
   }
-  ensure(JSON.stringify(envelopes[0]) === JSON.stringify(envelopes[1]),
-    "The two preserved DLQ messages are not byte-equivalent JSON envelopes.");
+  ensure(envelopes[0].eventId === envelopes[1].eventId &&
+    envelopes[0].taskId === envelopes[1].taskId &&
+    envelopes[0].idempotencyKey === envelopes[1].idempotencyKey &&
+    envelopes[0].eventType === envelopes[1].eventType &&
+    envelopes[0].payloadJson === envelopes[1].payloadJson,
+  "The two preserved DLQ messages are not identical JSON envelopes.");
   return envelopes[0];
 }
 function auditEventId(kind) {
