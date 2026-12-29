@@ -35,7 +35,7 @@ jobs:
           node-version: 22
 
       - name: Validate read-only verification tests
-        run: node --test tests/nonprod-queue-dlq-verification.test.mjs
+        run: node --test tests/nonprod-queue-dlq-verification.test.mjs tests/nonprod-queue-dlq-worker-identity-fallback.test.mjs
 
       - name: Verify Cloudflare Nonprod Queue and DLQ inventory
         env:
