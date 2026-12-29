@@ -65,8 +65,8 @@ async function main() {
     REQUIRED_OBJECTS.map(name => "'" + name + "'").join(",") + ")");
   assertJournalObjects(objects.map(row => row.name), mode);
   if (mode === "preflight") {
-    const effects = await query("SELECT COUNT(*) AS count FROM agent_task_effects");
-    throw new Error("Preflight schema objects are absent but journal query unexpectedly succeeded.");
+    console.log("Effect journal migration preflight passed: migration 0009 is pending and all journal objects are absent; no writes performed.");
+    return;
   }
   const counts = await query("SELECT (SELECT COUNT(*) FROM agent_task_effects) AS effects, " +
     "(SELECT COUNT(*) FROM agent_task_effect_events) AS events");
