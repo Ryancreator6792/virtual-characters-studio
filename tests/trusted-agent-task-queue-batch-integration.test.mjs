@@ -211,20 +211,21 @@ test("keeps redelivered non-terminal tasks retryable without claiming a second i
   native.close();
 });
 
-test("acknowledges malformed and untrusted dispatch messages without reserving inbox rows", async () => {
+test("retries malformed envelopes and acknowledges untrusted dispatch references without reserving inbox rows", async () => {
   const { native, db } = setup();
   const valid = seedDispatch(native);
   const malformed = queueMessage({ ...valid, agentId: "publishing_manager" });
   const untrusted = queueMessage({
     ...valid,
     eventId: "evt_untrusted_dispatch_0002",
-    idempotencyKey: "task:1:unknown-dispatch:v1"
+    idempotencyKey: "task:1:dispatch:v1",
+    payloadJson: JSON.stringify({ version: 1, taskId: 1, eventId: "evt_untrusted_dispatch_0002" })
   });
 
   const result = await createHandler(db)({ messages: [malformed, untrusted] });
 
-  assert.deepEqual(result, { received: 2, acknowledged: 2, retried: 0 });
-  assert.deepEqual(malformed.calls, ["ack"]);
+  assert.deepEqual(result, { received: 2, acknowledged: 1, retried: 1 });
+  assert.deepEqual(malformed.calls, [["retry", { delaySeconds: 41 }]]);
   assert.deepEqual(untrusted.calls, ["ack"]);
   assert.equal(
     native.prepare("SELECT COUNT(*) AS count FROM agent_task_queue_inbox").get().count,
