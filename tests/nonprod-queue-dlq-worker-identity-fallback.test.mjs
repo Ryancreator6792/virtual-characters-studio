@@ -53,7 +53,7 @@ function createFetch({
       } };
     } else if (url.endsWith("/workers/scripts/" + workerName + "/deployments")) {
       payload = { success: true, result: { deployments: [{ versions: deploymentVersions }] } };
-    } else if (url.endsWith("/workers/workers/" + workerName + "/versions/11111111-1111-4111-8111-111111111111")) {
+    } else if (url.includes("/workers/workers/" + workerName + "/versions/")) {
       payload = { success: true, result: { bindings: workerBindings } };
     } else {
       throw new Error("Unexpected read endpoint");
@@ -63,7 +63,7 @@ function createFetch({
   return { fetchImpl, requests };
 }
 
-test("reports partial verification when Cloudflare omits script_name from every Queue API response", async () => {
+test("verifies the exact Worker and deployed D1 binding when Queue APIs omit script_name", async () => {
   const { fetchImpl, requests } = createFetch();
   const result = await verifyNonprodQueueDlq({ token: "test-token", fetchImpl });
 
@@ -87,6 +87,24 @@ test("reports partial verification when Cloudflare omits script_name from every 
     "/accounts/" + accountId + "/workers/workers/" + workerName + "/versions/11111111-1111-4111-8111-111111111111"
   )));
   assert.ok(requests.every(request => request.method === "GET"));
+});
+
+test("verifies every active version in a gradual Worker deployment", async () => {
+  const { fetchImpl, requests } = createFetch({
+    deploymentVersions: [
+      { version_id: "11111111-1111-4111-8111-111111111111", percentage: 75 },
+      { version_id: "22222222-2222-4222-8222-222222222222", percentage: 25 }
+    ]
+  });
+  const result = await verifyNonprodQueueDlq({ token: "test-token", fetchImpl });
+  assert.equal(result.verified, true);
+  assert.equal(result.activeWorkerVersionCount, 2);
+  assert.ok(requests.some(request => request.url.endsWith(
+    "/versions/11111111-1111-4111-8111-111111111111"
+  )));
+  assert.ok(requests.some(request => request.url.endsWith(
+    "/versions/22222222-2222-4222-8222-222222222222"
+  )));
 });
 
 test("identifies a missing Workers Scripts Read permission without exposing the token", async () => {
