@@ -48,14 +48,14 @@ export async function inspectPreviousDuplicateDelivery({
   const eventId = `evt_vcs_duplicate_${runId}`;
   const idempotencyKey = `vcs-agent-queue-duplicate-delivery:${runId}`;
 
-  const [database, queues, sourceQueue, sourceMetrics, rows, inboxColumns, migrationTable] = await Promise.all([
+  const [database, queues, sourceQueue, sourceMetrics, rows, inboxColumns, migrationTable, effectSchema] = await Promise.all([
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}`),
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues?page=1&per_page=100`),
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${SOURCE_QUEUE_ID}`),
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${SOURCE_QUEUE_ID}/metrics`),
     query(fetchImpl, token, `
       SELECT t.id AS task_id, t.agent_role, t.task_type, t.status AS task_status,
-        t.attempts, t.recovery_state,
+        t.attempts, t.recovery_state, t.error_message,
         e.event_id, e.event_type,
         o.dedupe_key, o.payload_json, o.delivery_state, o.attempt_count AS outbox_attempt_count,
         i.event_id AS inbox_event_id, i.state AS inbox_state, i.outcome
@@ -67,7 +67,8 @@ export async function inspectPreviousDuplicateDelivery({
         AND t.idempotency_key = ? LIMIT 2
     `, [eventId, eventId, eventId, idempotencyKey]),
     query(fetchImpl, token, "PRAGMA table_info(agent_task_queue_inbox)"),
-    query(fetchImpl, token, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'd1_migrations'")
+    query(fetchImpl, token, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'd1_migrations'"),
+    query(fetchImpl, token, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('agent_task_effects', 'agent_task_effect_events') ORDER BY name")
   ]);
 
   assert.equal(database?.uuid, DATABASE_ID, "D1 identity mismatch.");
@@ -93,6 +94,10 @@ export async function inspectPreviousDuplicateDelivery({
     ? (await query(fetchImpl, token, "SELECT name FROM d1_migrations ORDER BY name")).map(row => row.name)
     : [];
   const requiredMigrationName = "0008_monotonic_queue_inbox_heartbeats.sql";
+  const effectJournalMigrationName = "0009_durable_agent_task_effect_journal.sql";
+  const effectTableNames = new Set(effectSchema.map(table => table.name));
+  const effectJournalTablesPresent = effectTableNames.has("agent_task_effects") &&
+    effectTableNames.has("agent_task_effect_events");
   const inboxColumnNames = new Set(inboxColumns.map(column => column.name));
   const inboxHeartbeatAtColumnPresent = inboxColumnNames.has("heartbeat_at");
   let payloadSummary = null;
@@ -110,6 +115,15 @@ export async function inspectPreviousDuplicateDelivery({
     }
   }
 
+  const effectRows = row && effectJournalTablesPresent
+    ? await query(fetchImpl, token, `
+        SELECT id AS effect_id, operation_key, operation_type, state,
+          provider, provider_operation_id, attempt_generation,
+          last_lease_generation, error_class, created_at, updated_at, resolved_at
+        FROM agent_task_effects WHERE task_id = ? ORDER BY id LIMIT 25
+      `, [row.task_id])
+    : [];
+
   return {
     targetRunId: runId,
     resources: { database: database.name, sourceQueue: sourceQueue.queue_name, deadLetterQueue: dlqQueue.queue_name },
@@ -124,12 +138,25 @@ export async function inspectPreviousDuplicateDelivery({
       ready: inboxHeartbeatAtColumnPresent,
       migrationLedgerPresent,
       appliedMigrations,
-      requiredMigrationRecorded: appliedMigrations.includes(requiredMigrationName)
+      requiredMigrationRecorded: appliedMigrations.includes(requiredMigrationName),
+      effectJournalMigration: effectJournalMigrationName,
+      effectJournalMigrationRecorded: appliedMigrations.includes(effectJournalMigrationName),
+      effectJournalTablesPresent
     },
     taskFound: Boolean(row),
     durableState: row ? {
       taskId: row.task_id, role: row.agent_role, taskType: row.task_type,
       taskStatus: row.task_status, attempts: row.attempts, recoveryState: row.recovery_state,
+      errorMessage: row.error_message ?? null,
+      effectJournal: effectRows.map(effect => ({
+        effectId: effect.effect_id, operationKey: effect.operation_key,
+        operationType: effect.operation_type, state: effect.state,
+        provider: effect.provider, providerOperationIdPresent: Boolean(effect.provider_operation_id),
+        attemptGeneration: effect.attempt_generation,
+        lastLeaseGeneration: effect.last_lease_generation,
+        errorClass: effect.error_class, createdAt: effect.created_at,
+        updatedAt: effect.updated_at, resolvedAt: effect.resolved_at
+      })),
       eventId: row.event_id, eventType: row.event_type,
       outboxDedupeKey: row.dedupe_key, outboxState: row.delivery_state,
       outboxAttemptCount: row.outbox_attempt_count,
