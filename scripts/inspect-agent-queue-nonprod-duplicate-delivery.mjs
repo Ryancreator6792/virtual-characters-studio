@@ -129,7 +129,7 @@ export async function inspectPreviousDuplicateDelivery({
     } : null,
     safety: {
       readOnly: true,
-      d1Statements: "SELECT only",
+      d1Statements: "SELECT and PRAGMA read-only",
       queueOperations: "GET only",
       noMessagesPublished: true,
       noRowsModified: true
