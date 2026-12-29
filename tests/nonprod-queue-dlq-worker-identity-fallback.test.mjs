@@ -10,7 +10,12 @@ const workerName = "vcs-agent-queue-consumer-nonprod";
 const dlqName = "vcs-agent-task-dispatch-nonprod-dlq";
 const databaseId = "436b1bbd-a360-40f4-9777-eb7c550e0c61";
 
-function createFetch({ workerBindings = [{ name: "DB", type: "d1", database_id: databaseId }], consumerOverrides = {} } = {}) {
+function createFetch({
+  workerBindings = [{ name: "DB", type: "d1", database_id: databaseId }],
+  workerQueueReferences = [{ queue_consumer_id: consumerId, queue_id: sourceQueueId, queue_name: sourceName }],
+  deploymentVersions = [{ version_id: "11111111-1111-4111-8111-111111111111", percentage: 100 }],
+  consumerOverrides = {}
+} = {}) {
   const requests = [];
   const consumer = {
     consumer_id: consumerId,
@@ -39,7 +44,16 @@ function createFetch({ workerBindings = [{ name: "DB", type: "d1", database_id: 
       payload = { success: true, result: [{ ...consumer }] };
     } else if (url.endsWith("/queues/" + sourceQueueId + "/consumers/" + consumerId)) {
       payload = { success: true, result: { ...consumer } };
-    } else if (url.endsWith("/workers/scripts/" + workerName + "/settings")) {
+    } else if (url.endsWith("/workers/workers/" + workerName)) {
+      payload = { success: true, result: {
+        id: workerName,
+        name: workerName,
+        deployed_on: "2026-12-29T12:00:00.000Z",
+        references: { queues: workerQueueReferences }
+      } };
+    } else if (url.endsWith("/workers/scripts/" + workerName + "/deployments")) {
+      payload = { success: true, result: { deployments: [{ versions: deploymentVersions }] } };
+    } else if (url.includes("/workers/workers/" + workerName + "/versions/")) {
       payload = { success: true, result: { bindings: workerBindings } };
     } else {
       throw new Error("Unexpected read endpoint");
@@ -49,28 +63,54 @@ function createFetch({ workerBindings = [{ name: "DB", type: "d1", database_id: 
   return { fetchImpl, requests };
 }
 
-test("reports partial verification when Cloudflare omits script_name from every Queue API response", async () => {
+test("verifies the exact Worker and deployed D1 binding when Queue APIs omit script_name", async () => {
   const { fetchImpl, requests } = createFetch();
   const result = await verifyNonprodQueueDlq({ token: "test-token", fetchImpl });
 
-  assert.equal(result.verified, false);
-  assert.equal(result.verificationStatus, "partially_verified");
-  assert.equal(result.consumerIdentityVerified, false);
+  assert.equal(result.verified, true);
+  assert.equal(result.verificationStatus, "verified");
+  assert.equal(result.consumerIdentityVerified, true);
   assert.equal(result.workerScriptVerified, true);
+  assert.equal(result.workerQueueReferenceVerified, true);
   assert.equal(result.workerDatabaseBindingVerified, true);
-  assert.match(result.identityLimitation, /Queue-to-Worker identity link remains unverified/);
+  assert.equal(result.activeWorkerVersionCount, 1);
+  assert.equal(result.identityEvidence, "worker_queue_consumer_reference");
   assert.equal(result.deadLetterQueue, dlqName);
   assert.equal(result.maxRetries, 3);
   assert.ok(requests.some(request => request.url.endsWith(
-    "/accounts/" + accountId + "/workers/scripts/" + workerName + "/settings"
+    "/accounts/" + accountId + "/workers/workers/" + workerName
+  )));
+  assert.ok(requests.some(request => request.url.endsWith(
+    "/accounts/" + accountId + "/workers/scripts/" + workerName + "/deployments"
+  )));
+  assert.ok(requests.some(request => request.url.endsWith(
+    "/accounts/" + accountId + "/workers/workers/" + workerName + "/versions/11111111-1111-4111-8111-111111111111"
   )));
   assert.ok(requests.every(request => request.method === "GET"));
+});
+
+test("verifies every active version in a gradual Worker deployment", async () => {
+  const { fetchImpl, requests } = createFetch({
+    deploymentVersions: [
+      { version_id: "11111111-1111-4111-8111-111111111111", percentage: 75 },
+      { version_id: "22222222-2222-4222-8222-222222222222", percentage: 25 }
+    ]
+  });
+  const result = await verifyNonprodQueueDlq({ token: "test-token", fetchImpl });
+  assert.equal(result.verified, true);
+  assert.equal(result.activeWorkerVersionCount, 2);
+  assert.ok(requests.some(request => request.url.endsWith(
+    "/versions/11111111-1111-4111-8111-111111111111"
+  )));
+  assert.ok(requests.some(request => request.url.endsWith(
+    "/versions/22222222-2222-4222-8222-222222222222"
+  )));
 });
 
 test("identifies a missing Workers Scripts Read permission without exposing the token", async () => {
   const { fetchImpl } = createFetch();
   const deniedFetch = async (url, options) => {
-    if (url.endsWith("/workers/scripts/" + workerName + "/settings")) {
+    if (url.endsWith("/workers/workers/" + workerName)) {
       return {
         ok: false,
         status: 403,
@@ -89,6 +129,30 @@ test("identifies a missing Workers Scripts Read permission without exposing the 
   );
 });
 
+test("fails closed when the Worker reference does not match the exact source Queue consumer", async () => {
+  const { fetchImpl } = createFetch({
+    workerQueueReferences: [{
+      queue_consumer_id: consumerId,
+      queue_id: "ffffffffffffffffffffffffffffffff",
+      queue_name: sourceName
+    }]
+  });
+  await assert.rejects(
+    verifyNonprodQueueDlq({ token: "test-token", fetchImpl }),
+    /does not expose exactly one matching source Queue consumer reference/
+  );
+});
+
+test("fails closed when active Worker versions do not account for all traffic", async () => {
+  const { fetchImpl } = createFetch({
+    deploymentVersions: [{ version_id: "11111111-1111-4111-8111-111111111111", percentage: 90 }]
+  });
+  await assert.rejects(
+    verifyNonprodQueueDlq({ token: "test-token", fetchImpl }),
+    /version allocation was malformed or incomplete/
+  );
+});
+
 test("fails closed when the expected Worker script has the wrong D1 binding", async () => {
   const { fetchImpl } = createFetch({
     workerBindings: [{ name: "DB", type: "d1", database_id: "ffffffffffffffffffffffffffffffff" }]
@@ -99,7 +163,7 @@ test("fails closed when the expected Worker script has the wrong D1 binding", as
   );
 });
 
-test("does not use the Worker settings fallback to override a conflicting Queue consumer identity", async () => {
+test("does not use the Worker reference fallback to override a conflicting Queue consumer identity", async () => {
   const { fetchImpl } = createFetch({ consumerOverrides: { script_name: "unexpected-worker" } });
   await assert.rejects(
     verifyNonprodQueueDlq({ token: "test-token", fetchImpl }),
