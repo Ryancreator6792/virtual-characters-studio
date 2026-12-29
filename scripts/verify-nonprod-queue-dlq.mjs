@@ -107,31 +107,88 @@ async function getQueueConsumer(queueIdValue, consumerId, token, fetchImpl) {
   return payload.result;
 }
 
-async function getWorkerVersion(token, fetchImpl) {
-  let payload;
+async function workerRead(path, token, fetchImpl) {
   try {
-    payload = await cloudflareGet(
-      "/accounts/" + ACCOUNT_ID + "/workers/workers/" + CONSUMER_NAME + "/versions/latest",
-      token,
-      fetchImpl
-    );
+    return await cloudflareGet(path, token, fetchImpl);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown Cloudflare API error.";
     if (/HTTP 403|API codes 10000|API codes 9109/.test(message)) {
       throw new Error(
-        "Cloudflare accepted the Queue read checks but denied the Worker version read. " +
+        "Cloudflare accepted the Queue read checks but denied a Worker configuration read. " +
         "Check that this token has account-scoped Workers Scripts Read permission for the VCS account. " +
         "No token value is logged. Original response: " + message
       );
     }
     throw error;
   }
-  assert(
-    payload.result && typeof payload.result === "object",
-    "Cloudflare Worker version response was malformed."
+}
+
+async function getWorker(token, fetchImpl) {
+  const payload = await workerRead(
+    "/accounts/" + ACCOUNT_ID + "/workers/workers/" + CONSUMER_NAME,
+    token,
+    fetchImpl
   );
+  assert(payload.result && typeof payload.result === "object", "Cloudflare Worker response was malformed.");
   return payload.result;
 }
+
+async function getActiveWorkerVersions(token, fetchImpl) {
+  const payload = await workerRead(
+    "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + CONSUMER_NAME + "/deployments",
+    token,
+    fetchImpl
+  );
+  const deployments = payload.result?.deployments;
+  assert(
+    Array.isArray(deployments) && deployments.length > 0,
+    "Cloudflare did not return an active Worker deployment."
+  );
+  // Cloudflare documents the first deployment as the latest deployment actively serving traffic.
+  const versions = deployments[0]?.versions;
+  assert(Array.isArray(versions) && versions.length > 0, "The active Worker deployment has no version records.");
+  const activeVersions = versions.filter(version =>
+    typeof version?.percentage === "number" && version.percentage > 0
+  );
+  const percentageTotal = activeVersions.reduce((total, version) => total + version.percentage, 0);
+  assert(
+    activeVersions.length > 0 &&
+    Math.abs(percentageTotal - 100) < 0.001 &&
+    activeVersions.every(version => typeof version.version_id === "string" &&
+      /^[a-f0-9-]{36}$/i.test(version.version_id)),
+    "The active Worker deployment version allocation was malformed or incomplete."
+  );
+  return activeVersions;
+}
+
+async function getWorkerVersion(versionId, token, fetchImpl) {
+  const payload = await workerRead(
+    "/accounts/" + ACCOUNT_ID + "/workers/workers/" + CONSUMER_NAME + "/versions/" + versionId,
+    token,
+    fetchImpl
+  );
+  assert(payload.result && typeof payload.result === "object", "Cloudflare Worker version response was malformed.");
+  return payload.result;
+}
+
+function verifyWorkerQueueReference(worker, sourceQueueId, consumerId) {
+  assert(worker.name === CONSUMER_NAME, "Cloudflare returned an unexpected Worker identity.");
+  assert(
+    typeof worker.deployed_on === "string" && worker.deployed_on.length > 0,
+    "The expected Nonprod Worker has no recorded deployment."
+  );
+  const references = Array.isArray(worker.references?.queues) ? worker.references.queues : [];
+  const consumerReferences = references.filter(reference =>
+    reference?.queue_consumer_id === consumerId
+  );
+  assert(
+    consumerReferences.length === 1 &&
+    consumerReferences[0].queue_id === sourceQueueId &&
+    consumerReferences[0].queue_name === SOURCE_QUEUE_NAME,
+    "The Worker resource does not expose exactly one matching source Queue consumer reference."
+  );
+}
+
 
 function resolveConsumer(records) {
   const scriptNames = valuesFor(records, item => item?.script_name);
@@ -148,8 +205,8 @@ function resolveConsumer(records) {
   };
 }
 
-function verifyWorkerVersion(settings) {
-  const bindings = Array.isArray(settings.bindings) ? settings.bindings : [];
+function verifyWorkerVersion(version) {
+  const bindings = Array.isArray(version.bindings) ? version.bindings : [];
   const d1Bindings = bindings.filter(binding =>
     binding?.type === "d1" &&
     binding?.name === "DB" &&
@@ -263,15 +320,24 @@ export async function verifyNonprodQueueDlq({
 
   let consumerIdentityVerified = scriptNameCandidates.length === 1;
   let workerScriptVerified = false;
+  let workerQueueReferenceVerified = false;
   let workerDatabaseBindingVerified = false;
+  let activeWorkerVersionCount = 0;
   if (!consumerIdentityVerified) {
-    // The Queue API has omitted script_name from all three read surfaces in
-    // this account. Verify the expected Worker exists and carries its reviewed
-    // Nonprod D1 binding, but report the Queue-to-Worker link as unverified.
-    const workerVersion = await getWorkerVersion(token, fetchImpl);
-    verifyWorkerVersion(workerVersion);
+    // Queue consumer APIs omit script_name. Reconcile the consumer ID against
+    // the expected Worker's own queue references, then inspect deployed versions.
+    const worker = await getWorker(token, fetchImpl);
+    verifyWorkerQueueReference(worker, sourceQueueId, workerCandidates[0][0]);
+    workerQueueReferenceVerified = true;
+    const activeVersions = await getActiveWorkerVersions(token, fetchImpl);
+    for (const activeVersion of activeVersions) {
+      const deployedVersion = await getWorkerVersion(activeVersion.version_id, token, fetchImpl);
+      verifyWorkerVersion(deployedVersion);
+    }
+    activeWorkerVersionCount = activeVersions.length;
     workerScriptVerified = true;
     workerDatabaseBindingVerified = true;
+    consumerIdentityVerified = true;
   }
 
   const dlqMatches = queues.filter(queue => queue.queue_name === DLQ_NAME);
@@ -292,10 +358,12 @@ export async function verifyNonprodQueueDlq({
     consumer: CONSUMER_NAME,
     consumerIdentityVerified,
     workerScriptVerified,
+    workerQueueReferenceVerified,
     workerDatabaseBindingVerified,
-    identityLimitation: consumerIdentityVerified
-      ? null
-      : "Cloudflare omitted script_name from all Queue consumer read APIs; the Worker script and its D1 binding were verified independently, but the Queue-to-Worker identity link remains unverified.",
+    activeWorkerVersionCount,
+    identityEvidence: scriptNameCandidates.length === 1
+      ? "queue_consumer_script_name"
+      : "worker_queue_consumer_reference",
     deadLetterQueue: DLQ_NAME,
     jurisdiction: source.jurisdiction,
     maxRetries: consumer.settings.max_retries,
