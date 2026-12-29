@@ -27,11 +27,17 @@ const dlq = {
 function fakeFetch(responses, requests = []) {
   return async (url, options) => {
     requests.push({ url, method: options.method, authorization: options.headers.Authorization });
-    const payload = url.endsWith("/queues/" + SOURCE_QUEUE_ID + "/consumers")
-      ? responses.consumers
-      : url.endsWith("/queues/" + SOURCE_QUEUE_ID)
-        ? responses.source
-        : responses.inventory;
+    const consumerDetailPrefix = "/queues/" + SOURCE_QUEUE_ID + "/consumers/";
+    const payload = url.includes(consumerDetailPrefix)
+      ? (responses.consumerDetail ?? {
+          success: true,
+          result: responses.consumers.result[0]
+        })
+      : url.endsWith("/queues/" + SOURCE_QUEUE_ID + "/consumers")
+        ? responses.consumers
+        : url.endsWith("/queues/" + SOURCE_QUEUE_ID)
+          ? responses.source
+          : responses.inventory;
     return {
       ok: responses.ok !== false,
       status: responses.status ?? 200,
@@ -43,7 +49,17 @@ function fakeFetch(responses, requests = []) {
 function validResponses(overrides = {}) {
   return {
     source: { success: true, result: sourceQueue },
-    consumers: { success: true, result: [consumer] },
+    consumers: {
+      success: true,
+      result: [{
+        consumer_id: consumer.consumer_id,
+        queue_name: consumer.queue_name,
+        type: consumer.type,
+        dead_letter_queue: consumer.dead_letter_queue,
+        settings: consumer.settings
+      }]
+    },
+    consumerDetail: { success: true, result: consumer },
     inventory: { success: true, result: [sourceQueue, dlq], result_info: { total_pages: 1 } },
     ...overrides
   };
@@ -61,10 +77,11 @@ test("discovers Queue ID and uses the dedicated consumer inventory endpoint with
   assert.equal(result.sourceQueueId, SOURCE_QUEUE_ID);
   assert.equal(result.deadLetterQueue, "vcs-agent-task-dispatch-nonprod-dlq");
   assert.equal(result.jurisdiction, "eu");
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
   assert.ok(requests[0].url.includes("/queues?page=1&per_page=100"));
   assert.ok(requests[1].url.endsWith("/queues/" + SOURCE_QUEUE_ID));
   assert.ok(requests[2].url.endsWith("/queues/" + SOURCE_QUEUE_ID + "/consumers"));
+  assert.ok(requests[3].url.endsWith("/queues/" + SOURCE_QUEUE_ID + "/consumers/" + consumer.consumer_id));
   assert.ok(requests.every(request => request.method === "GET"));
   assert.ok(requests.every(request => request.authorization === "Bearer test-token"));
 });
@@ -237,13 +254,15 @@ test("reports sanitized consumer identity fields when the expected Worker is not
   );
 });
 
-test("accepts an omitted optional queue_name on the queue-scoped consumer response", async () => {
-  const consumerWithoutQueueName = { ...consumer };
-  delete consumerWithoutQueueName.queue_name;
+test("resolves an omitted list script_name through the read-only consumer detail endpoint", async () => {
+  const consumerWithoutOptionalFields = { ...consumer };
+  delete consumerWithoutOptionalFields.queue_name;
+  delete consumerWithoutOptionalFields.script_name;
   const result = await verifyNonprodQueueDlq({
     token: "test-token",
     fetchImpl: fakeFetch(validResponses({
-      consumers: { success: true, result: [consumerWithoutQueueName] }
+      consumers: { success: true, result: [consumerWithoutOptionalFields] },
+      consumerDetail: { success: true, result: consumer }
     }))
   });
   assert.equal(result.verified, true);
