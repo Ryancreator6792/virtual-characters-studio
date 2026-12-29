@@ -198,7 +198,7 @@ test("a valid Nonprod Queue event runs one bounded recovery pass after durable i
   }
 });
 
-test("malformed or untrusted Queue envelopes do not trigger durable recovery scans", async () => {
+test("malformed Queue envelopes retry without triggering durable recovery scans", async () => {
   const { native, db } = setup();
   try {
     seedExpiredLease(native);
@@ -214,10 +214,10 @@ test("malformed or untrusted Queue envelopes do not trigger durable recovery sca
 
     assert.deepEqual(result, {
       received: 1,
-      acknowledged: 1,
-      retried: 0
+      acknowledged: 0,
+      retried: 1
     });
-    assert.deepEqual(malformed.calls, ["ack"]);
+    assert.deepEqual(malformed.calls, [["retry", { delaySeconds: 43 }]]);
     const task = native.prepare(
       "SELECT status, recovery_state FROM agent_tasks WHERE id = 2"
     ).get();
