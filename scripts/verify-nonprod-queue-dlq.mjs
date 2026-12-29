@@ -2,6 +2,7 @@ const ACCOUNT_ID = "a1e4daaab4f7530b73066d440323d390";
 const SOURCE_QUEUE_NAME = "vcs-agent-task-dispatch-nonprod";
 const CONSUMER_NAME = "vcs-agent-queue-consumer-nonprod";
 const DLQ_NAME = "vcs-agent-task-dispatch-nonprod-dlq";
+const EXPECTED_D1_DATABASE_ID = "436b1bbd-a360-40f4-9777-eb7c550e0c61";
 const EXPECTED_MAX_RETRIES = 3;
 const API_BASE = "https://api.cloudflare.com/client/v4";
 
@@ -106,6 +107,19 @@ async function getQueueConsumer(queueIdValue, consumerId, token, fetchImpl) {
   return payload.result;
 }
 
+async function getWorkerScriptSettings(token, fetchImpl) {
+  const payload = await cloudflareGet(
+    "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + CONSUMER_NAME + "/settings",
+    token,
+    fetchImpl
+  );
+  assert(
+    payload.result && typeof payload.result === "object",
+    "Cloudflare Worker settings response was malformed."
+  );
+  return payload.result;
+}
+
 function resolveConsumer(records) {
   const scriptNames = valuesFor(records, item => item?.script_name);
   const queueNames = valuesFor(records, item => item?.queue_name);
@@ -121,6 +135,19 @@ function resolveConsumer(records) {
   };
 }
 
+function verifyWorkerScriptSettings(settings) {
+  const bindings = Array.isArray(settings.bindings) ? settings.bindings : [];
+  const d1Bindings = bindings.filter(binding =>
+    binding?.type === "d1" &&
+    binding?.name === "DB" &&
+    (binding?.database_id ?? binding?.id) === EXPECTED_D1_DATABASE_ID
+  );
+  assert(
+    d1Bindings.length === 1,
+    "The expected Nonprod Worker script exists but its reviewed D1 binding did not resolve exactly once."
+  );
+}
+
 export async function verifyNonprodQueueDlq({
   token,
   fetchImpl = globalThis.fetch
@@ -131,8 +158,7 @@ export async function verifyNonprodQueueDlq({
   const queues = await listQueues(token, fetchImpl);
   const sourceMatches = queues.filter(queue => queue.queue_name === SOURCE_QUEUE_NAME);
   assert(sourceMatches.length === 1, "The source Queue name must resolve to exactly one Nonprod Queue.");
-  const sourceInventoryEntry = sourceMatches[0];
-  const sourceQueueId = queueId(sourceInventoryEntry);
+  const sourceQueueId = queueId(sourceMatches[0]);
   assert(
     typeof sourceQueueId === "string" && /^[a-f0-9]{32}$/i.test(sourceQueueId),
     "The source Queue inventory entry did not contain a valid Queue ID."
@@ -152,9 +178,8 @@ export async function verifyNonprodQueueDlq({
 
   const consumers = await listQueueConsumers(sourceQueueId, token, fetchImpl);
   const queueDetailConsumers = Array.isArray(source.consumers) ? source.consumers : [];
-  // Cloudflare exposes consumer metadata through both the Queue detail and
-  // dedicated consumer APIs. Some responses omit optional script_name fields;
-  // reconcile all read-only representations and reject conflicting values.
+  // Cloudflare currently marks script_name optional in Queue consumer responses.
+  // Reconcile every read representation and never infer a missing identity.
   const recordsById = new Map();
   for (const item of [...queueDetailConsumers, ...consumers]) {
     if (
@@ -180,39 +205,61 @@ export async function verifyNonprodQueueDlq({
     });
   }
 
-  const consumerMatches = resolvedConsumers.filter(({ consumer }) =>
-    consumer.script_name === CONSUMER_NAME &&
-    consumer.type === "worker" &&
-    (consumer.queue_name === null || consumer.queue_name === SOURCE_QUEUE_NAME)
-  );
-  assert(
-    consumerMatches.length === 1,
-    "The dedicated Nonprod Worker consumer must resolve exactly once across Cloudflare's Queue detail, " +
-    "consumer inventory, and consumer detail APIs. Safe diagnostics: " + JSON.stringify({
-      queueDetailConsumerCount: queueDetailConsumers.length,
-      consumerInventoryCount: consumers.length,
-      workerCandidateCount: workerCandidates.length,
-      expected: {
-        scriptName: CONSUMER_NAME,
-        type: "worker",
-        queueName: SOURCE_QUEUE_NAME,
-        deadLetterQueue: DLQ_NAME,
-        maxRetries: EXPECTED_MAX_RETRIES
-      },
-      observed: safeResolvedConsumerSummary(resolvedConsumers),
-      unresolvableInventory: safeConsumerInventorySummary(
-        [...queueDetailConsumers, ...consumers].filter(item =>
-          item?.type === "worker" && !recordsById.has(item?.consumer_id)
-        )
+  const diagnostics = {
+    queueDetailConsumerCount: queueDetailConsumers.length,
+    consumerInventoryCount: consumers.length,
+    workerCandidateCount: workerCandidates.length,
+    expected: {
+      scriptName: CONSUMER_NAME,
+      type: "worker",
+      queueName: SOURCE_QUEUE_NAME,
+      deadLetterQueue: DLQ_NAME,
+      maxRetries: EXPECTED_MAX_RETRIES
+    },
+    observed: safeResolvedConsumerSummary(resolvedConsumers),
+    unresolvableInventory: safeConsumerInventorySummary(
+      [...queueDetailConsumers, ...consumers].filter(item =>
+        item?.type === "worker" && !recordsById.has(item?.consumer_id)
       )
-    })
+    )
+  };
+
+  assert(
+    resolvedConsumers.length === 1,
+    "The Nonprod Queue must resolve exactly one Worker consumer. Safe diagnostics: " +
+    JSON.stringify(diagnostics)
   );
-  const consumer = consumerMatches[0].consumer;
+  const { records: consumerRecords, consumer } = resolvedConsumers[0];
+  const scriptNameCandidates = valuesFor(consumerRecords, item => item?.script_name);
+  assert(
+    scriptNameCandidates.length === 0 ||
+    (scriptNameCandidates.length === 1 && scriptNameCandidates[0] === CONSUMER_NAME),
+    "Cloudflare returned a conflicting Worker consumer identity. Safe diagnostics: " +
+    JSON.stringify(diagnostics)
+  );
+  assert(consumer.type === "worker", "The source Queue consumer is not a Worker consumer.");
+  assert(
+    consumer.queue_name === null || consumer.queue_name === SOURCE_QUEUE_NAME,
+    "The source Queue consumer references an unexpected Queue."
+  );
   assert(consumer.dead_letter_queue === DLQ_NAME, "The source consumer is not configured with the expected DLQ.");
   assert(
     consumer.settings && consumer.settings.max_retries === EXPECTED_MAX_RETRIES,
     "The source consumer retry limit does not match the expected value."
   );
+
+  let consumerIdentityVerified = scriptNameCandidates.length === 1;
+  let workerScriptVerified = false;
+  let workerDatabaseBindingVerified = false;
+  if (!consumerIdentityVerified) {
+    // The Queue API has omitted script_name from all three read surfaces in
+    // this account. Verify the expected Worker exists and carries its reviewed
+    // Nonprod D1 binding, but report the Queue-to-Worker link as unverified.
+    const workerSettings = await getWorkerScriptSettings(token, fetchImpl);
+    verifyWorkerScriptSettings(workerSettings);
+    workerScriptVerified = true;
+    workerDatabaseBindingVerified = true;
+  }
 
   const dlqMatches = queues.filter(queue => queue.queue_name === DLQ_NAME);
   assert(dlqMatches.length === 1, "The configured Dead Letter Queue must resolve to exactly one Nonprod Queue.");
@@ -224,11 +271,18 @@ export async function verifyNonprodQueueDlq({
   );
 
   return {
-    verified: true,
+    verified: consumerIdentityVerified,
+    verificationStatus: consumerIdentityVerified ? "verified" : "partially_verified",
     accountId: ACCOUNT_ID,
     sourceQueue: SOURCE_QUEUE_NAME,
     sourceQueueId,
     consumer: CONSUMER_NAME,
+    consumerIdentityVerified,
+    workerScriptVerified,
+    workerDatabaseBindingVerified,
+    identityLimitation: consumerIdentityVerified
+      ? null
+      : "Cloudflare omitted script_name from all Queue consumer read APIs; the Worker script and its D1 binding were verified independently, but the Queue-to-Worker identity link remains unverified.",
     deadLetterQueue: DLQ_NAME,
     jurisdiction: source.jurisdiction,
     maxRetries: consumer.settings.max_retries,
