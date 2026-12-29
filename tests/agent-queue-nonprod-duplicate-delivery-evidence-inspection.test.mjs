@@ -5,30 +5,45 @@ import { inspectPreviousDuplicateDelivery } from "../scripts/inspect-agent-queue
 const ACCOUNT = "a1e4daaab4f7530b73066d440323d390";
 const SOURCE_ID = "3cf20668c6ad4f439e8e245fc44b9d4e";
 const DLQ_ID = "abcdef0123456789abcdef0123456789";
+const TARGET_RUN_ID = "52557183093";
+const EVENT_ID = `evt_vcs_duplicate_${TARGET_RUN_ID}`;
+const IDEMPOTENCY_KEY = `vcs-agent-queue-duplicate-delivery:${TARGET_RUN_ID}`;
 
 test("requires a token before making any remote request", async () => {
   let calls = 0;
   await assert.rejects(
-    inspectPreviousDuplicateDelivery({ token: "", fetchImpl: async () => { calls += 1; } }),
+    inspectPreviousDuplicateDelivery({ token: "", targetRunId: TARGET_RUN_ID, fetchImpl: async () => { calls += 1; } }),
     /TOKEN is required/
   );
   assert.equal(calls, 0);
 });
 
-test("inspects the fixed task and both Queue depths using GET and SELECT only", async () => {
+test("rejects an invalid target run ID before making any remote request", async () => {
+  let calls = 0;
+  await assert.rejects(
+    inspectPreviousDuplicateDelivery({ token: "test-token", targetRunId: "../latest", fetchImpl: async () => { calls += 1; } }),
+    /valid numeric GitHub Actions run ID/
+  );
+  assert.equal(calls, 0);
+});
+
+test("inspects only the selected run and both Queue depths using GET and SELECT only", async () => {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
     const path = new URL(String(url)).pathname;
     calls.push({ path, method: options.method || "GET", body: options.body });
     let result;
     if (path.endsWith("/d1/database/436b1bbd-a360-40f4-9777-eb7c550e0c61/query")) {
+      const params = JSON.parse(options.body).params;
+      assert.deepEqual(params, [EVENT_ID, EVENT_ID, EVENT_ID, IDEMPOTENCY_KEY]);
       result = [{ success: true, results: [{
-        task_id: 107, agent_role: "system_observer", task_type: "agent_registry_snapshot",
+        task_id: 207, agent_role: "system_observer", task_type: "agent_registry_snapshot",
         task_status: "queued", attempts: 0, recovery_state: "ready",
-        event_id: "evt_vcs_duplicate_52534446592", event_type: "agent_task_dispatch",
-        dedupe_key: "vcs-agent-queue-duplicate-delivery:52534446592",
-        payload_json: JSON.stringify({ version: 1 }), delivery_state: "delivered",
-        outbox_attempt_count: 1, inbox_event_id: null, inbox_state: null, outcome: null
+        event_id: EVENT_ID, event_type: "agent_task_dispatch",
+        dedupe_key: IDEMPOTENCY_KEY,
+        payload_json: JSON.stringify({ version: 1, taskId: 207, eventId: EVENT_ID }),
+        delivery_state: "delivered", outbox_attempt_count: 1,
+        inbox_event_id: null, inbox_state: null, outcome: null
       }] }];
     } else if (path.endsWith("/queues")) {
       result = [
@@ -36,7 +51,7 @@ test("inspects the fixed task and both Queue depths using GET and SELECT only", 
         { queue_id: DLQ_ID, queue_name: "vcs-agent-task-dispatch-nonprod-dlq" }
       ];
     } else if (path.endsWith("/metrics")) {
-      result = { backlog_count: path.includes(DLQ_ID) ? 2 : 0 };
+      result = { backlog_count: path.includes(DLQ_ID) ? 0 : 0 };
     } else if (path.endsWith("/d1/database/436b1bbd-a360-40f4-9777-eb7c550e0c61")) {
       result = { name: "vcs-agent-queue-nonprod", uuid: "436b1bbd-a360-40f4-9777-eb7c550e0c61" };
     } else if (path.endsWith("/queues/" + SOURCE_ID)) {
@@ -49,12 +64,15 @@ test("inspects the fixed task and both Queue depths using GET and SELECT only", 
     return { ok: true, status: 200, json: async () => ({ success: true, result }) };
   };
 
-  const result = await inspectPreviousDuplicateDelivery({ token: "test-token", fetchImpl });
+  const result = await inspectPreviousDuplicateDelivery({
+    token: "test-token", targetRunId: TARGET_RUN_ID, fetchImpl
+  });
+  assert.equal(result.targetRunId, TARGET_RUN_ID);
   assert.equal(result.taskFound, true);
-  assert.equal(result.durableState.taskId, 107);
-  assert.equal(result.durableState.payload.hasConsumerPayloadIdentity, false);
+  assert.equal(result.durableState.taskId, 207);
+  assert.equal(result.durableState.payload.hasConsumerPayloadIdentity, true);
   assert.equal(result.queueDepth.sourceBacklogCount, 0);
-  assert.equal(result.queueDepth.deadLetterBacklogCount, 2);
+  assert.equal(result.queueDepth.deadLetterBacklogCount, 0);
   assert.equal(result.queueDepth.dlqMetricsAvailable, true);
   assert.equal(result.safety.readOnly, true);
   assert.equal(calls.length, 7);
@@ -90,7 +108,7 @@ test("fails closed when the Nonprod DLQ cannot be resolved uniquely", async () =
     return { ok: true, status: 200, json: async () => ({ success: true, result }) };
   };
   await assert.rejects(
-    inspectPreviousDuplicateDelivery({ token: "test-token", fetchImpl }),
+    inspectPreviousDuplicateDelivery({ token: "test-token", targetRunId: TARGET_RUN_ID, fetchImpl }),
     /DLQ must resolve exactly once/
   );
 });
