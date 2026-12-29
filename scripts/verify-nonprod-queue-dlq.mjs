@@ -107,11 +107,11 @@ async function getQueueConsumer(queueIdValue, consumerId, token, fetchImpl) {
   return payload.result;
 }
 
-async function getWorkerScriptSettings(token, fetchImpl) {
+async function getWorkerVersion(token, fetchImpl) {
   let payload;
   try {
     payload = await cloudflareGet(
-      "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + CONSUMER_NAME + "/settings",
+      "/accounts/" + ACCOUNT_ID + "/workers/workers/" + CONSUMER_NAME + "/versions/latest",
       token,
       fetchImpl
     );
@@ -119,7 +119,7 @@ async function getWorkerScriptSettings(token, fetchImpl) {
     const message = error instanceof Error ? error.message : "Unknown Cloudflare API error.";
     if (/HTTP 403|API codes 10000|API codes 9109/.test(message)) {
       throw new Error(
-        "Cloudflare accepted the Queue read checks but denied the Worker settings read. " +
+        "Cloudflare accepted the Queue read checks but denied the Worker version read. " +
         "Check that this token has account-scoped Workers Scripts Read permission for the VCS account. " +
         "No token value is logged. Original response: " + message
       );
@@ -128,7 +128,7 @@ async function getWorkerScriptSettings(token, fetchImpl) {
   }
   assert(
     payload.result && typeof payload.result === "object",
-    "Cloudflare Worker settings response was malformed."
+    "Cloudflare Worker version response was malformed."
   );
   return payload.result;
 }
@@ -148,7 +148,7 @@ function resolveConsumer(records) {
   };
 }
 
-function verifyWorkerScriptSettings(settings) {
+function verifyWorkerVersion(settings) {
   const bindings = Array.isArray(settings.bindings) ? settings.bindings : [];
   const d1Bindings = bindings.filter(binding =>
     binding?.type === "d1" &&
@@ -268,8 +268,8 @@ export async function verifyNonprodQueueDlq({
     // The Queue API has omitted script_name from all three read surfaces in
     // this account. Verify the expected Worker exists and carries its reviewed
     // Nonprod D1 binding, but report the Queue-to-Worker link as unverified.
-    const workerSettings = await getWorkerScriptSettings(token, fetchImpl);
-    verifyWorkerScriptSettings(workerSettings);
+    const workerVersion = await getWorkerVersion(token, fetchImpl);
+    verifyWorkerVersion(workerVersion);
     workerScriptVerified = true;
     workerDatabaseBindingVerified = true;
   }
