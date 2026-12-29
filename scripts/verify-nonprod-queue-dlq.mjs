@@ -226,7 +226,7 @@ export async function verifyNonprodQueueDlq({
 
   assert(
     resolvedConsumers.length === 1,
-    "The Nonprod Queue must resolve exactly one Worker consumer. Safe diagnostics: " +
+    "The Nonprod Queue Worker consumer must resolve exactly once. Safe diagnostics: " +
     JSON.stringify(diagnostics)
   );
   const { records: consumerRecords, consumer } = resolvedConsumers[0];
@@ -234,7 +234,7 @@ export async function verifyNonprodQueueDlq({
   assert(
     scriptNameCandidates.length === 0 ||
     (scriptNameCandidates.length === 1 && scriptNameCandidates[0] === CONSUMER_NAME),
-    "Cloudflare returned a conflicting Worker consumer identity. Safe diagnostics: " +
+    "Cloudflare Queue consumer identity must resolve exactly once without conflicting Worker names. Safe diagnostics: " +
     JSON.stringify(diagnostics)
   );
   assert(consumer.type === "worker", "The source Queue consumer is not a Worker consumer.");
