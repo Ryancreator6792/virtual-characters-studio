@@ -175,7 +175,13 @@ test("fails closed when source and DLQ jurisdictions differ", async () => {
         }
       }))
     }),
-    /jurisdiction does not match/
+    error => {
+      assert.match(error.message, /jurisdiction does not match/);
+      assert.match(error.message, /"sourceJurisdiction":"eu"/);
+      assert.match(error.message, /"deadLetterQueueJurisdiction":"us"/);
+      assert.equal(error.message.includes("test-token"), false);
+      return true;
+    }
   );
 });
 
