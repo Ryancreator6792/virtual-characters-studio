@@ -48,7 +48,7 @@ export async function inspectPreviousDuplicateDelivery({
   const eventId = `evt_vcs_duplicate_${runId}`;
   const idempotencyKey = `vcs-agent-queue-duplicate-delivery:${runId}`;
 
-  const [database, queues, sourceQueue, sourceMetrics, rows, inboxColumns] = await Promise.all([
+  const [database, queues, sourceQueue, sourceMetrics, rows, inboxColumns, migrationTable] = await Promise.all([
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}`),
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues?page=1&per_page=100`),
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${SOURCE_QUEUE_ID}`),
@@ -66,7 +66,8 @@ export async function inspectPreviousDuplicateDelivery({
       WHERE t.idempotency_scope = 'nonprod-duplicate-delivery-smoke-v1'
         AND t.idempotency_key = ? LIMIT 2
     `, [eventId, eventId, eventId, idempotencyKey]),
-    query(fetchImpl, token, "PRAGMA table_info(agent_task_queue_inbox)")
+    query(fetchImpl, token, "PRAGMA table_info(agent_task_queue_inbox)"),
+    query(fetchImpl, token, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'd1_migrations'")
   ]);
 
   assert.equal(database?.uuid, DATABASE_ID, "D1 identity mismatch.");
@@ -87,6 +88,11 @@ export async function inspectPreviousDuplicateDelivery({
   assert.equal(dlqQueue?.queue_name, DLQ_NAME, "DLQ name mismatch.");
   assert.equal(rows.length <= 1, true, "Multiple task rows found; preserve evidence.");
   const row = rows[0] || null;
+  const migrationLedgerPresent = migrationTable.some(table => table.name === "d1_migrations");
+  const appliedMigrations = migrationLedgerPresent
+    ? (await query(fetchImpl, token, "SELECT name FROM d1_migrations ORDER BY name")).map(row => row.name)
+    : [];
+  const requiredMigrationName = "0008_monotonic_queue_inbox_heartbeats.sql";
   const inboxColumnNames = new Set(inboxColumns.map(column => column.name));
   const inboxHeartbeatAtColumnPresent = inboxColumnNames.has("heartbeat_at");
   let payloadSummary = null;
@@ -114,8 +120,11 @@ export async function inspectPreviousDuplicateDelivery({
     },
     schemaReadiness: {
       inboxHeartbeatAtColumnPresent,
-      requiredMigration: "0008_monotonic_queue_inbox_heartbeats.sql",
-      ready: inboxHeartbeatAtColumnPresent
+      requiredMigration: requiredMigrationName,
+      ready: inboxHeartbeatAtColumnPresent,
+      migrationLedgerPresent,
+      appliedMigrations,
+      requiredMigrationRecorded: appliedMigrations.includes(requiredMigrationName)
     },
     taskFound: Boolean(row),
     durableState: row ? {
