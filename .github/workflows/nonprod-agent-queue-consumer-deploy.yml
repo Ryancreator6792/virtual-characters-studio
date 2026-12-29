@@ -6,6 +6,11 @@ on:
     paths:
       - "wrangler.agent-queue-nonprod-worker.jsonc"
       - "src/agents/agent-queue-nonprod-worker.js"
+      - "src/agents/agent-task-durable-executor.js"
+      - "src/agents/agent-task-durable-allowlist.js"
+      - "src/agents/agent-task-runtime-authorization.js"
+      - "src/agents/agent-task-lease-store.js"
+      - "src/agents/agent-task-queue-inbox-store.js"
       - "tests/agent-queue-nonprod-worker-runtime.test.mjs"
       - ".github/workflows/nonprod-agent-queue-consumer-deploy.yml"
   workflow_dispatch:
