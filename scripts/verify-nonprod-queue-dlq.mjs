@@ -67,8 +67,6 @@ export async function verifyNonprodQueueDlq({
   assert(typeof token === "string" && token.length > 0, "Cloudflare API token is required.");
   assert(typeof fetchImpl === "function", "A fetch implementation is required.");
 
-  // Discover the Queue ID from the live account inventory. Cloudflare's Queue
-  // response exposes queue_id (not consistently id across API representations).
   const queues = await listQueues(token, fetchImpl);
   const sourceMatches = queues.filter(queue => queue.queue_name === SOURCE_QUEUE_NAME);
   assert(sourceMatches.length === 1, "The source Queue name must resolve to exactly one Nonprod Queue.");
@@ -91,17 +89,19 @@ export async function verifyNonprodQueueDlq({
   );
   assert(source.queue_name === SOURCE_QUEUE_NAME, "The configured source Queue name did not match.");
 
-  // Use Cloudflare's dedicated List Queue Consumers endpoint. The Queue detail
-  // response may omit or incompletely represent the consumer collection.
   const consumers = await listQueueConsumers(sourceQueueId, token, fetchImpl);
+  // This endpoint is already scoped to sourceQueueId. Cloudflare documents
+  // queue_name as optional on consumer records, so absence must not hide a
+  // correctly identified Worker consumer. A present conflicting name still
+  // fails closed.
   const consumerMatches = consumers.filter(item =>
-    item.queue_name === SOURCE_QUEUE_NAME &&
     item.script_name === CONSUMER_NAME &&
-    item.type === "worker"
+    item.type === "worker" &&
+    (item.queue_name === undefined || item.queue_name === SOURCE_QUEUE_NAME)
   );
   assert(
     consumerMatches.length === 1,
-    "The dedicated Nonprod Worker consumer must resolve exactly once from the Queue consumer inventory."
+    "The dedicated Nonprod Worker consumer must resolve exactly once from the source Queue consumer inventory."
   );
   const consumer = consumerMatches[0];
   assert(consumer.dead_letter_queue === DLQ_NAME, "The source consumer is not configured with the expected DLQ.");

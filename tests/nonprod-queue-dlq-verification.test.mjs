@@ -208,3 +208,16 @@ test("does not expose response error details or credentials in thrown API errors
     }
   );
 });
+
+test("accepts an omitted optional queue_name on the queue-scoped consumer response", async () => {
+  const consumerWithoutQueueName = { ...consumer };
+  delete consumerWithoutQueueName.queue_name;
+  const result = await verifyNonprodQueueDlq({
+    token: "test-token",
+    fetchImpl: fakeFetch(validResponses({
+      consumers: { success: true, result: [consumerWithoutQueueName] }
+    }))
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.consumer, "vcs-agent-queue-consumer-nonprod");
+});
