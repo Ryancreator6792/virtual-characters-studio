@@ -27,7 +27,7 @@ test("rejects an invalid target run ID before making any remote request", async 
   assert.equal(calls, 0);
 });
 
-test("inspects only the selected run and both Queue depths using GET and SELECT only", async () => {
+test("inspects only the selected run and both Queue depths using GET and read-only D1 queries", async () => {
   const calls = [];
   let overridesMissingHeartbeat = false;
   const fetchImpl = async (url, options = {}) => {
