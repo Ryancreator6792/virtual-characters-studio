@@ -50,7 +50,7 @@ test("constructs the Worker adapter without reading or mutating D1", () => {
   assert.deepEqual(db.calls, []);
 });
 
-test("only processes an explicitly delivered batch and safely acknowledges malformed messages", async () => {
+test("retries malformed poison messages so configured Queue retry exhaustion can preserve them in the DLQ", async () => {
   const db = createCountingDatabase();
   const handleQueueBatch = createTrustedDurableQueueWorkerEventHandler({
     env: { DB: db },
