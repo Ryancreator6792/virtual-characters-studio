@@ -48,7 +48,7 @@ export async function inspectPreviousDuplicateDelivery({
   const eventId = `evt_vcs_duplicate_${runId}`;
   const idempotencyKey = `vcs-agent-queue-duplicate-delivery:${runId}`;
 
-  const [database, queues, sourceQueue, sourceMetrics, rows] = await Promise.all([
+  const [database, queues, sourceQueue, sourceMetrics, rows, inboxColumns] = await Promise.all([
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}`),
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues?page=1&per_page=100`),
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${SOURCE_QUEUE_ID}`),
@@ -65,7 +65,8 @@ export async function inspectPreviousDuplicateDelivery({
       LEFT JOIN agent_task_queue_inbox i ON i.task_id = t.id AND i.event_id = ?
       WHERE t.idempotency_scope = 'nonprod-duplicate-delivery-smoke-v1'
         AND t.idempotency_key = ? LIMIT 2
-    `, [eventId, eventId, eventId, idempotencyKey])
+    `, [eventId, eventId, eventId, idempotencyKey]),
+    query(fetchImpl, token, "PRAGMA table_info(agent_task_queue_inbox)")
   ]);
 
   assert.equal(database?.uuid, DATABASE_ID, "D1 identity mismatch.");
@@ -86,6 +87,8 @@ export async function inspectPreviousDuplicateDelivery({
   assert.equal(dlqQueue?.queue_name, DLQ_NAME, "DLQ name mismatch.");
   assert.equal(rows.length <= 1, true, "Multiple task rows found; preserve evidence.");
   const row = rows[0] || null;
+  const inboxColumnNames = new Set(inboxColumns.map(column => column.name));
+  const inboxHeartbeatAtColumnPresent = inboxColumnNames.has("heartbeat_at");
   let payloadSummary = null;
   if (row?.payload_json) {
     try {
@@ -109,6 +112,11 @@ export async function inspectPreviousDuplicateDelivery({
       deadLetterBacklogCount: backlog(dlqMetrics),
       dlqMetricsAvailable: backlog(dlqMetrics) !== null
     },
+    schemaReadiness: {
+      inboxHeartbeatAtColumnPresent,
+      requiredMigration: "0008_monotonic_queue_inbox_heartbeats.sql",
+      ready: inboxHeartbeatAtColumnPresent
+    },
     taskFound: Boolean(row),
     durableState: row ? {
       taskId: row.task_id, role: row.agent_role, taskType: row.task_type,
@@ -121,7 +129,7 @@ export async function inspectPreviousDuplicateDelivery({
     } : null,
     safety: {
       readOnly: true,
-      d1Statements: "SELECT only",
+      d1Statements: "SELECT and PRAGMA read-only",
       queueOperations: "GET only",
       noMessagesPublished: true,
       noRowsModified: true
