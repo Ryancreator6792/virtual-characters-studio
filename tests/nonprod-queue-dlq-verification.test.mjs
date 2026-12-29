@@ -163,6 +163,44 @@ test("fails closed when the DLQ is missing from the account inventory", async ()
   );
 });
 
+test("accepts omitted jurisdiction metadata as the default global jurisdiction", async () => {
+  const globalSource = { ...sourceQueue };
+  const globalDlq = { ...dlq };
+  delete globalSource.jurisdiction;
+  delete globalDlq.jurisdiction;
+  const result = await verifyNonprodQueueDlq({
+    token: "test-token",
+    fetchImpl: fakeFetch(validResponses({
+      source: { success: true, result: globalSource },
+      inventory: {
+        success: true,
+        result: [globalSource, globalDlq],
+        result_info: { total_pages: 1 }
+      }
+    }))
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.jurisdiction, "global");
+});
+
+test("accepts explicit null jurisdiction metadata as the default global jurisdiction", async () => {
+  const globalSource = { ...sourceQueue, jurisdiction: null };
+  const globalDlq = { ...dlq, jurisdiction: null };
+  const result = await verifyNonprodQueueDlq({
+    token: "test-token",
+    fetchImpl: fakeFetch(validResponses({
+      source: { success: true, result: globalSource },
+      inventory: {
+        success: true,
+        result: [globalSource, globalDlq],
+        result_info: { total_pages: 1 }
+      }
+    }))
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.jurisdiction, "global");
+});
+
 test("fails closed when source and DLQ jurisdictions differ", async () => {
   await assert.rejects(
     verifyNonprodQueueDlq({
