@@ -64,7 +64,7 @@ function validResponses(overrides = {}) {
   };
 }
 
-test("discovers Queue ID and uses the dedicated consumer inventory endpoint with GET only", async () => {
+test("discovers Queue ID and uses read-only consumer APIs with GET only", async () => {
   const requests = [];
   const result = await verifyNonprodQueueDlq({
     token: "test-token",
@@ -242,10 +242,10 @@ test("reports sanitized consumer identity fields when the expected Worker is not
       }))
     }),
     error => {
-      assert.match(error.message, /Safe inventory diagnostics/);
+      assert.match(error.message, /Safe diagnostics/);
       assert.match(error.message, /unexpected-worker/);
       assert.match(error.message, /unexpected-dlq/);
-      assert.match(error.message, /"maxRetries":5/);
+      assert.match(error.message, /"maxRetriesCandidates":\[5\]/);
       assert.equal(error.message.includes("do-not-print-this-token"), false);
       assert.equal(error.message.includes("0123456789abcdef0123456789abcdef"), false);
       return true;
@@ -253,17 +253,37 @@ test("reports sanitized consumer identity fields when the expected Worker is not
   );
 });
 
-test("resolves an omitted list script_name through the read-only consumer detail endpoint", async () => {
-  const consumerWithoutOptionalFields = { ...consumer };
-  delete consumerWithoutOptionalFields.queue_name;
-  delete consumerWithoutOptionalFields.script_name;
+test("uses Queue detail consumer identity when the dedicated consumer APIs omit script_name", async () => {
+  const detailConsumer = { ...consumer };
+  delete detailConsumer.script_name;
+  const requests = [];
   const result = await verifyNonprodQueueDlq({
     token: "test-token",
     fetchImpl: fakeFetch(validResponses({
-      consumers: { success: true, result: [consumerWithoutOptionalFields] },
-      consumerDetail: { success: true, result: consumer }
-    }))
+      source: { success: true, result: { ...sourceQueue, consumers: [consumer] } },
+      consumerDetail: { success: true, result: detailConsumer }
+    }), requests)
   });
   assert.equal(result.verified, true);
   assert.equal(result.consumer, "vcs-agent-queue-consumer-nonprod");
+  assert.equal(requests.length, 4);
+  assert.ok(requests.every(request => request.method === "GET"));
+});
+
+test("fails closed when Queue and consumer detail APIs disagree on Worker identity", async () => {
+  await assert.rejects(
+    verifyNonprodQueueDlq({
+      token: "test-token",
+      fetchImpl: fakeFetch(validResponses({
+        source: { success: true, result: { ...sourceQueue, consumers: [{ ...consumer, script_name: "different-worker" }] } },
+        consumerDetail: { success: true, result: consumer }
+      }))
+    }),
+    error => {
+      assert.match(error.message, /must resolve exactly once/);
+      assert.match(error.message, /different-worker/);
+      assert.match(error.message, /vcs-agent-queue-consumer-nonprod/);
+      return true;
+    }
+  );
 });
