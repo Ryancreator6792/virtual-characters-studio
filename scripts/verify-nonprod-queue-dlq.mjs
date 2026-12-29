@@ -343,11 +343,22 @@ export async function verifyNonprodQueueDlq({
   const dlqMatches = queues.filter(queue => queue.queue_name === DLQ_NAME);
   assert(dlqMatches.length === 1, "The configured Dead Letter Queue must resolve to exactly one Nonprod Queue.");
   const dlq = dlqMatches[0];
-  assert(
-    typeof source.jurisdiction === "string" &&
-    dlq.jurisdiction === source.jurisdiction,
-    "The Dead Letter Queue jurisdiction does not match its source Queue."
-  );
+  if (
+    typeof source.jurisdiction !== "string" ||
+    dlq.jurisdiction !== source.jurisdiction
+  ) {
+    // Jurisdiction is immutable for an existing Queue. Surface only the two
+    // non-secret metadata values needed to diagnose the mismatch safely.
+    throw new Error(
+      "The Dead Letter Queue jurisdiction does not match its source Queue. " +
+      "Safe diagnostics: " + JSON.stringify({
+        sourceQueue: SOURCE_QUEUE_NAME,
+        sourceJurisdiction: source.jurisdiction ?? null,
+        deadLetterQueue: DLQ_NAME,
+        deadLetterQueueJurisdiction: dlq.jurisdiction ?? null
+      })
+    );
+  }
 
   return {
     verified: consumerIdentityVerified,
