@@ -17,7 +17,7 @@ test("inspects the fixed prior identity using GET and SELECT only", async () => 
     calls.push({ url: String(url), method: options.method || "GET", body: options.body });
     const isD1 = String(url).includes("/d1/database/");
     const isQueue = String(url).includes("/queues/");
-    const result = isD1
+    const result = String(url).includes("/query")
       ? [{ success: true, results: [{
           task_id: 777, agent_role: "system_observer", task_type: "agent_registry_snapshot",
           task_status: "queued", attempts: 0, recovery_state: "ready",
@@ -27,11 +27,10 @@ test("inspects the fixed prior identity using GET and SELECT only", async () => 
           outbox_attempt_count: 1, inbox_event_id: null, inbox_state: null, outcome: null
         }] }]
       : String(url).endsWith("/metrics") ? { backlog_count: 0 }
+        : isD1 ? { name: "vcs-agent-queue-nonprod", uuid: "436b1bbd-a360-40f4-9777-eb7c550e0c61" }
         : { queue_name: "vcs-agent-task-dispatch-nonprod", queue_id: "3cf20668c6ad4f439e8e245fc44b9d4e" };
-    const payload = isD1
-      ? { success: true, result }
-      : { success: true, result: isQueue ? result : result };
-    if (isD1 && String(url).includes("/query")) {
+    const payload = { success: true, result };
+    if (String(url).includes("/query")) {
       return { ok: true, status: 200, json: async () => ({ success: true, result }) };
     }
     return { ok: true, status: 200, json: async () => payload };
