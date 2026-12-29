@@ -113,7 +113,7 @@ async function verifySchemaAndBaseline(fetchImpl, token) {
       'agent_task_effect_events_block_update', 'agent_task_effect_events_block_delete'
     ) ORDER BY name
   `);
-  assert((effectObjects.results || []).length === 8,
+  assert((effectObjects.results || []).length === 10,
     "Required Nonprod durable effect journal schema is incomplete; apply migration 0009 before publishing.");
   const taskIndexes = await queryD1(fetchImpl, token, "PRAGMA index_list(agent_tasks)");
   assert((taskIndexes.results || []).some(index =>
