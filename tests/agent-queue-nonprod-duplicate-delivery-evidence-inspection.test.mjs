@@ -62,7 +62,7 @@ test("inspects the fixed task and both Queue depths using GET and SELECT only", 
     if (call.path.includes("/queues/")) assert.equal(call.method, "GET");
     if (call.path.endsWith("/query")) {
       assert.equal(call.method, "POST");
-      assert.match(JSON.parse(call.body).sql, /^\s*SELECT/i);
+      assert.match(JSON.parse(call.body).sql, /^\\s*SELECT/i);
     } else if (call.path.includes("/d1/database/")) {
       assert.equal(call.method, "GET");
     }
@@ -73,11 +73,20 @@ test("inspects the fixed task and both Queue depths using GET and SELECT only", 
 test("fails closed when the Nonprod DLQ cannot be resolved uniquely", async () => {
   const fetchImpl = async url => {
     const path = new URL(String(url)).pathname;
-    const result = path.endsWith("/queues")
-      ? [{ queue_id: SOURCE_ID, queue_name: "vcs-agent-task-dispatch-nonprod" }]
-      : path.includes("/d1/database/")
-        ? { name: "vcs-agent-queue-nonprod", uuid: "436b1bbd-a360-40f4-9777-eb7c550e0c61" }
-        : { queue_name: "vcs-agent-task-dispatch-nonprod", queue_id: SOURCE_ID };
+    let result;
+    if (path.endsWith("/query")) {
+      result = [{ success: true, results: [] }];
+    } else if (path.endsWith("/queues")) {
+      result = [{ queue_id: SOURCE_ID, queue_name: "vcs-agent-task-dispatch-nonprod" }];
+    } else if (path.endsWith("/d1/database/436b1bbd-a360-40f4-9777-eb7c550e0c61")) {
+      result = { name: "vcs-agent-queue-nonprod", uuid: "436b1bbd-a360-40f4-9777-eb7c550e0c61" };
+    } else if (path.endsWith("/queues/" + SOURCE_ID)) {
+      result = { queue_name: "vcs-agent-task-dispatch-nonprod", queue_id: SOURCE_ID };
+    } else if (path.endsWith("/metrics")) {
+      result = { backlog_count: 0 };
+    } else {
+      throw new Error("Unexpected endpoint: " + path);
+    }
     return { ok: true, status: 200, json: async () => ({ success: true, result }) };
   };
   await assert.rejects(
