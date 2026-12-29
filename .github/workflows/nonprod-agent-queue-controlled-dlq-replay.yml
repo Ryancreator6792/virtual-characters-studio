@@ -1,0 +1,47 @@
+name: VCS Nonprod Controlled DLQ Replay
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Authorize one replay of the two preserved messages for Task 108"
+        required: true
+        type: choice
+        options:
+          - REPLAY_TWO_PRESERVED_NONPROD_DLQ_MESSAGES
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-nonprod-controlled-dlq-replay-52557183093
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Replay the exact preserved Nonprod DLQ pair once
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: vcs-agent-queue-smoke-nonprod
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Validate replay runner syntax
+        run: node --check scripts/replay-agent-queue-nonprod-dlq.mjs
+
+      - name: Run replay safety tests
+        run: node --test tests/agent-queue-nonprod-dlq-replay.test.mjs
+
+      - name: Replay the exact two preserved messages with durable one-time fencing
+        env:
+          CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN: ${{ secrets.CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN }}
+          DLQ_REPLAY_CONFIRMATION: ${{ inputs.confirmation }}
+        run: node scripts/replay-agent-queue-nonprod-dlq.mjs
