@@ -64,10 +64,10 @@ test("retries malformed poison messages so configured Queue retry exhaustion can
 
   assert.deepEqual(result, {
     received: 1,
-    acknowledged: 1,
-    retried: 0
+    acknowledged: 0,
+    retried: 1
   });
-  assert.deepEqual(malformed.calls, ["ack"]);
+  assert.deepEqual(malformed.calls, [["retry", { delaySeconds: 37 }]]);
   assert.deepEqual(db.calls, []);
 });
 
