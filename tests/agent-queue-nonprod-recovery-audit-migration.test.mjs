@@ -36,7 +36,7 @@ test("full Nonprod migration chain preserves baseline and enforces append-only a
   for (const name of [...PRIOR_MIGRATIONS]) db.exec(read(name));
   db.exec(read(REQUIRED_MIGRATIONS[0]));
   db.exec(read(REQUIRED_MIGRATIONS[1]));
-  const rows = db.prepare("SELECT id,status,recovery_state,recovery_transition_id FROM agent_tasks ORDER BY id").all();
+  const rows = db.prepare("SELECT id,status,recovery_state,recovery_transition_id FROM agent_tasks ORDER BY id").all().map(row => ({ ...row }));
   assert.deepEqual(rows, [
     {id:101,status:"queued",recovery_state:"legacy",recovery_transition_id:null},
     {id:102,status:"processing",recovery_state:"legacy",recovery_transition_id:null},
