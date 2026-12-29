@@ -343,12 +343,21 @@ export async function verifyNonprodQueueDlq({
   const dlqMatches = queues.filter(queue => queue.queue_name === DLQ_NAME);
   assert(dlqMatches.length === 1, "The configured Dead Letter Queue must resolve to exactly one Nonprod Queue.");
   const dlq = dlqMatches[0];
+  // Cloudflare Queues are global by default. The API omits the optional
+  // jurisdiction field for global queues, so normalize absent values before
+  // comparing the source and DLQ. Unknown explicit values still fail closed.
+  const normalizeJurisdiction = value => {
+    if (value === undefined || value === null || value === "") return "global";
+    if (["eu", "us", "fedramp"].includes(value)) return value;
+    return null;
+  };
+  const sourceJurisdiction = normalizeJurisdiction(source.jurisdiction);
+  const deadLetterQueueJurisdiction = normalizeJurisdiction(dlq.jurisdiction);
   if (
-    typeof source.jurisdiction !== "string" ||
-    dlq.jurisdiction !== source.jurisdiction
+    sourceJurisdiction === null ||
+    deadLetterQueueJurisdiction === null ||
+    deadLetterQueueJurisdiction !== sourceJurisdiction
   ) {
-    // Jurisdiction is immutable for an existing Queue. Surface only the two
-    // non-secret metadata values needed to diagnose the mismatch safely.
     throw new Error(
       "The Dead Letter Queue jurisdiction does not match its source Queue. " +
       "Safe diagnostics: " + JSON.stringify({
@@ -376,7 +385,7 @@ export async function verifyNonprodQueueDlq({
       ? "queue_consumer_script_name"
       : "worker_queue_consumer_reference",
     deadLetterQueue: DLQ_NAME,
-    jurisdiction: source.jurisdiction,
+    jurisdiction: sourceJurisdiction,
     maxRetries: consumer.settings.max_retries,
     verificationMode: "read-only"
   };
