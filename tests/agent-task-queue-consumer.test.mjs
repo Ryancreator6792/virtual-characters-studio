@@ -42,6 +42,8 @@ test("reloads trusted task identity, reserves inbox, then executes", async () =>
 test("rejects malformed messages before trusted reads or execution", async () => {
   const d = deps();
   const result = await consumeAgentTaskQueueMessage({ message: { ...message, taskId: 0 }, ...d });
+  assert.equal(result.acknowledged, false);
+  assert.equal(result.processed, false);
   assert.equal(result.reason, "task_id_invalid");
   assert.equal(d.calls.length, 0);
 });
@@ -84,6 +86,8 @@ test("rejects transport envelopes that try to add an agent identity", async () =
   const result = await consumeAgentTaskQueueMessage({
     message: { ...message, agentId: "publishing_manager" }, ...d
   });
+  assert.equal(result.acknowledged, false);
+  assert.equal(result.processed, false);
   assert.equal(result.reason, "envelope_shape_invalid");
   assert.equal(d.calls.length, 0);
 });
