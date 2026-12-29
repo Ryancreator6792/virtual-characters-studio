@@ -71,6 +71,19 @@ async function listQueueConsumers(queueIdValue, token, fetchImpl) {
   return payload.result;
 }
 
+async function getQueueConsumer(queueIdValue, consumerId, token, fetchImpl) {
+  const payload = await cloudflareGet(
+    "/accounts/" + ACCOUNT_ID + "/queues/" + queueIdValue + "/consumers/" + consumerId,
+    token,
+    fetchImpl
+  );
+  assert(
+    payload.result && typeof payload.result === "object",
+    "Cloudflare Queue consumer detail response was malformed."
+  );
+  return payload.result;
+}
+
 export async function verifyNonprodQueueDlq({
   token,
   fetchImpl = globalThis.fetch
@@ -101,20 +114,32 @@ export async function verifyNonprodQueueDlq({
   assert(source.queue_name === SOURCE_QUEUE_NAME, "The configured source Queue name did not match.");
 
   const consumers = await listQueueConsumers(sourceQueueId, token, fetchImpl);
-  // This endpoint is already scoped to sourceQueueId. Cloudflare documents
-  // queue_name as optional on consumer records, so absence must not hide a
-  // correctly identified Worker consumer. A present conflicting name still
-  // fails closed.
-  const consumerMatches = consumers.filter(item =>
+  // The list endpoint can omit optional script_name. Resolve each safely
+  // identified Worker consumer through Cloudflare's detail endpoint before
+  // making an identity decision. Consumer IDs are used only in the request
+  // path and are never emitted in logs or verification output.
+  const workerCandidates = consumers.filter(item =>
+    item.type === "worker" &&
+    typeof item.consumer_id === "string" &&
+    /^[a-f0-9]{32}$/i.test(item.consumer_id) &&
+    (item.queue_name === undefined || item.queue_name === SOURCE_QUEUE_NAME)
+  );
+  const resolvedConsumers = [];
+  for (const item of workerCandidates) {
+    const detail = await getQueueConsumer(sourceQueueId, item.consumer_id, token, fetchImpl);
+    resolvedConsumers.push(detail);
+  }
+  const consumerMatches = resolvedConsumers.filter(item =>
     item.script_name === CONSUMER_NAME &&
     item.type === "worker" &&
     (item.queue_name === undefined || item.queue_name === SOURCE_QUEUE_NAME)
   );
   assert(
     consumerMatches.length === 1,
-    "The dedicated Nonprod Worker consumer must resolve exactly once from the source Queue consumer inventory. " +
+    "The dedicated Nonprod Worker consumer must resolve exactly once from Cloudflare's consumer detail API. " +
     "Safe inventory diagnostics: " + JSON.stringify({
       consumerCount: consumers.length,
+      workerCandidateCount: workerCandidates.length,
       expected: {
         scriptName: CONSUMER_NAME,
         type: "worker",
@@ -122,7 +147,7 @@ export async function verifyNonprodQueueDlq({
         deadLetterQueue: DLQ_NAME,
         maxRetries: EXPECTED_MAX_RETRIES
       },
-      observed: safeConsumerInventorySummary(consumers)
+      observed: safeConsumerInventorySummary(resolvedConsumers)
     })
   );
   const consumer = consumerMatches[0];
