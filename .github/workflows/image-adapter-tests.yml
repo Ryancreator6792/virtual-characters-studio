@@ -313,3 +313,6 @@ jobs:
 
       - name: Run Non-Production D1 SQL export validator tests
         run: node --test tests/d1-sql-export-validator.test.mjs
+
+      - name: Run Nonprod Queue DLQ read-only verification tests
+        run: node --test tests/nonprod-queue-dlq-verification.test.mjs
