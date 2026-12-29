@@ -565,6 +565,7 @@ export async function runAllowlistedDurableAgentTask({
       : {})
   };
 
+  let failureStage = "handler";
   try {
     if (heartbeatController.signal.aborted) {
       throw new Error("Durable task execution was aborted before handler invocation.");
@@ -575,6 +576,7 @@ export async function runAllowlistedDurableAgentTask({
     if (leaseLost || heartbeatController.signal.aborted) {
       throw new Error("Durable task execution was aborted or its lease was lost.");
     }
+    failureStage = "completion";
     const completed = await completeAgentTaskWithLease({
       db,
       ...leaseIdentity,
@@ -582,7 +584,18 @@ export async function runAllowlistedDurableAgentTask({
       now: clock()
     });
     return { executed: true, task: withoutLeaseMetadata(completed.task) };
-  } catch {
+  } catch (error) {
+    // Emit only bounded diagnostic metadata. Never log task input/output,
+    // provider payloads, lease tokens, or raw exception messages.
+    console.error("[vcs-durable-executor] task_failed", {
+      taskId: id,
+      agentId: safeAgentId,
+      taskType: existingTask.taskType,
+      failureStage,
+      errorName: error instanceof Error && error.name
+        ? error.name.slice(0, 64)
+        : "UnknownError"
+    });
     try {
       // A dispatch intent without an authoritative terminal provider result is
       // ambiguous. Normalize it before quarantining the task; if lease fencing
@@ -620,6 +633,7 @@ export async function runAllowlistedDurableAgentTask({
         executed: false,
         failed: true,
         reason: "task_requires_reconciliation",
+        failureStage,
         task: withoutLeaseMetadata(failed.task)
       };
     } catch {
