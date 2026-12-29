@@ -132,7 +132,7 @@ test("does not execute malformed transport envelopes", async () => {
   const message = queueMessage({ ...validMessage, agentId: "publishing_manager" });
   const result = await handler({ messages: [message] });
 
-  assert.deepEqual(result, { received: 1, acknowledged: 1, retried: 0 });
-  assert.deepEqual(message.calls, ["ack"]);
+  assert.deepEqual(result, { received: 1, acknowledged: 0, retried: 1 });
+  assert.deepEqual(message.calls, [["retry", { delaySeconds: 30 }]]);
   assert.equal(d.calls.length, 0);
 });
