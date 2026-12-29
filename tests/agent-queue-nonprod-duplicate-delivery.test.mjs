@@ -131,6 +131,16 @@ test("aborts before any D1 writes or Queue publishes when the durable effect jou
   assert.equal(h.calls.some(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`)), false);
 });
 
+test("aborts before any D1 writes or Queue publishes when migration 0009 is absent from the ledger", async () => {
+  const h = createHarness({ missingEffectJournalLedger:true });
+  await assert.rejects(
+    runNonprodDuplicateQueueDelivery({ ...input, fetchImpl:h.fetchImpl }),
+    /migration 0009 is not recorded in the D1 migration ledger/
+  );
+  assert.equal(h.calls.some(call => call.body?.batch), false);
+  assert.equal(h.calls.some(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`)), false);
+});
+
 test("rejects missing confirmation before remote access", async () => {
   let calls = 0;
   await assert.rejects(runNonprodDuplicateQueueDelivery({ ...input, confirmation:"no", fetchImpl:async()=>{calls++;} }), /confirmation is missing or invalid/);
