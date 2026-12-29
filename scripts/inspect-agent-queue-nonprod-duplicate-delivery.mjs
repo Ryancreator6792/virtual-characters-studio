@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 
 const ACCOUNT_ID = "a1e4daaab4f7530b73066d440323d390";
 const DATABASE_ID = "436b1bbd-a360-40f4-9777-eb7c550e0c61";
-const QUEUE_ID = "3cf20668c6ad4f439e8e245fc44b9d4e";
+const SOURCE_QUEUE_ID = "3cf20668c6ad4f439e8e245fc44b9d4e";
+const SOURCE_QUEUE_NAME = "vcs-agent-task-dispatch-nonprod";
+const DLQ_NAME = "vcs-agent-task-dispatch-nonprod-dlq";
 const API_BASE = "https://api.cloudflare.com/client/v4";
 const TARGET_RUN_ID = "52534446592";
 const EVENT_ID = `evt_vcs_duplicate_${TARGET_RUN_ID}`;
@@ -29,16 +31,22 @@ async function query(fetchImpl, token, sql, params = []) {
   return result[0].results || [];
 }
 
+function backlog(metrics) {
+  const value = Number(metrics?.backlog_count);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
 export async function inspectPreviousDuplicateDelivery({
   token, fetchImpl = fetch
 } = {}) {
   assert.equal(typeof token === "string" && token.length > 0, true,
     "CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN is required.");
 
-  const [database, queue, metrics, rows] = await Promise.all([
+  const [database, queues, sourceQueue, sourceMetrics, rows] = await Promise.all([
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}`),
-    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${QUEUE_ID}`),
-    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${QUEUE_ID}/metrics`),
+    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues?page=1&per_page=100`),
+    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${SOURCE_QUEUE_ID}`),
+    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${SOURCE_QUEUE_ID}/metrics`),
     query(fetchImpl, token, `
       SELECT t.id AS task_id, t.agent_role, t.task_type, t.status AS task_status,
         t.attempts, t.recovery_state,
@@ -55,7 +63,21 @@ export async function inspectPreviousDuplicateDelivery({
   ]);
 
   assert.equal(database?.uuid, DATABASE_ID, "D1 identity mismatch.");
-  assert.equal(queue?.queue_id, QUEUE_ID, "Queue identity mismatch.");
+  assert.equal(sourceQueue?.queue_id, SOURCE_QUEUE_ID, "Source Queue identity mismatch.");
+  assert.equal(sourceQueue?.queue_name, SOURCE_QUEUE_NAME, "Source Queue name mismatch.");
+  assert.equal(Array.isArray(queues), true, "Queue inventory response was malformed.");
+  const dlqMatches = queues.filter(queue => queue?.queue_name === DLQ_NAME);
+  assert.equal(dlqMatches.length, 1, "The configured Nonprod DLQ must resolve exactly once.");
+  const dlqId = dlqMatches[0]?.queue_id ?? dlqMatches[0]?.id;
+  assert.equal(typeof dlqId === "string" && /^[a-f0-9]{32}$/i.test(dlqId), true,
+    "The configured Nonprod DLQ did not expose a valid Queue ID.");
+
+  const [dlqQueue, dlqMetrics] = await Promise.all([
+    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${dlqId}`),
+    request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/queues/${dlqId}/metrics`)
+  ]);
+  assert.equal((dlqQueue?.queue_id ?? dlqQueue?.id), dlqId, "DLQ identity mismatch.");
+  assert.equal(dlqQueue?.queue_name, DLQ_NAME, "DLQ name mismatch.");
   assert.equal(rows.length <= 1, true, "Multiple task rows found; preserve evidence.");
   const row = rows[0] || null;
   let payloadSummary = null;
@@ -65,7 +87,7 @@ export async function inspectPreviousDuplicateDelivery({
       payloadSummary = {
         validJson: true,
         keys: Object.keys(parsed).sort(),
-        hasConsumerEnvelope: parsed.version === 1 &&
+        hasConsumerPayloadIdentity: parsed.version === 1 &&
           Number(parsed.taskId) === Number(row.task_id) && parsed.eventId === EVENT_ID
       };
     } catch {
@@ -75,8 +97,12 @@ export async function inspectPreviousDuplicateDelivery({
 
   return {
     targetRunId: TARGET_RUN_ID,
-    resources: { database: database.name, queue: queue.queue_name },
-    queueBacklogCount: Number.isFinite(metrics?.backlog_count) ? metrics.backlog_count : null,
+    resources: { database: database.name, sourceQueue: sourceQueue.queue_name, deadLetterQueue: dlqQueue.queue_name },
+    queueDepth: {
+      sourceBacklogCount: backlog(sourceMetrics),
+      deadLetterBacklogCount: backlog(dlqMetrics),
+      dlqMetricsAvailable: backlog(dlqMetrics) !== null
+    },
     taskFound: Boolean(row),
     durableState: row ? {
       taskId: row.task_id, role: row.agent_role, taskType: row.task_type,
