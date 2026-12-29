@@ -11,7 +11,10 @@ export async function consumeAgentTaskQueueMessage({
   inboxHeartbeatIntervalMs = Math.max(250, Math.floor(inboxLeaseMs / 3))
 } = {}) {
   const validated = validateAgentTaskDispatchEnvelope(message);
-  // A malformed envelope is poison input, not successful processing. Keep it\n  // retryable so Queue retry exhaustion routes it to the configured DLQ.\n  // Acknowledging here would silently discard the message and its evidence.\n  if (!validated.valid) return { acknowledged: false, processed: false, reason: validated.reason };
+  // A malformed envelope is poison input, not successful processing. Keep it
+  // retryable so Queue retry exhaustion routes it to the configured DLQ.
+  // Acknowledging here would silently discard the message and its evidence.
+  if (!validated.valid) return { acknowledged: false, processed: false, reason: validated.reason };
 
   requireFunction(loadTrustedDispatch, "loadTrustedDispatch");
   requireFunction(reserveInbox, "reserveInbox");
