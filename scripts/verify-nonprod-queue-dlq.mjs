@@ -50,6 +50,17 @@ async function listQueues(token, fetchImpl) {
   throw new Error("Cloudflare Queue inventory exceeded the safe pagination limit.");
 }
 
+function safeConsumerInventorySummary(consumers) {
+  return consumers.map(item => ({
+    consumerIdPresent: typeof item?.consumer_id === "string" && item.consumer_id.length > 0,
+    queueName: typeof item?.queue_name === "string" ? item.queue_name : null,
+    scriptName: typeof item?.script_name === "string" ? item.script_name : null,
+    type: typeof item?.type === "string" ? item.type : null,
+    deadLetterQueue: typeof item?.dead_letter_queue === "string" ? item.dead_letter_queue : null,
+    maxRetries: Number.isInteger(item?.settings?.max_retries) ? item.settings.max_retries : null
+  }));
+}
+
 async function listQueueConsumers(queueIdValue, token, fetchImpl) {
   const payload = await cloudflareGet(
     "/accounts/" + ACCOUNT_ID + "/queues/" + queueIdValue + "/consumers",
@@ -101,7 +112,18 @@ export async function verifyNonprodQueueDlq({
   );
   assert(
     consumerMatches.length === 1,
-    "The dedicated Nonprod Worker consumer must resolve exactly once from the source Queue consumer inventory."
+    "The dedicated Nonprod Worker consumer must resolve exactly once from the source Queue consumer inventory. " +
+    "Safe inventory diagnostics: " + JSON.stringify({
+      consumerCount: consumers.length,
+      expected: {
+        scriptName: CONSUMER_NAME,
+        type: "worker",
+        queueName: SOURCE_QUEUE_NAME,
+        deadLetterQueue: DLQ_NAME,
+        maxRetries: EXPECTED_MAX_RETRIES
+      },
+      observed: safeConsumerInventorySummary(consumers)
+    })
   );
   const consumer = consumerMatches[0];
   assert(consumer.dead_letter_queue === DLQ_NAME, "The source consumer is not configured with the expected DLQ.");

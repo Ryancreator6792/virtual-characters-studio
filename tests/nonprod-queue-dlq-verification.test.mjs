@@ -209,6 +209,34 @@ test("does not expose response error details or credentials in thrown API errors
   );
 });
 
+test("reports sanitized consumer identity fields when the expected Worker is not found", async () => {
+  const mismatchedConsumer = {
+    consumer_id: "0123456789abcdef0123456789abcdef",
+    queue_name: "vcs-agent-task-dispatch-nonprod",
+    script_name: "unexpected-worker",
+    type: "worker",
+    dead_letter_queue: "unexpected-dlq",
+    settings: { max_retries: 5 }
+  };
+  await assert.rejects(
+    verifyNonprodQueueDlq({
+      token: "do-not-print-this-token",
+      fetchImpl: fakeFetch(validResponses({
+        consumers: { success: true, result: [mismatchedConsumer] }
+      }))
+    }),
+    error => {
+      assert.match(error.message, /Safe inventory diagnostics/);
+      assert.match(error.message, /unexpected-worker/);
+      assert.match(error.message, /unexpected-dlq/);
+      assert.match(error.message, /"maxRetries":5/);
+      assert.equal(error.message.includes("do-not-print-this-token"), false);
+      assert.equal(error.message.includes("0123456789abcdef0123456789abcdef"), false);
+      return true;
+    }
+  );
+});
+
 test("accepts an omitted optional queue_name on the queue-scoped consumer response", async () => {
   const consumerWithoutQueueName = { ...consumer };
   delete consumerWithoutQueueName.queue_name;
