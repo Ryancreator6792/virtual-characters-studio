@@ -32,7 +32,7 @@ async function query(fetchImpl, token, sql, params = []) {
 export async function inspectPreviousDuplicateDelivery({
   token, fetchImpl = fetch
 } = {}) {
-  assert.equal(typeof token, "string" && token.length > 0, true,
+  assert.equal(typeof token === "string" && token.length > 0, true,
     "CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN is required.");
 
   const [database, queue, metrics, rows] = await Promise.all([
