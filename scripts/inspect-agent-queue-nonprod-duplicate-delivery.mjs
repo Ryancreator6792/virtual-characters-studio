@@ -6,9 +6,12 @@ const SOURCE_QUEUE_ID = "3cf20668c6ad4f439e8e245fc44b9d4e";
 const SOURCE_QUEUE_NAME = "vcs-agent-task-dispatch-nonprod";
 const DLQ_NAME = "vcs-agent-task-dispatch-nonprod-dlq";
 const API_BASE = "https://api.cloudflare.com/client/v4";
-const TARGET_RUN_ID = "52534446592";
-const EVENT_ID = `evt_vcs_duplicate_${TARGET_RUN_ID}`;
-const IDEMPOTENCY_KEY = `vcs-agent-queue-duplicate-delivery:${TARGET_RUN_ID}`;
+
+function normalizeRunId(value) {
+  const runId = String(value ?? "").trim();
+  assert.match(runId, /^[1-9][0-9]{0,19}$/, "A valid numeric GitHub Actions run ID is required.");
+  return runId;
+}
 
 async function request(fetchImpl, token, path, options = {}) {
   const response = await fetchImpl(`${API_BASE}${path}`, {
@@ -37,10 +40,13 @@ function backlog(metrics) {
 }
 
 export async function inspectPreviousDuplicateDelivery({
-  token, fetchImpl = fetch
+  token, targetRunId, fetchImpl = fetch
 } = {}) {
   assert.equal(typeof token === "string" && token.length > 0, true,
     "CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN is required.");
+  const runId = normalizeRunId(targetRunId);
+  const eventId = `evt_vcs_duplicate_${runId}`;
+  const idempotencyKey = `vcs-agent-queue-duplicate-delivery:${runId}`;
 
   const [database, queues, sourceQueue, sourceMetrics, rows] = await Promise.all([
     request(fetchImpl, token, `/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}`),
@@ -59,7 +65,7 @@ export async function inspectPreviousDuplicateDelivery({
       LEFT JOIN agent_task_queue_inbox i ON i.task_id = t.id AND i.event_id = ?
       WHERE t.idempotency_scope = 'nonprod-duplicate-delivery-smoke-v1'
         AND t.idempotency_key = ? LIMIT 2
-    `, [EVENT_ID, EVENT_ID, EVENT_ID, IDEMPOTENCY_KEY])
+    `, [eventId, eventId, eventId, idempotencyKey])
   ]);
 
   assert.equal(database?.uuid, DATABASE_ID, "D1 identity mismatch.");
@@ -88,7 +94,7 @@ export async function inspectPreviousDuplicateDelivery({
         validJson: true,
         keys: Object.keys(parsed).sort(),
         hasConsumerPayloadIdentity: parsed.version === 1 &&
-          Number(parsed.taskId) === Number(row.task_id) && parsed.eventId === EVENT_ID
+          Number(parsed.taskId) === Number(row.task_id) && parsed.eventId === eventId
       };
     } catch {
       payloadSummary = { validJson: false };
@@ -96,7 +102,7 @@ export async function inspectPreviousDuplicateDelivery({
   }
 
   return {
-    targetRunId: TARGET_RUN_ID,
+    targetRunId: runId,
     resources: { database: database.name, sourceQueue: sourceQueue.queue_name, deadLetterQueue: dlqQueue.queue_name },
     queueDepth: {
       sourceBacklogCount: backlog(sourceMetrics),
@@ -126,7 +132,8 @@ export async function inspectPreviousDuplicateDelivery({
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   try {
     const result = await inspectPreviousDuplicateDelivery({
-      token: process.env.CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN
+      token: process.env.CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN,
+      targetRunId: process.env.TARGET_RUN_ID
     });
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
