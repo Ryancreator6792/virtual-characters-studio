@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runNonprodDuplicateQueueDelivery } from "../scripts/run-agent-queue-nonprod-duplicate-delivery.mjs";
+import { validateAgentTaskDispatchEnvelope } from "../src/agents/agent-task-queue-message-contract.js";
 
 const ACCOUNT_ID = "a1e4daaab4f7530b73066d440323d390";
 const DATABASE_ID = "436b1bbd-a360-40f4-9777-eb7c550e0c61";
@@ -45,7 +46,10 @@ function createHarness(overrides = {}) {
         id: 601, agent_role: "system_observer", task_type: "agent_registry_snapshot",
         status: "queued", recovery_state: "ready", event_id: `evt_vcs_duplicate_${RUN_ID}`,
         dedupe_key: `vcs-agent-queue-duplicate-delivery:${RUN_ID}`, event_type: "agent_task_dispatch",
-        payload_json: '{"version":1}', delivery_state: "pending", attempt_count: 0
+        payload_json: JSON.stringify(overrides.invalidPayload
+          ? { version: 1 }
+          : { version: 1, taskId: 601, eventId: `evt_vcs_duplicate_${RUN_ID}` }),
+        delivery_state: "pending", attempt_count: 0
       }]);
       if (sql.includes("SET delivery_state = 'delivering'")) return d1([], 1);
       if (sql.includes("SET delivery_state = 'delivered'")) return d1([], 1);
@@ -78,11 +82,25 @@ test("publishes the same immutable envelope exactly twice and verifies one execu
   const publishes = h.calls.filter(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`) && call.method === "POST");
   assert.equal(publishes.length, 2);
   assert.deepEqual(publishes[0].body, publishes[1].body);
+  const contract = validateAgentTaskDispatchEnvelope(publishes[0].body.body);
+  assert.equal(contract.valid, true);
+  assert.deepEqual(contract.message.payload, {
+    version: 1, taskId: 601, eventId: `evt_vcs_duplicate_${RUN_ID}`
+  });
   assert.equal(result.messageCount, 2);
   assert.equal(result.status, "duplicate_delivery_deduplicated_single_execution");
   assert.equal(result.verification.taskAttempts, 1);
   assert.equal(result.verification.inboxCount, 1);
   assert.deepEqual(result.publishResponses.map(item => item.publishNumber), [1,2]);
+});
+
+test("refuses to publish an outbox payload that violates the production consumer contract", async () => {
+  const h = createHarness({ invalidPayload: true });
+  await assert.rejects(
+    runNonprodDuplicateQueueDelivery({ ...input, fetchImpl: h.fetchImpl }),
+    /persisted task\/outbox record differs from the fixed duplicate-delivery contract/
+  );
+  assert.equal(h.calls.filter(call => call.url.endsWith(`/queues/${QUEUE_ID}/messages`)).length, 0);
 });
 
 test("rejects missing confirmation before remote access", async () => {

@@ -21,8 +21,8 @@ No identifiers, agent roles, task types, payloads, or message counts are accepte
 2. Select the exact confirmation phrase `RUN_TWO_IDENTICAL_NONPROD_QUEUE_DELIVERIES`.
 3. Approve the protected `vcs-agent-queue-smoke-nonprod` environment when GitHub requests it.
 4. The runner verifies fixed resource identities, attached consumer, zero Queue backlog, schema, unique indexes, and four reviewed synthetic baseline rows before any D1 write.
-5. It creates exactly one run-scoped task, event, and outbox row in one D1 batch.
-6. It claims the outbox once and publishes the same immutable envelope exactly twice, sequentially. There is no third publish and no automatic retry after an ambiguous result.
+5. It creates exactly one run-scoped task, event, and outbox row in one D1 batch. The outbox JSON payload is constructed from the persisted task and event identities and must contain exactly `version`, `taskId`, and `eventId`, matching the production Queue consumer contract.
+6. Before publishing, it parses and validates the persisted payload identity. It claims the outbox once and publishes the same immutable, consumer-compatible envelope exactly twice, sequentially. There is no third publish and no automatic retry after an ambiguous result.
 7. It acknowledges the outbox only after both publish requests return successfully, then polls only the exact task/event identity for a bounded period.
 8. It requires one task, one event, one outbox row, one inbox row, task status `completed`, task `attempts = 1`, inbox `processed / executed`, and outbox `delivered`.
 
