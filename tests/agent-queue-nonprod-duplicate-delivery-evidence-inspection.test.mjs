@@ -43,9 +43,11 @@ test("inspects the fixed prior identity using GET and SELECT only", async () => 
   assert.equal(calls.length, 4);
   for (const call of calls) {
     if (call.url.includes("/queues/")) assert.equal(call.method, "GET");
-    if (call.url.includes("/d1/database/")) {
+    if (call.url.includes("/d1/database/") && call.url.includes("/query")) {
       assert.equal(call.method, "POST");
       assert.match(JSON.parse(call.body).sql, /^\s*SELECT/i);
+    } else if (call.url.includes("/d1/database/")) {
+      assert.equal(call.method, "GET");
     }
   }
   assert.equal(calls.some(call => call.url.endsWith("/messages")), false);
