@@ -104,6 +104,17 @@ async function verifySchemaAndBaseline(fetchImpl, token) {
   const inboxColumns = await queryD1(fetchImpl, token, "PRAGMA table_info(agent_task_queue_inbox)");
   assert((inboxColumns.results || []).some(column => column.name === "heartbeat_at"),
     "Required Nonprod Queue inbox heartbeat_at column is missing; apply migration 0008 before publishing.");
+  const effectObjects = await queryD1(fetchImpl, token, `
+    SELECT name FROM sqlite_schema WHERE name IN (
+      'agent_task_effects', 'agent_task_effect_events',
+      'idx_agent_task_effects_task_state', 'idx_agent_task_effect_events_task_created',
+      'agent_task_effects_identity_immutable', 'agent_task_effects_valid_transition',
+      'agent_task_effects_append_insert_event', 'agent_task_effects_append_transition_event',
+      'agent_task_effect_events_block_update', 'agent_task_effect_events_block_delete'
+    ) ORDER BY name
+  `);
+  assert((effectObjects.results || []).length === 10,
+    "Required Nonprod durable effect journal schema is incomplete; apply migration 0009 before publishing.");
   const taskIndexes = await queryD1(fetchImpl, token, "PRAGMA index_list(agent_tasks)");
   assert((taskIndexes.results || []).some(index =>
     index.name === "idx_agent_tasks_idempotency_scope_key" && Number(index.unique) === 1),
