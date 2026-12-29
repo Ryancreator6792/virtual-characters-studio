@@ -29,14 +29,24 @@ test("rejects an invalid target run ID before making any remote request", async 
 
 test("inspects only the selected run and both Queue depths using GET and SELECT only", async () => {
   const calls = [];
+  let overridesMissingHeartbeat = false;
   const fetchImpl = async (url, options = {}) => {
     const path = new URL(String(url)).pathname;
     calls.push({ path, method: options.method || "GET", body: options.body });
     let result;
     if (path.endsWith("/d1/database/436b1bbd-a360-40f4-9777-eb7c550e0c61/query")) {
-      const params = JSON.parse(options.body).params;
-      assert.deepEqual(params, [EVENT_ID, EVENT_ID, EVENT_ID, IDEMPOTENCY_KEY]);
-      result = [{ success: true, results: [{
+      const requestBody = JSON.parse(options.body);
+      if (requestBody.sql.startsWith("PRAGMA table_info(agent_task_queue_inbox)")) {
+        result = [{ success: true, results: [
+          { name: "event_id" }, { name: "task_id" }, { name: "idempotency_key" },
+          { name: "state" }, { name: "lease_token" }, { name: "lease_expires_at" },
+          { name: "attempt_count" }, { name: "received_at" },
+          ...(overridesMissingHeartbeat ? [] : [{ name: "heartbeat_at" }])
+        ] }];
+      } else {
+        const params = requestBody.params;
+        assert.deepEqual(params, [EVENT_ID, EVENT_ID, EVENT_ID, IDEMPOTENCY_KEY]);
+        result = [{ success: true, results: [{
         task_id: 207, agent_role: "system_observer", task_type: "agent_registry_snapshot",
         task_status: "queued", attempts: 0, recovery_state: "ready",
         event_id: EVENT_ID, event_type: "agent_task_dispatch",
@@ -45,6 +55,7 @@ test("inspects only the selected run and both Queue depths using GET and SELECT 
         delivery_state: "delivered", outbox_attempt_count: 1,
         inbox_event_id: null, inbox_state: null, outcome: null
       }] }];
+      }
     } else if (path.endsWith("/queues")) {
       result = [
         { queue_id: SOURCE_ID, queue_name: "vcs-agent-task-dispatch-nonprod" },
@@ -74,8 +85,10 @@ test("inspects only the selected run and both Queue depths using GET and SELECT 
   assert.equal(result.queueDepth.sourceBacklogCount, 0);
   assert.equal(result.queueDepth.deadLetterBacklogCount, 0);
   assert.equal(result.queueDepth.dlqMetricsAvailable, true);
+  assert.equal(result.schemaReadiness.inboxHeartbeatAtColumnPresent, true);
+  assert.equal(result.schemaReadiness.ready, true);
   assert.equal(result.safety.readOnly, true);
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 8);
   for (const call of calls) {
     if (call.path.includes("/queues/")) assert.equal(call.method, "GET");
     if (call.path.endsWith("/query")) {
@@ -85,6 +98,14 @@ test("inspects only the selected run and both Queue depths using GET and SELECT 
       assert.equal(call.method, "GET");
     }
   }
+  assert.equal(calls.some(call => call.path.endsWith("/messages")), false);
+
+  overridesMissingHeartbeat = true;
+  const missing = await inspectPreviousDuplicateDelivery({
+    token: "test-token", targetRunId: TARGET_RUN_ID, fetchImpl
+  });
+  assert.equal(missing.schemaReadiness.inboxHeartbeatAtColumnPresent, false);
+  assert.equal(missing.schemaReadiness.ready, false);
   assert.equal(calls.some(call => call.path.endsWith("/messages")), false);
 });
 
