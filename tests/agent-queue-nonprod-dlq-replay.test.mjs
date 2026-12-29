@@ -50,10 +50,10 @@ test("refuses a message whose task identity differs", () => {
 });
 
 test("refuses non-identical messages", () => {
-  const other = { ...envelope, payloadJson: JSON.stringify({ version: 1, taskId: 108, eventId: "evt_other_event_id_000" }) };
+  const other = { ...envelope, payloadJson: JSON.stringify({ version: 1, taskId: 108, eventId: envelope.eventId }, null, 2) };
   assert.throws(() => validatePreservedDlqMessages([
     { id: "one", body: envelope }, { id: "two", body: other }
-  ]), /identity does not match|not byte-equivalent/);
+  ]), /not identical/);
 });
 
 test("refuses duplicate message references", () => {
