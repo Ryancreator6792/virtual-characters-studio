@@ -31,7 +31,7 @@ function fakeFetch(responses, requests = []) {
     const payload = url.includes(consumerDetailPrefix)
       ? (responses.consumerDetail ?? {
           success: true,
-          result: responses.consumers.result[0]
+          result: { ...consumer, ...responses.consumers.result[0] }
         })
       : url.endsWith("/queues/" + SOURCE_QUEUE_ID + "/consumers")
         ? responses.consumers
