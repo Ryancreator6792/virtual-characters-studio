@@ -130,8 +130,7 @@ function createIdentity(runId) {
   });
   const fingerprint = createHash("sha256").update(inputData).digest("hex");
   return {
-    eventId, idempotencyKey, inputData, fingerprint,
-    payloadJson: JSON.stringify({ version: 1 })
+    eventId, idempotencyKey, inputData, fingerprint
   };
 }
 async function createTaskAndOutbox(fetchImpl, token, runId, now) {
@@ -153,11 +152,11 @@ async function createTaskAndOutbox(fetchImpl, token, runId, now) {
     { sql: `INSERT OR IGNORE INTO agent_task_outbox
       (event_id, task_id, dedupe_key, event_type, payload_json,
        delivery_state, attempt_count, available_at, created_at)
-      SELECT e.event_id, t.id, ?, ?, ?, 'pending', 0, ?, ?
+      SELECT e.event_id, t.id, ?, ?, json_object('version', 1, 'taskId', t.id, 'eventId', e.event_id), 'pending', 0, ?
       FROM agent_tasks t INNER JOIN agent_task_events e ON e.task_id = t.id
       WHERE t.idempotency_scope = ? AND t.idempotency_key = ?
         AND e.event_id = ? AND e.event_type = ?`,
-      params: [identity.idempotencyKey, EVENT_TYPE, identity.payloadJson, now, now,
+      params: [identity.idempotencyKey, EVENT_TYPE, now, now,
         IDEMPOTENCY_SCOPE, identity.idempotencyKey, identity.eventId, EVENT_TYPE] }
   ];
   const results = await batchD1(fetchImpl, token, statements);
@@ -173,15 +172,24 @@ async function createTaskAndOutbox(fetchImpl, token, runId, now) {
   assert(Array.isArray(selected.results) && selected.results.length === 1,
     "The synthetic task/outbox identity is missing or ambiguous.");
   const row = selected.results[0];
+  let payload;
+  try {
+    payload = JSON.parse(row.payload_json);
+  } catch {
+    throw new Error("The persisted outbox payload is not valid JSON.");
+  }
+  const payloadKeys = Object.keys(payload || {}).sort();
   assert(Number.isSafeInteger(row.id) && row.id > 0 && row.agent_role === AGENT_ROLE &&
     row.task_type === TASK_TYPE && row.status === "queued" && row.recovery_state === "ready" &&
     row.event_id === identity.eventId && row.dedupe_key === identity.idempotencyKey &&
-    row.event_type === EVENT_TYPE && row.payload_json === identity.payloadJson &&
+    row.event_type === EVENT_TYPE &&
+    JSON.stringify(payloadKeys) === JSON.stringify(["eventId", "taskId", "version"]) &&
+    payload.version === 1 && payload.taskId === row.id && payload.eventId === identity.eventId &&
     row.delivery_state === "pending" && Number(row.attempt_count) === 0,
     "The persisted task/outbox record differs from the fixed duplicate-delivery contract.");
   return { ...identity, taskId: row.id, envelope: {
     eventId: identity.eventId, taskId: row.id, idempotencyKey: identity.idempotencyKey,
-    eventType: EVENT_TYPE, payloadJson: identity.payloadJson
+    eventType: EVENT_TYPE, payloadJson: row.payload_json
   } };
 }
 async function claimOutboxOnce(fetchImpl, token, task, now, randomBytesImpl) {
