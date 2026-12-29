@@ -101,6 +101,9 @@ async function verifySchemaAndBaseline(fetchImpl, token) {
     "idempotency_scope", "idempotency_key", "request_fingerprint", "recovery_state"]) {
     assert(names.has(required), `Required Nonprod task column is missing: ${required}.`);
   }
+  const inboxColumns = await queryD1(fetchImpl, token, "PRAGMA table_info(agent_task_queue_inbox)");
+  assert((inboxColumns.results || []).some(column => column.name === "heartbeat_at"),
+    "Required Nonprod Queue inbox heartbeat_at column is missing; apply migration 0008 before publishing.");
   const taskIndexes = await queryD1(fetchImpl, token, "PRAGMA index_list(agent_tasks)");
   assert((taskIndexes.results || []).some(index =>
     index.name === "idx_agent_tasks_idempotency_scope_key" && Number(index.unique) === 1),
