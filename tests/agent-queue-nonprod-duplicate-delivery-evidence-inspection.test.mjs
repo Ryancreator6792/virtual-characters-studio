@@ -62,7 +62,7 @@ test("inspects the fixed task and both Queue depths using GET and SELECT only", 
     if (call.path.includes("/queues/")) assert.equal(call.method, "GET");
     if (call.path.endsWith("/query")) {
       assert.equal(call.method, "POST");
-      assert.match(JSON.parse(call.body).sql, /^\\s*SELECT/i);
+      assert.match(JSON.parse(call.body).sql, /^\s*SELECT/i);
     } else if (call.path.includes("/d1/database/")) {
       assert.equal(call.method, "GET");
     }
