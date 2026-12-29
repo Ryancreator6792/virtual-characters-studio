@@ -347,6 +347,7 @@ test("unknown handler outcome is quarantined for reconciliation, not retried", a
   });
   assert.equal(result.failed, true);
   assert.equal(result.reason, "task_requires_reconciliation");
+  assert.equal(result.failureStage, "handler");
   const row = native.prepare("SELECT status, recovery_state, lease_token FROM agent_tasks WHERE id=1").get();
   assert.equal(row.status, "failed");
   assert.equal(row.recovery_state, "awaiting_reconciliation");
