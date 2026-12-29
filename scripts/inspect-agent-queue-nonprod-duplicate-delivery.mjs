@@ -135,7 +135,8 @@ export async function inspectPreviousDuplicateDelivery({
     schemaReadiness: {
       inboxHeartbeatAtColumnPresent,
       requiredMigration: requiredMigrationName,
-      ready: inboxHeartbeatAtColumnPresent,
+      ready: inboxHeartbeatAtColumnPresent &&
+        appliedMigrations.includes(effectJournalMigrationName) && effectJournalTablesPresent,
       migrationLedgerPresent,
       appliedMigrations,
       requiredMigrationRecorded: appliedMigrations.includes(requiredMigrationName),
