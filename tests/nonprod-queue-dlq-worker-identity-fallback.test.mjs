@@ -39,7 +39,7 @@ function createFetch({ workerBindings = [{ name: "DB", type: "d1", database_id: 
       payload = { success: true, result: [{ ...consumer }] };
     } else if (url.endsWith("/queues/" + sourceQueueId + "/consumers/" + consumerId)) {
       payload = { success: true, result: { ...consumer } };
-    } else if (url.endsWith("/workers/scripts/" + workerName + "/settings")) {
+    } else if (url.endsWith("/workers/workers/" + workerName + "/versions/latest")) {
       payload = { success: true, result: { bindings: workerBindings } };
     } else {
       throw new Error("Unexpected read endpoint");
@@ -62,7 +62,7 @@ test("reports partial verification when Cloudflare omits script_name from every 
   assert.equal(result.deadLetterQueue, dlqName);
   assert.equal(result.maxRetries, 3);
   assert.ok(requests.some(request => request.url.endsWith(
-    "/accounts/" + accountId + "/workers/scripts/" + workerName + "/settings"
+    "/accounts/" + accountId + "/workers/workers/" + workerName + "/versions/latest"
   )));
   assert.ok(requests.every(request => request.method === "GET"));
 });
@@ -70,7 +70,7 @@ test("reports partial verification when Cloudflare omits script_name from every 
 test("identifies a missing Workers Scripts Read permission without exposing the token", async () => {
   const { fetchImpl } = createFetch();
   const deniedFetch = async (url, options) => {
-    if (url.endsWith("/workers/scripts/" + workerName + "/settings")) {
+    if (url.endsWith("/workers/workers/" + workerName + "/versions/latest")) {
       return {
         ok: false,
         status: 403,
@@ -99,7 +99,7 @@ test("fails closed when the expected Worker script has the wrong D1 binding", as
   );
 });
 
-test("does not use the Worker settings fallback to override a conflicting Queue consumer identity", async () => {
+test("does not use the Worker version fallback to override a conflicting Queue consumer identity", async () => {
   const { fetchImpl } = createFetch({ consumerOverrides: { script_name: "unexpected-worker" } });
   await assert.rejects(
     verifyNonprodQueueDlq({ token: "test-token", fetchImpl }),
