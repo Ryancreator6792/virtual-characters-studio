@@ -81,6 +81,6 @@ test("does not use the Worker settings fallback to override a conflicting Queue 
   const { fetchImpl } = createFetch({ consumerOverrides: { script_name: "unexpected-worker" } });
   await assert.rejects(
     verifyNonprodQueueDlq({ token: "test-token", fetchImpl }),
-    /conflicting Worker consumer identity/
+    /resolve exactly once without conflicting Worker names/
   );
 });
