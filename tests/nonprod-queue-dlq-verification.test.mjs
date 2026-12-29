@@ -6,14 +6,16 @@ const SOURCE_QUEUE_ID = "3cf20668c6ad4f439e8e245fc44b9d4e";
 const sourceQueue = {
   queue_id: SOURCE_QUEUE_ID,
   queue_name: "vcs-agent-task-dispatch-nonprod",
-  jurisdiction: "eu",
-  consumers: [{
-    queue_name: "vcs-agent-task-dispatch-nonprod",
-    script_name: "vcs-agent-queue-consumer-nonprod",
-    type: "worker",
-    dead_letter_queue: "vcs-agent-task-dispatch-nonprod-dlq",
-    settings: { max_retries: 3 }
-  }]
+  jurisdiction: "eu"
+};
+
+const consumer = {
+  consumer_id: "0123456789abcdef0123456789abcdef",
+  queue_name: "vcs-agent-task-dispatch-nonprod",
+  script_name: "vcs-agent-queue-consumer-nonprod",
+  type: "worker",
+  dead_letter_queue: "vcs-agent-task-dispatch-nonprod-dlq",
+  settings: { max_retries: 3 }
 };
 
 const dlq = {
@@ -25,9 +27,11 @@ const dlq = {
 function fakeFetch(responses, requests = []) {
   return async (url, options) => {
     requests.push({ url, method: options.method, authorization: options.headers.Authorization });
-    const payload = url.includes("/queues/" + SOURCE_QUEUE_ID)
-      ? responses.source
-      : responses.inventory;
+    const payload = url.endsWith("/queues/" + SOURCE_QUEUE_ID + "/consumers")
+      ? responses.consumers
+      : url.endsWith("/queues/" + SOURCE_QUEUE_ID)
+        ? responses.source
+        : responses.inventory;
     return {
       ok: responses.ok !== false,
       status: responses.status ?? 200,
@@ -39,12 +43,13 @@ function fakeFetch(responses, requests = []) {
 function validResponses(overrides = {}) {
   return {
     source: { success: true, result: sourceQueue },
+    consumers: { success: true, result: [consumer] },
     inventory: { success: true, result: [sourceQueue, dlq], result_info: { total_pages: 1 } },
     ...overrides
   };
 }
 
-test("discovers the live source Queue ID from inventory and verifies the same-jurisdiction DLQ using GET only", async () => {
+test("discovers Queue ID and uses the dedicated consumer inventory endpoint with GET only", async () => {
   const requests = [];
   const result = await verifyNonprodQueueDlq({
     token: "test-token",
@@ -56,9 +61,10 @@ test("discovers the live source Queue ID from inventory and verifies the same-ju
   assert.equal(result.sourceQueueId, SOURCE_QUEUE_ID);
   assert.equal(result.deadLetterQueue, "vcs-agent-task-dispatch-nonprod-dlq");
   assert.equal(result.jurisdiction, "eu");
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
   assert.ok(requests[0].url.includes("/queues?page=1&per_page=100"));
   assert.ok(requests[1].url.endsWith("/queues/" + SOURCE_QUEUE_ID));
+  assert.ok(requests[2].url.endsWith("/queues/" + SOURCE_QUEUE_ID + "/consumers"));
   assert.ok(requests.every(request => request.method === "GET"));
   assert.ok(requests.every(request => request.authorization === "Bearer test-token"));
 });
@@ -96,15 +102,36 @@ test("fails closed when the discovered source Queue ID is malformed", async () =
   );
 });
 
-test("fails closed when the consumer does not reference the expected DLQ", async () => {
-  const source = structuredClone(sourceQueue);
-  source.consumers[0].dead_letter_queue = "unexpected-queue";
+test("fails closed when the dedicated consumer does not reference the expected DLQ", async () => {
   await assert.rejects(
     verifyNonprodQueueDlq({
       token: "test-token",
-      fetchImpl: fakeFetch(validResponses({ source: { success: true, result: source } }))
+      fetchImpl: fakeFetch(validResponses({
+        consumers: { success: true, result: [{ ...consumer, dead_letter_queue: "unexpected-queue" }] }
+      }))
     }),
     /not configured with the expected DLQ/
+  );
+});
+
+test("fails closed when the dedicated consumer is missing or ambiguous", async () => {
+  await assert.rejects(
+    verifyNonprodQueueDlq({
+      token: "test-token",
+      fetchImpl: fakeFetch(validResponses({
+        consumers: { success: true, result: [] }
+      }))
+    }),
+    /must resolve exactly once/
+  );
+  await assert.rejects(
+    verifyNonprodQueueDlq({
+      token: "test-token",
+      fetchImpl: fakeFetch(validResponses({
+        consumers: { success: true, result: [consumer, { ...consumer, consumer_id: "fedcba9876543210fedcba9876543210" }] }
+      }))
+    }),
+    /must resolve exactly once/
   );
 });
 
@@ -137,12 +164,12 @@ test("fails closed when source and DLQ jurisdictions differ", async () => {
 });
 
 test("fails closed when retry configuration differs from the reviewed value", async () => {
-  const source = structuredClone(sourceQueue);
-  source.consumers[0].settings.max_retries = 4;
   await assert.rejects(
     verifyNonprodQueueDlq({
       token: "test-token",
-      fetchImpl: fakeFetch(validResponses({ source: { success: true, result: source } }))
+      fetchImpl: fakeFetch(validResponses({
+        consumers: { success: true, result: [{ ...consumer, settings: { max_retries: 4 } }] }
+      }))
     }),
     /retry limit does not match/
   );
