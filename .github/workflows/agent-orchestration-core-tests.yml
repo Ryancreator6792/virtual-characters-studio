@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - main
+      - fix/orchestration-review-readback-provenance
     paths:
       - "src/agents/agent-orchestration-*.js"
       - "tests/agent-orchestration-*.test.mjs"
