@@ -135,7 +135,7 @@ test("does not trust caller-supplied readback objects or integrity flags", async
       integrity: { verified: true, readOnly: true } },
     reviewReadback: { attemptId, reviews: [forgedReview],
       integrity: { verified: true, readOnly: true } }
-  }), /same completed attempt/);
+  }), /projection does not match the persisted attempt status/);
 });
 
 test("rejects malformed lifecycle evidence and invalid reviewer thresholds", async () => {
