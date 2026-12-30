@@ -3,7 +3,7 @@ import { listAgentOrchestrationAttemptEvents } from "./agent-orchestration-attem
 const REVIEW_OUTCOMES = new Set(["approved", "rejected", "needs_revision"]);
 
 function fail(message) {
-undefinedthrow new Error("Orchestration independent review: " + message);
+  throw new Error("Orchestration independent review: " + message);
 }
 function requiredText(value, field, max = 256) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
