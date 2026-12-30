@@ -20,7 +20,7 @@ const storedPlan = {
       maxAttempts: 1, requiresOwnerApproval: false }
   ]
 };
-function createDb({ plan = storedPlan, mutateTask = null, missing = false } = {}) {
+function createDb({ plan = storedPlan, mutateTask = null, mutatePlanRow = null, missing = false } = {}) {
   const row = {
     id: "plan-001", idempotency_key: "goal:engineering-001",
     schema_version: plan.schemaVersion, goal: plan.goal, status: "planned",
@@ -28,6 +28,7 @@ function createDb({ plan = storedPlan, mutateTask = null, missing = false } = {}
     deadline_at: plan.deadlineAt, created_by: "system_orchestrator",
     plan_json: JSON.stringify(plan), created_at: "2026-12-30 00:00:00"
   };
+  if (mutatePlanRow) mutatePlanRow(row);
   const rows = plan.tasks.map((task, ordinal) => ({
     task_key: task.taskId, ordinal, capability: task.capability,
     dependencies_json: JSON.stringify(task.dependencies),
@@ -100,6 +101,6 @@ test("rejects an incomplete persisted task graph", async () => {
 test("rejects invalid stored plan JSON and metadata mismatch", async () => {
   const invalid = createDb({ plan: { ...storedPlan, policy: { automaticExecution: true, automaticAssignment: false } } });
   await assert.rejects(getAgentOrchestrationPlan({ db: invalid, planId: "plan-001" }), /contract is invalid/);
-  const mismatch = createDb({ plan: { ...storedPlan, goal: "Different goal" } });
+  const mismatch = createDb({ mutatePlanRow(row) { row.goal = "Different goal"; } });
   await assert.rejects(getAgentOrchestrationPlan({ db: mismatch, planId: "plan-001" }), /metadata does not match/);
 });
