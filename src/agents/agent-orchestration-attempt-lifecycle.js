@@ -227,6 +227,7 @@ export async function listAgentOrchestrationAttemptEvents({ db, attemptId } = {}
 
   let projectedStatus = "claimed";
   let terminalSeen = false;
+  let projectedLeaseExpiresAt = null;
   const events = rows.results.map((row, index) => {
     if (row.attempt_id !== id || row.event_sequence !== index + 1 ||
         typeof row.event_id !== "string" || !row.event_id ||
@@ -253,16 +254,43 @@ export async function listAgentOrchestrationAttemptEvents({ db, attemptId } = {}
         row.status !== expected.status || projectedStatus !== expected.from || terminalSeen) {
       fail("lifecycle event violates the attempt state machine.");
     }
-    if (metadata.operation === "renew") {
+    if (metadata.operation === "start") {
+      if (typeof metadata.previousLeaseExpiresAt !== "string" ||
+          !Number.isFinite(Date.parse(metadata.previousLeaseExpiresAt)) ||
+          metadata.previousLeaseExpiresAt !== attempt.leaseExpiresAt ||
+          metadata.nextLeaseExpiresAt !== null) {
+        fail("initial lease expiry evidence is invalid.");
+      }
+      projectedLeaseExpiresAt = metadata.previousLeaseExpiresAt;
+    } else if (metadata.operation === "renew") {
       if (typeof metadata.previousLeaseExpiresAt !== "string" ||
           typeof metadata.nextLeaseExpiresAt !== "string" ||
+          !Number.isFinite(Date.parse(metadata.previousLeaseExpiresAt)) ||
+          !Number.isFinite(Date.parse(metadata.nextLeaseExpiresAt)) ||
+          metadata.previousLeaseExpiresAt !== projectedLeaseExpiresAt ||
           Date.parse(metadata.nextLeaseExpiresAt) <= Date.parse(metadata.previousLeaseExpiresAt)) {
-        fail("lease renewal evidence is invalid.");
+        fail("lease renewal evidence is invalid or does not continue the prior lease.");
       }
-    }
-    if (["complete", "fail"].includes(metadata.operation) &&
-        typeof metadata.resultJson !== "string") {
-      fail("terminal result evidence is missing.");
+      projectedLeaseExpiresAt = metadata.nextLeaseExpiresAt;
+    } else {
+      if (typeof metadata.previousLeaseExpiresAt !== "string" ||
+          !Number.isFinite(Date.parse(metadata.previousLeaseExpiresAt)) ||
+          metadata.previousLeaseExpiresAt !== projectedLeaseExpiresAt ||
+          metadata.nextLeaseExpiresAt !== null) {
+        fail("terminal lease expiry evidence does not match the prior lease.");
+      }
+      if (["complete", "fail"].includes(metadata.operation) &&
+          typeof metadata.resultJson !== "string") {
+        fail("terminal result evidence is missing.");
+      }
+      if (metadata.operation === "complete" || metadata.operation === "fail") {
+        if (metadata.resultJson !== attemptRow.result_json ||
+            metadata.checkpointJson !== attemptRow.checkpoint_json) {
+          fail("terminal result or checkpoint evidence does not match the persisted attempt.");
+        }
+      } else if (metadata.checkpointJson !== attemptRow.checkpoint_json) {
+        fail("terminal checkpoint evidence does not match the persisted attempt.");
+      }
     }
     projectedStatus = expected.status;
     terminalSeen = ["completed", "failed", "cancelled"].includes(projectedStatus);
@@ -276,6 +304,9 @@ export async function listAgentOrchestrationAttemptEvents({ db, attemptId } = {}
     ["claimed", "running"].includes(projectedStatus);
   if (projectedStatus !== attempt.status && !allowedUnchangedExpiry) {
     fail("lifecycle event projection does not match the persisted attempt status.");
+  }
+  if (events.length > 0 && projectedLeaseExpiresAt !== attempt.leaseExpiresAt) {
+    fail("lifecycle lease expiry projection does not match the persisted attempt.");
   }
   if (attempt.status === "claimed" && events.length !== 0) {
     fail("claimed attempt cannot contain lifecycle events.");
