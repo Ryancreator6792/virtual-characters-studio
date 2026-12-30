@@ -10,6 +10,7 @@ on:
     branches:
       - main
       - fix/orchestration-review-readback-provenance
+      - fix/orchestration-review-writer-provenance
     paths:
       - "src/agents/agent-orchestration-*.js"
       - "tests/agent-orchestration-*.test.mjs"
