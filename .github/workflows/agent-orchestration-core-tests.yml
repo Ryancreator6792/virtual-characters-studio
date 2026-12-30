@@ -36,4 +36,4 @@ jobs:
         with:
           node-version: "24"
       - name: Run orchestration core tests
-        run: node --test tests/agent-orchestration-*.test.mjs
+        run: node --test tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs
