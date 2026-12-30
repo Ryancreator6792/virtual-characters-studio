@@ -28,7 +28,7 @@ test("creates a deterministic dependency-ordered plan using enabled registry cap
   assert.deepEqual(first, second);
   assert.deepEqual(first.tasks.map(task => task.taskId), ["diagnose", "qa"]);
   assert.equal(first.tasks[0].assignedAgentId, "system_observer");
-  assert.equal(first.tasks[1].assignedAgentId, "quality_reviewer");
+  assert.equal(first.tasks[1].assignedAgentId, "quality_reviewer");\n  assert.deepEqual(first.tasks[1].executionContract, { requiredTool: "review_record", requiredPermission: "record_review", autonomyClass: "review_only" });
   assert.equal(first.policy.automaticExecution, false);
 });
 
