@@ -14,6 +14,7 @@ const planReadback = {
     deadlineAt: "2027-01-02T00:00:00.000Z",
     tasks: [{
       taskId: "diagnose",
+      maxAttempts: 3,
       capability: "error_triage",
       dependencies: [],
       status: "planned",
