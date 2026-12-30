@@ -120,7 +120,7 @@ test("rejects self-review", async () => {
 test("rejects incomplete or corrupted lifecycle evidence before writing", async () => {
   const f = fixture({ events: [lifecycleRows[0]] });
   await assert.rejects(() => recordAgentOrchestrationIndependentReview(input({ db: f.db })),
-    /completed lifecycle/);
+    /projection does not match/);
   const corrupted = fixture({ events: [{ ...lifecycleRows[1], event_sequence: 3 }] });
   await assert.rejects(() => recordAgentOrchestrationIndependentReview(input({ db: corrupted.db })),
     /sequence, identity, or lease generation/);
