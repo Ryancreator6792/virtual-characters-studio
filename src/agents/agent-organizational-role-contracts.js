@@ -225,3 +225,22 @@ export function isVcsRuntimeRole(roleId) {
   const role = ROLE_MAP.get(roleId);
   return Boolean(role && role.roleKind === "target_runtime_role");
 }
+
+
+// Explicit mapping from existing runtime agent IDs to organizational roles.
+// Unmapped agents cannot receive a role-bound orchestration assignment.
+const AGENT_ROLE_BINDINGS = Object.freeze({
+  technology_operator: "debugging_agent",
+  quality_reviewer: "qa_test_agent"
+});
+
+export function getVcsAgentOrganizationalRole(agentId) {
+  if (typeof agentId !== "string") return null;
+  const roleId = AGENT_ROLE_BINDINGS[agentId];
+  return roleId ? getVcsOrganizationalRole(roleId) : null;
+}
+
+export function getVcsAgentOrganizationalRoleId(agentId) {
+  if (typeof agentId !== "string") return null;
+  return AGENT_ROLE_BINDINGS[agentId] ?? null;
+}
