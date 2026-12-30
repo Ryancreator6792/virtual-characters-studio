@@ -23,7 +23,7 @@ test("uses projected current state to release a task after its dependency comple
   const input = plan([
     { taskId: "diagnose", capability: "error_triage", dependencies: [], status: "planned" },
     { taskId: "fix", capability: "technical_documentation", dependencies: ["diagnose"], status: "planned",
-      requiredTool: "logs_read", requiredPermission: "read_logs" }
+      executionContract: { requiredTool: "logs_read", requiredPermission: "read_logs", autonomyClass: "read_only" } }
   ]);
   const result = evaluateAgentOrchestrationAssignmentReadiness({
     ...input,

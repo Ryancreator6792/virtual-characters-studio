@@ -9,6 +9,8 @@ function requiredText(value, field, maxLength = 256) {
   return normalized;
 }
 
+const AUTONOMY_CLASSES = new Set(["read_only", "draft_only", "bounded_execution", "review_only", "approval_gated"]);
+
 function parsePlanJson(value) {
   let plan;
   try {
@@ -22,6 +24,16 @@ function parsePlanJson(value) {
       !plan.policy || plan.policy.automaticExecution !== false ||
       plan.policy.automaticAssignment !== false) {
     throw new Error("Stored orchestration plan contract is invalid.");
+  }
+  for (const task of plan.tasks) {
+    if (!task || (task.executionContract !== undefined && task.executionContract !== null &&
+        (!task.executionContract || typeof task.executionContract !== "object" ||
+         Array.isArray(task.executionContract) ||
+         typeof task.executionContract.requiredTool !== "string" || !task.executionContract.requiredTool.trim() ||
+         typeof task.executionContract.requiredPermission !== "string" || !task.executionContract.requiredPermission.trim() ||
+         !AUTONOMY_CLASSES.has(task.executionContract.autonomyClass)))) {
+      throw new Error("Stored orchestration task execution contract is invalid.");
+    }
   }
   return plan;
 }
@@ -148,7 +160,10 @@ export async function getAgentOrchestrationPlan({
       deadlineAt: stored.deadline_at,
       createdBy: stored.created_by,
       createdAt: stored.created_at,
-      tasks
+      tasks: tasks.map((task, index) => ({
+        ...task,
+        executionContract: plan.tasks[index].executionContract ?? null
+      }))
     },
     integrity: {
       verified: true,

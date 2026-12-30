@@ -13,7 +13,8 @@ const storedPlan = {
     { taskId: "diagnose", capability: "error_detection", dependencies: [],
       assignedAgentId: "system_observer", status: "planned",
       reason: "eligible_agent_selected", estimatedCostUnits: 2,
-      maxAttempts: 2, requiresOwnerApproval: false },
+      maxAttempts: 2, requiresOwnerApproval: false,
+      executionContract: { requiredTool: "logs_read", requiredPermission: "read_logs", autonomyClass: "read_only" } },
     { taskId: "review", capability: "content_review", dependencies: ["diagnose"],
       assignedAgentId: "quality_reviewer", status: "planned",
       reason: "eligible_agent_selected", estimatedCostUnits: 1,
@@ -65,6 +66,7 @@ test("reads by idempotency key and verifies the complete task graph", async () =
   assert.equal(result.integrity.taskCount, 2);
   assert.deepEqual(result.plan.tasks[1].dependencies, ["diagnose"]);
   assert.equal(result.integrity.readOnly, true);
+  assert.deepEqual(result.plan.tasks[0].executionContract, storedPlan.tasks[0].executionContract);
 });
 
 test("reads by plan ID and returns null when no plan exists", async () => {
@@ -99,6 +101,11 @@ test("rejects an incomplete persisted task graph", async () => {
 });
 
 test("rejects invalid stored plan JSON and metadata mismatch", async () => {
+  const invalidContract = createDb({ plan: { ...storedPlan, tasks: [
+    { ...storedPlan.tasks[0], executionContract: { requiredTool: "", requiredPermission: "read_logs", autonomyClass: "read_only" } },
+    storedPlan.tasks[1]
+  ] } });
+  await assert.rejects(getAgentOrchestrationPlan({ db: invalidContract, planId: "plan-001" }), /execution contract is invalid/);
   const invalid = createDb({ plan: { ...storedPlan, policy: { automaticExecution: true, automaticAssignment: false } } });
   await assert.rejects(getAgentOrchestrationPlan({ db: invalid, planId: "plan-001" }), /contract is invalid/);
   const mismatch = createDb({ mutatePlanRow(row) { row.goal = "Different goal"; } });

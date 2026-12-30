@@ -11,6 +11,10 @@ export const ORCHESTRATOR_LIMITS = Object.freeze({
   maxDurationMs: 7 * 24 * 60 * 60 * 1000
 });
 
+const AUTONOMY_CLASSES = new Set([
+  "read_only", "draft_only", "bounded_execution", "review_only", "approval_gated"
+]);
+
 const RESTRICTED_ACTIONS = new Set([
   "production_deploy",
   "secret_change",
@@ -62,13 +66,28 @@ function normalizeTask(task, index) {
   const action = task.action === undefined || task.action === null
     ? null
     : requiredText(task.action, "action", 96);
+  let executionContract = null;
+  if (task.executionContract !== undefined && task.executionContract !== null) {
+    const contract = task.executionContract;
+    if (!contract || typeof contract !== "object" || Array.isArray(contract)) {
+      throw new Error("executionContract must be an object.");
+    }
+    const requiredTool = requiredText(contract.requiredTool, "executionContract.requiredTool", 96);
+    const requiredPermission = requiredText(contract.requiredPermission, "executionContract.requiredPermission", 96);
+    const autonomyClass = requiredText(contract.autonomyClass, "executionContract.autonomyClass", 32);
+    if (!AUTONOMY_CLASSES.has(autonomyClass)) {
+      throw new Error("executionContract.autonomyClass is unsupported.");
+    }
+    executionContract = Object.freeze({ requiredTool, requiredPermission, autonomyClass });
+  }
   return Object.freeze({
     id,
     capability,
     dependencies: Object.freeze(normalizedDependencies),
     estimatedCostUnits,
     maxAttempts,
-    action
+    action,
+    executionContract
   });
 }
 
@@ -120,9 +139,12 @@ function topologicalOrder(tasksById) {
   return order;
 }
 
-function chooseAgent(capability, agents, loads) {
+function chooseAgent(capability, agents, loads, executionContract = null) {
   const candidates = agents
     .filter(agent => agent.enabled && agent.capabilities.includes(capability))
+    .filter(agent => !executionContract || agent.allowedTools.includes(executionContract.requiredTool))
+    .filter(agent => !executionContract || agent.permissions.includes(executionContract.requiredPermission))
+    .filter(agent => !executionContract || agent.autonomy === executionContract.autonomyClass)
     .sort((a, b) => (loads.get(a.id) ?? 0) - (loads.get(b.id) ?? 0) || a.id.localeCompare(b.id));
   return candidates[0] ?? null;
 }
@@ -172,7 +194,7 @@ export function createAgentOrchestrationPlan({
   for (const id of orderedIds) {
     const task = tasksById.get(id);
     const restricted = task.action !== null && RESTRICTED_ACTIONS.has(task.action);
-    const agent = chooseAgent(task.capability, agents, loads);
+    const agent = chooseAgent(task.capability, agents, loads, task.executionContract);
     const dependenciesReady = task.dependencies.every(dependency => planned.has(dependency));
     const assignment = agent && !restricted ? agent.id : null;
     if (assignment) loads.set(assignment, (loads.get(assignment) ?? 0) + 1);
@@ -189,7 +211,8 @@ export function createAgentOrchestrationPlan({
           : "no_enabled_agent_has_required_capability",
       estimatedCostUnits: task.estimatedCostUnits,
       maxAttempts: task.maxAttempts,
-      requiresOwnerApproval: restricted
+      requiresOwnerApproval: restricted,
+      executionContract: task.executionContract
     });
   }
 
