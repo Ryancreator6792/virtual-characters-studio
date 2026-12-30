@@ -1,0 +1,39 @@
+name: Agent Orchestration Core Tests
+
+on:
+  pull_request:
+    paths:
+      - "src/agents/agent-orchestration-*.js"
+      - "tests/agent-orchestration-*.test.mjs"
+      - ".github/workflows/agent-orchestration-core-tests.yml"
+  push:
+    branches:
+      - main
+      - fix/orchestration-review-readback-provenance
+    paths:
+      - "src/agents/agent-orchestration-*.js"
+      - "tests/agent-orchestration-*.test.mjs"
+      - ".github/workflows/agent-orchestration-core-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-orchestration-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  orchestration-core:
+    name: Run Agent Orchestration Core Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Run orchestration core tests
+        run: node --test tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs
