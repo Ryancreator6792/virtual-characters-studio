@@ -46,7 +46,7 @@ test("diagnostic uses no queue mutation, pull, acknowledgement, purge, or D1 wri
   });
   assert.equal(urls.filter(url => url.endsWith("/metrics")).length, 5);
   assert.equal(sqlStatements.length, 4);
-  assert.ok(sqlStatements.every(sql => typeof sql === "string" && /^\\s*SELECT\\b/i.test(sql)));
+  assert.ok(sqlStatements.every(sql => typeof sql === "string" && /^\s*SELECT\b/i.test(sql)));
   for (let i = 0; i < urls.length; i += 1) {
     if (urls[i].endsWith("/query")) assert.equal(methods[i], "POST");
     else assert.equal(methods[i], "GET");
