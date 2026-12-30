@@ -7,6 +7,7 @@ VCS is being developed as an extensible international AI ecosystem. It is not pr
 ## Project principles
 
 - **Ownership first:** platform workflows, agent definitions, orchestration, permissions, evaluation, business logic, and data models remain under project-owner control.
+- **AI-native organization:** the target operating model is an AI-agent workforce, with Rayan as the sole human founder and owner. See the [VCS AI-Native Workforce Charter](docs/ai-native-workforce-charter.md). This is a strategic requirement, not a claim that the workforce is already implemented.
 - **Replaceable providers:** external AI services are adapters; the core should not depend on a single model vendor.
 - **Security by default:** least privilege, default-deny authorization, auditable sensitive operations, and explicit human approval for gated actions.
 - **Durable execution:** accepted long-running work must survive client disconnection and recover safely after transient infrastructure failures.
@@ -16,7 +17,9 @@ VCS is being developed as an extensible international AI ecosystem. It is not pr
 
 See [System Architecture](docs/architecture.md) for the documented architecture principles, execution model, resilience requirements, and acceptance policy.
 
-The architecture document describes target requirements as well as current design principles. It must not be read as proof that every listed component is implemented or production-verified.
+See the [AI-Native Workforce Charter](docs/ai-native-workforce-charter.md) for the target organizational model, end-to-end agent execution requirements, owner boundaries, delivery sequence, and acceptance criteria.
+
+The architecture and charter documents describe target requirements as well as current design principles. They must not be read as proof that every listed component is implemented or production-verified.
 
 ## Repository status
 
