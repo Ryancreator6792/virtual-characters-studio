@@ -11,15 +11,17 @@ const validTask = {
   }),
   status: "queued", attempts: 1, recovery_state: "retry_wait",
   lease_token: null, lease_expires_at: null, lease_generation: 2,
+  recovery_transition_id: null,
   next_attempt_at: "2026-12-30T08:15:42.223Z",
   idempotency_scope: "nonprod-expired-lease-recovery-smoke-v1",
   idempotency_key: "candidate:52709930000"
 };
 
 function createFetch({ task = validTask, queryFailure = null, audit = [{
+  event_id: "a1100000000000000000000000000001",
+  agent_id: "system_observer", stage: "recover",
   decision: "reclaim_ready",
-  reason_code: "expired_lease_requires_side_effect_journal_and_retry_policy",
-  recovery_transition_id: "transition-110"
+  reason_code: "expired_lease_requires_side_effect_journal_and_retry_policy"
 }], effectCount = 0 } = {}) {
   const calls = [];
   return {
