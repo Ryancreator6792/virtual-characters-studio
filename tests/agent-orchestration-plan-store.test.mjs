@@ -31,9 +31,9 @@ function createFakeD1() {
           }
         } else if (sql.includes("INSERT INTO agent_orchestration_tasks")) {
           const [id,planId,taskKey,ordinal,capability,dependenciesJson,assignedAgentId,status,
-            reason,cost,attempts,approval,conditionPlanId,planJson,emptyPlanId] = v;
+            reason,cost,attempts,approval,conditionPlanId,planJson] = v;
           const stored = plans.get(conditionPlanId);
-          if (stored?.plan_json === planJson && !(tasks.get(emptyPlanId)?.length)) {
+          if (stored?.plan_json === planJson) {
             const rows = tasks.get(planId) ?? [];
             rows.push({ id,task_key:taskKey,ordinal,capability,dependencies_json:dependenciesJson,
               assigned_agent_id:assignedAgentId,status,reason,estimated_cost_units:cost,
