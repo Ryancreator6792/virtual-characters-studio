@@ -7,7 +7,7 @@ const validTask = {
   input_data: JSON.stringify({
     requestedBy: "github_actions_recovery_smoke",
     purpose: "controlled_expired_lease_recovery_candidate",
-    runId: "52735509152"
+    runId: "52709930000"
   }),
   status: "queued", attempts: 1, recovery_state: "retry_wait",
   lease_token: null, lease_expires_at: null, lease_generation: 2,
@@ -97,7 +97,7 @@ test("reports exact Task110 input provenance fields on mismatch without further 
   const observedInput = {
     requestedBy: "github_actions_recovery_smoke",
     purpose: "controlled_expired_lease_recovery_candidate",
-    runId: "52709930000"
+    runId: "52735509152"
   };
   const mock = createFetch({
     task: { ...validTask, input_data: JSON.stringify(observedInput) }
@@ -107,8 +107,8 @@ test("reports exact Task110 input provenance fields on mismatch without further 
     fetchImpl: mock.fetchImpl
   }), error => {
     assert.match(error.message, /input provenance mismatch/);
-    assert.match(error.message, /52735509152/);
     assert.match(error.message, /52709930000/);
+    assert.match(error.message, /52735509152/);
     assert.match(error.message, /expected/);
     assert.match(error.message, /observed/);
     return true;
