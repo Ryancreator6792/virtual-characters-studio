@@ -1,3 +1,6 @@
+import { listAgentOrchestrationAttemptEvents } from "./agent-orchestration-attempt-lifecycle.js";
+import { listAgentOrchestrationIndependentReviews } from "./agent-orchestration-independent-review.js";
+
 const OUTCOMES = new Set(["approved", "rejected", "needs_revision"]);
 
 function fail(message) {
@@ -5,39 +8,50 @@ function fail(message) {
 }
 
 /**
- * Evaluates whether a completed attempt has the required independent review.
+ * Reads the attempt lifecycle and immutable review history directly from the
+ * trusted D1 binding before evaluating the review policy. Caller-supplied
+ * readback objects and integrity flags are deliberately not accepted.
+ *
  * This is a read-only policy decision. It does not change task state, authorize
  * tools, dispatch work, or permit external side effects.
  */
-export function evaluateAgentOrchestrationReviewGate({
-  attemptReadback, lifecycleReadback, reviewReadback,
-  requiredReviewers = 1
+export async function evaluateAgentOrchestrationReviewGate({
+  db, attemptId, requiredReviewers = 1
 } = {}) {
-  if (attemptReadback?.integrity?.verified !== true ||
-      attemptReadback?.integrity?.readOnly !== true ||
-      lifecycleReadback?.integrity?.verified !== true ||
-      lifecycleReadback?.integrity?.readOnly !== true ||
-      reviewReadback?.integrity?.verified !== true ||
-      reviewReadback?.integrity?.readOnly !== true) {
-    fail("verified read-only attempt, lifecycle, and review readbacks are required.");
+  if (!db || typeof db.prepare !== "function") {
+    fail("a trusted D1 database binding is required.");
   }
-  const attempt = attemptReadback.attempt;
-  if (!attempt || typeof attempt.attemptId !== "string" ||
-      typeof attempt.agentId !== "string" || attempt.status !== "completed" ||
-      lifecycleReadback.attemptId !== attempt.attemptId ||
-      lifecycleReadback.projection?.status !== "completed" ||
-      lifecycleReadback.projection?.terminal !== true ||
-      reviewReadback.attemptId !== attempt.attemptId ||
-      !Array.isArray(reviewReadback.reviews)) {
-    fail("all review evidence must refer to the same completed attempt.");
+  if (typeof attemptId !== "string" || !attemptId.trim() || attemptId.trim().length > 96) {
+    fail("attemptId is invalid.");
   }
   if (!Number.isSafeInteger(requiredReviewers) || requiredReviewers < 1 || requiredReviewers > 3) {
     fail("required reviewer count must be between 1 and 3.");
   }
-  const reviewers = new Set();
+
+  const id = attemptId.trim();
+  const lifecycleReadback = await listAgentOrchestrationAttemptEvents({ db, attemptId: id });
+  const reviewReadback = await listAgentOrchestrationIndependentReviews({ db, attemptId: id });
+  if (lifecycleReadback.integrity?.verified !== true ||
+      lifecycleReadback.integrity?.readOnly !== true ||
+      reviewReadback.integrity?.verified !== true ||
+      reviewReadback.integrity?.readOnly !== true) {
+    fail("database-backed verified read-only evidence is required.");
+  }
+
+  const attempt = lifecycleReadback.attempt;
+  if (!attempt || attempt.attemptId !== id ||
+      typeof attempt.agentId !== "string" || attempt.status !== "completed" ||
+      lifecycleReadback.attemptId !== id ||
+      lifecycleReadback.projection?.status !== "completed" ||
+      lifecycleReadback.projection?.terminal !== true ||
+      reviewReadback.attemptId !== id ||
+      !Array.isArray(reviewReadback.reviews)) {
+    fail("database evidence must refer to the same completed attempt.");
+  }
+
   const latestByReviewer = new Map();
   for (const review of reviewReadback.reviews) {
-    if (!review || review.attemptId !== attempt.attemptId ||
+    if (!review || review.attemptId !== id ||
         typeof review.reviewerId !== "string" || !review.reviewerId.trim() ||
         review.reviewerId === attempt.agentId ||
         !Number.isSafeInteger(review.reviewVersion) || review.reviewVersion < 1 ||
@@ -45,17 +59,15 @@ export function evaluateAgentOrchestrationReviewGate({
         typeof review.evidenceDigest !== "string" ||
         !/^[a-f0-9]{64}$/.test(review.evidenceDigest) ||
         typeof review.reviewId !== "string" || !review.reviewId) {
-      fail("review history contains invalid, self-authored, or foreign evidence.");
+      fail("persisted review history contains invalid, self-authored, or foreign evidence.");
     }
     const prior = latestByReviewer.get(review.reviewerId);
     if (prior && review.reviewVersion <= prior.reviewVersion) {
-      fail("review history ordering or identity is invalid.");
+      fail("persisted review history ordering or identity is invalid.");
     }
-    if (!prior || review.reviewVersion > prior.reviewVersion) {
-      latestByReviewer.set(review.reviewerId, review);
-    }
-    reviewers.add(review.reviewerId);
+    latestByReviewer.set(review.reviewerId, review);
   }
+
   const latest = [...latestByReviewer.values()];
   const approved = latest.filter(review => review.outcome === "approved");
   const rejected = latest.filter(review => review.outcome === "rejected");
@@ -63,10 +75,10 @@ export function evaluateAgentOrchestrationReviewGate({
   const accepted = rejected.length === 0 && needsRevision.length === 0 &&
     approved.length >= requiredReviewers;
   return {
-    attemptId: attempt.attemptId,
+    attemptId: id,
     accepted,
     requiredReviewers,
-    independentReviewerCount: reviewers.size,
+    independentReviewerCount: latest.length,
     approvedReviewerCount: approved.length,
     rejectedReviewerCount: rejected.length,
     needsRevisionReviewerCount: needsRevision.length,
@@ -83,6 +95,8 @@ export function evaluateAgentOrchestrationReviewGate({
       "independent_review_pending",
     safety: {
       readOnly: true,
+      databaseBackedEvidence: true,
+      callerSuppliedReadbacksAccepted: false,
       taskStateChanged: false,
       executionAuthorized: false,
       toolInvoked: false,
