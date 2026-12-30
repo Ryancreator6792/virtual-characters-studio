@@ -257,7 +257,6 @@ export async function listAgentOrchestrationAttemptEvents({ db, attemptId } = {}
     if (metadata.operation === "start") {
       if (typeof metadata.previousLeaseExpiresAt !== "string" ||
           !Number.isFinite(Date.parse(metadata.previousLeaseExpiresAt)) ||
-          metadata.previousLeaseExpiresAt !== attempt.leaseExpiresAt ||
           metadata.nextLeaseExpiresAt !== null) {
         fail("initial lease expiry evidence is invalid.");
       }
