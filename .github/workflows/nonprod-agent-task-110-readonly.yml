@@ -1,0 +1,43 @@
+name: VCS Nonprod Task110 Read-only Identity Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Confirm read-only inspection of Task110"
+        required: true
+        type: choice
+        options:
+          - READ_ONLY_TASK110_IDENTITY
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vcs-nonprod-task110-readonly
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Verify Task110 identity, retry time, audit, and effects
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: vcs-agent-queue-smoke-nonprod
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Validate diagnostic syntax
+        run: node --check scripts/inspect-agent-task-110-readonly.mjs
+      - name: Run diagnostic safety tests
+        run: node --test tests/agent-task-110-readonly.test.mjs
+      - name: Inspect Task110 in Nonprod D1 (read-only)
+        env:
+          CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN: ${{ secrets.CLOUDFLARE_AGENT_QUEUE_SMOKE_NONPROD_TOKEN }}
+          TASK110_DIAGNOSTIC_CONFIRMATION: ${{ inputs.confirmation }}
+        run: node scripts/inspect-agent-task-110-readonly.mjs
