@@ -16,7 +16,7 @@ const validTask = {
   idempotency_key: "candidate:52709930000"
 };
 
-function createFetch({ task = validTask, audit = [{
+function createFetch({ task = validTask, queryFailure = null, audit = [{
   decision: "reclaim_ready",
   reason_code: "expired_lease_requires_side_effect_journal_and_retry_policy",
   recovery_transition_id: "transition-110"
@@ -30,6 +30,16 @@ function createFetch({ task = validTask, audit = [{
       if (String(url).endsWith("/d1/database/436b1bbd-a360-40f4-9777-eb7c550e0c61")) {
         result = { uuid: "436b1bbd-a360-40f4-9777-eb7c550e0c61", name: "vcs-agent-queue-nonprod" };
       } else {
+        if (queryFailure) {
+          return {
+            ok: false, status: 400,
+            json: async () => ({
+              success: false,
+              errors: [{ code: 7500, message: queryFailure }],
+              messages: []
+            })
+          };
+        }
         const sql = JSON.parse(options.body).sql;
         if (sql.includes("FROM agent_tasks")) result = [{ success: true, results: [task] }];
         else if (sql.includes("FROM agent_task_recovery_audit")) result = [{ success: true, results: audit }];
@@ -123,4 +133,22 @@ test("fails closed when Task110 has any effect journal entry", async () => {
     token: "test", confirmation: "READ_ONLY_TASK110_IDENTITY",
     fetchImpl: mock.fetchImpl
   }), /effect journal entries/);
+});
+
+
+test("surfaces sanitized Cloudflare D1 query errors without retrying or mutating", async () => {
+  const mock = createFetch({ queryFailure: "D1_COLUMN_NOTFOUND: no such column: missing_field" });
+  await assert.rejects(() => inspectTask110ReadOnly({
+    token: "test", confirmation: "READ_ONLY_TASK110_IDENTITY",
+    fetchImpl: mock.fetchImpl
+  }), error => {
+    assert.match(error.message, /HTTP 400/);
+    assert.match(error.message, /D1_COLUMN_NOTFOUND/);
+    assert.match(error.message, /\/query/);
+    return true;
+  });
+  assert.equal(mock.calls.filter(call => call.url.endsWith("/query")).length, 1);
+  assert.ok(mock.calls.every(call => call.method === "GET" ||
+    (call.method === "POST" && call.url.endsWith("/query"))));
+  assert.ok(mock.calls.every(call => !/queues|messages|purge|dlq/i.test(call.url)));
 });

@@ -26,9 +26,26 @@ async function request(fetchImpl, token, path, options = {}) {
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) })
   });
-  const payload = await response.json();
-  assert(response.ok && payload?.success === true,
-    `Cloudflare read failed (HTTP ${response.status}).`);
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error(`Cloudflare read returned non-JSON response (HTTP ${response.status}).`);
+  }
+  if (!response.ok || payload?.success !== true) {
+    const details = Array.isArray(payload?.errors)
+      ? payload.errors.map(item => ({
+          code: item?.code ?? null,
+          message: typeof item?.message === "string"
+            ? item.message.slice(0, 500) : null
+        }))
+      : [];
+    const messages = Array.isArray(payload?.messages)
+      ? payload.messages.slice(0, 3).map(item =>
+          typeof item?.message === "string" ? item.message.slice(0, 300) : null)
+      : [];
+    throw new Error(`Cloudflare read failed (HTTP ${response.status}; path ${path}; errors ${JSON.stringify(details)}; messages ${JSON.stringify(messages)}).`);
+  }
   return payload.result;
 }
 async function select(fetchImpl, token, sql, params = []) {
