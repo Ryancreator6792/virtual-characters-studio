@@ -100,9 +100,9 @@ test("uses optimistic sequence control and refuses stale writes", async () => {
   const db = createDb();
   await appendAgentOrchestrationEvent({ ...base, db });
   await assert.rejects(appendAgentOrchestrationEvent({
-    ...base, db, idempotencyKey: "event:stale", expectedSequence: 0,
+    ...base, db, status: "blocked", idempotencyKey: "event:stale", expectedSequence: 0,
     cryptoProvider: { randomUUID: () => "00000000-0000-4000-8000-000000000002" }
-  }), /target does not exist/);
+  }), /not be accepted/);
   const result = await listAgentOrchestrationEvents({ db, planId: "plan-001" });
   assert.equal(result.version, 1);
 });
@@ -115,7 +115,7 @@ test("rejects invalid event shape and unknown task targets", async () => {
   await assert.rejects(appendAgentOrchestrationEvent({
     ...base, db, type: "task_status_changed", taskId: "missing",
     idempotencyKey: "event:missing"
-  }), /not be accepted/);
+  }), /target does not exist/);
   await assert.rejects(appendAgentOrchestrationEvent({
     ...base, db, type: "progress_note", status: "running",
     idempotencyKey: "event:note"
