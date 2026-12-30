@@ -44,6 +44,7 @@ test("starts a claimed attempt with a fenced atomic audit write", async () => {
   assert.equal(result.created, true);
   assert.equal(f.statements.find(item => item.kind === "batch").count, 2);
   assert.match(f.statements.find(item => item.kind === "prepare" && item.sql.includes("UPDATE agent_orchestration_attempts")).sql, /lease_generation/);
+  assert.match(f.statements.find(item => item.kind === "prepare" && item.sql.includes("UPDATE agent_orchestration_attempts")).sql, /lifecycle_nonce/);
 });
 test("renews only within bounded lease duration", async () => {
   const f = fixture({ current: { ...base, status: "running" }, stored: {
