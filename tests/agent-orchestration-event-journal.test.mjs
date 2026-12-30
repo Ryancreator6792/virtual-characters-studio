@@ -102,7 +102,7 @@ test("uses optimistic sequence control and refuses stale writes", async () => {
   await assert.rejects(appendAgentOrchestrationEvent({
     ...base, db, status: "blocked", idempotencyKey: "event:stale", expectedSequence: 0,
     cryptoProvider: { randomUUID: () => "00000000-0000-4000-8000-000000000002" }
-  }), /not be accepted/);
+  }), /was not accepted/);
   const result = await listAgentOrchestrationEvents({ db, planId: "plan-001" });
   assert.equal(result.version, 1);
 });
