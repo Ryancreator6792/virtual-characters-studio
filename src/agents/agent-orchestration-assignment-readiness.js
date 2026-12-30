@@ -1,24 +1,24 @@
 import { listAgents } from "./agent-registry.js";
 
 const MAX_TASKS = 50;
-const ACTIVE_STATUSES = new Set(["planned", "blocked", "owner_approval_required"]);
+const STATUSES = new Set([
+  "planned", "running", "blocked", "owner_approval_required",
+  "completed", "failed", "cancelled"
+]);
 
 function fail(message) {
   throw new Error("Orchestration assignment readiness: " + message);
 }
 
-function candidateFor(task, agent) {
-  if (!agent.capabilities.includes(task.capability)) return false;
-  if (task.requiredTool && !agent.allowedTools.includes(task.requiredTool)) return false;
-  if (task.requiredPermission && !agent.permissions.includes(task.requiredPermission)) return false;
-  return true;
-}
-
 /**
  * Produces a read-only, dependency-aware agent candidate assessment.
- * It never assigns an agent, mutates a plan, dispatches a task, or executes work.
+ * When supplied, the progress projection is authoritative for current task
+ * states; the immutable plan snapshot remains authoritative for task contracts.
  */
-export function evaluateAgentOrchestrationAssignmentReadiness({ planReadback } = {}) {
+export function evaluateAgentOrchestrationAssignmentReadiness({
+  planReadback,
+  progressReadback = null
+} = {}) {
   if (!planReadback || planReadback.integrity?.verified !== true ||
       planReadback.integrity?.readOnly !== true || !planReadback.plan) {
     fail("a verified read-only plan snapshot is required.");
@@ -31,23 +31,52 @@ export function evaluateAgentOrchestrationAssignmentReadiness({ planReadback } =
     fail("the plan task graph is invalid.");
   }
 
+  let currentStatuses = new Map();
+  if (progressReadback !== null) {
+    if (progressReadback.integrity?.verified !== true ||
+        progressReadback.integrity?.readOnly !== true ||
+        progressReadback.planId !== plan.id ||
+        !Array.isArray(progressReadback.tasks) ||
+        !Number.isSafeInteger(progressReadback.eventVersion) ||
+        progressReadback.eventVersion < 0 ||
+        progressReadback.tasks.length !== plan.tasks.length) {
+      fail("the current progress projection is invalid or mismatched.");
+    }
+    for (const task of progressReadback.tasks) {
+      if (!task || typeof task.taskId !== "string" ||
+          !STATUSES.has(task.status) || currentStatuses.has(task.taskId)) {
+        fail("the current progress task state is invalid.");
+      }
+      currentStatuses.set(task.taskId, task.status);
+    }
+  }
+
   const tasks = new Map();
   for (const task of plan.tasks) {
     if (!task || typeof task.taskId !== "string" || !task.taskId ||
         tasks.has(task.taskId) || typeof task.capability !== "string" ||
         !task.capability.trim() || !Array.isArray(task.dependencies) ||
-        !ACTIVE_STATUSES.has(task.status)) {
+        !STATUSES.has(task.status)) {
       fail("the task snapshot is invalid.");
     }
     if (task.dependencies.some(id => typeof id !== "string" ||
         !id.trim() || id === task.taskId)) {
       fail("a task dependency is invalid.");
     }
-    tasks.set(task.taskId, task);
+    const currentStatus = progressReadback
+      ? currentStatuses.get(task.taskId)
+      : task.status;
+    if (!currentStatus) fail("the progress projection omits a plan task.");
+    tasks.set(task.taskId, { ...task, currentStatus });
+  }
+  if (progressReadback &&
+      [...currentStatuses.keys()].some(id => !tasks.has(id))) {
+    fail("the progress projection contains an unknown task.");
   }
 
   const enabledAgents = listAgents({ enabledOnly: true });
-  const decisions = plan.tasks.map(task => {
+  const decisions = plan.tasks.map(snapshot => {
+    const task = tasks.get(snapshot.taskId);
     const unknownDependencies = task.dependencies.filter(id => !tasks.has(id));
     if (unknownDependencies.length) {
       return {
@@ -63,7 +92,7 @@ export function evaluateAgentOrchestrationAssignmentReadiness({ planReadback } =
     }
 
     const incompleteDependencies = task.dependencies.filter(id =>
-      tasks.get(id).status !== "completed"
+      tasks.get(id).currentStatus !== "completed"
     );
     const candidates = enabledAgents
       .filter(agent => agent.capabilities.includes(task.capability))
@@ -81,6 +110,7 @@ export function evaluateAgentOrchestrationAssignmentReadiness({ planReadback } =
     const base = {
       taskId: task.taskId,
       capability: task.capability,
+      status: task.currentStatus,
       dependencies: [...task.dependencies],
       candidateAgentIds: candidates.map(candidate => candidate.agentId),
       candidates,
@@ -89,10 +119,10 @@ export function evaluateAgentOrchestrationAssignmentReadiness({ planReadback } =
       assignmentPerformed: false
     };
 
-    if (task.requiresOwnerApproval || task.status === "owner_approval_required") {
+    if (task.requiresOwnerApproval || task.currentStatus === "owner_approval_required") {
       return { ...base, readiness: "owner_approval_required", reason: "owner_approval_gate" };
     }
-    if (task.status !== "planned") {
+    if (task.currentStatus !== "planned") {
       return { ...base, readiness: "not_assignable", reason: "task_not_in_planned_state" };
     }
     if (incompleteDependencies.length) {
