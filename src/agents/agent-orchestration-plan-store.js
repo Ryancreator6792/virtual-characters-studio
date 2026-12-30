@@ -79,11 +79,10 @@ export async function persistAgentOrchestrationPlan({
       )
       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE EXISTS (SELECT 1 FROM agent_orchestration_plans WHERE id = ? AND plan_json = ?)
-        AND NOT EXISTS (SELECT 1 FROM agent_orchestration_tasks WHERE plan_id = ?)
     `).bind(taskId, planId, task.taskId, index, task.capability,
       JSON.stringify(task.dependencies), task.assignedAgentId ?? null, task.status,
       task.reason, task.estimatedCostUnits, task.maxAttempts,
-      task.requiresOwnerApproval === true ? 1 : 0, planId, serializedPlan, planId));
+      task.requiresOwnerApproval === true ? 1 : 0, planId, serializedPlan));
   }
   await db.batch(statements);
   const stored = await db.prepare(`
