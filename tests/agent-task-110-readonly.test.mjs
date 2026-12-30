@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { inspectTask110ReadOnly } from "../scripts/inspect-agent-task-110-readonly.mjs";
+
+const validTask = {
+  id: 110, agent_role: "system_observer", task_type: "agent_registry_snapshot",
+  input_data: JSON.stringify({
+    requestedBy: "github_actions_recovery_smoke",
+    purpose: "controlled_expired_lease_recovery_candidate",
+    runId: "52735509152"
+  }),
+  status: "queued", attempts: 1, recovery_state: "retry_wait",
+  lease_token: null, lease_expires_at: null, lease_generation: 2,
+  next_attempt_at: "2026-12-30T08:15:42.223Z",
+  idempotency_scope: "nonprod-expired-lease-recovery-smoke-v1",
+  idempotency_key: "candidate:52735509152"
+};
+
+function createFetch({ task = validTask, audit = [{
+  decision: "reclaim_ready",
+  reason_code: "expired_lease_requires_side_effect_journal_and_retry_policy",
+  recovery_transition_id: "transition-110"
+}], effectCount = 0 } = {}) {
+  const calls = [];
+  return {
+    calls,
+    fetchImpl: async (url, options = {}) => {
+      calls.push({ url: String(url), method: options.method || "GET", body: options.body });
+      let result;
+      if (String(url).endsWith("/d1/database/436b1bbd-a360-40f4-9777-eb7c550e0c61")) {
+        result = { uuid: "436b1bbd-a360-40f4-9777-eb7c550e0c61", name: "vcs-agent-queue-nonprod" };
+      } else {
+        const sql = JSON.parse(options.body).sql;
+        if (sql.includes("FROM agent_tasks")) result = [{ success: true, results: [task] }];
+        else if (sql.includes("FROM agent_task_recovery_audit")) result = [{ success: true, results: audit }];
+        else result = [{ success: true, results: [{ effect_count: effectCount }] }];
+      }
+      return { ok: true, json: async () => ({ success: true, result }) };
+    }
+  };
+}
+
+test("requires exact confirmation before any network request", async () => {
+  let calls = 0;
+  await assert.rejects(() => inspectTask110ReadOnly({
+    token: "test", confirmation: "RUN_NONPROD_EXPIRED_LEASE_RECOVERY_SMOKE",
+    fetchImpl: async () => { calls += 1; }
+  }), /confirmation is missing/);
+  assert.equal(calls, 0);
+});
+
+test("verifies Task110 without any D1 write or Queue API call", async () => {
+  const mock = createFetch();
+  const result = await inspectTask110ReadOnly({
+    token: "test", confirmation: "READ_ONLY_TASK110_IDENTITY",
+    fetchImpl: mock.fetchImpl, clock: () => new Date("2026-12-30T09:00:00.000Z")
+  });
+  assert.equal(result.task.id, 110);
+  assert.equal(result.task.retryDue, true);
+  assert.equal(result.effectCount, 0);
+  assert.equal(result.safety.d1Writes, false);
+  assert.equal(result.safety.queueApiCalls, false);
+  assert.equal(mock.calls.filter(call => call.url.endsWith("/query")).length, 3);
+  assert.ok(mock.calls.every(call => call.method === "GET" ||
+    (call.method === "POST" && call.url.endsWith("/query"))));
+  assert.ok(mock.calls.every(call => !/queues|messages|purge|dlq/i.test(call.url)));
+  assert.ok(mock.calls.filter(call => call.url.endsWith("/query")).every(call =>
+    /^\\s*SELECT\\b/i.test(JSON.parse(call.body).sql)));
+});
+
+test("fails closed if Task110 identity or state changes", async () => {
+  const mock = createFetch({ task: { ...validTask, task_type: "episode_outline_draft" } });
+  await assert.rejects(() => inspectTask110ReadOnly({
+    token: "test", confirmation: "READ_ONLY_TASK110_IDENTITY",
+    fetchImpl: mock.fetchImpl
+  }), /identity does not match/);
+});
+
+test("fails closed when Task110 has any effect journal entry", async () => {
+  const mock = createFetch({ effectCount: 1 });
+  await assert.rejects(() => inspectTask110ReadOnly({
+    token: "test", confirmation: "READ_ONLY_TASK110_IDENTITY",
+    fetchImpl: mock.fetchImpl
+  }), /effect journal entries/);
+});
