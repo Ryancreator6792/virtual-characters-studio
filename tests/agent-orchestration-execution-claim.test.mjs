@@ -5,7 +5,7 @@ import { claimAgentOrchestrationTask, getAgentOrchestrationAttempt } from "../sr
 const contract = { requiredTool: "logs_read", requiredPermission: "read_logs", autonomyClass: "read_only" };
 const planReadback = { integrity: { verified: true, readOnly: true }, plan: {
   id: "plan-claim-001", status: "planned", deadlineAt: "2027-01-02T00:00:00.000Z",
-  tasks: [{ taskId: "diagnose", capability: "error_triage", dependencies: [],
+  tasks: [{ taskId: "diagnose", maxAttempts: 3, capability: "error_triage", dependencies: [],
     assignedAgentId: null, requiresOwnerApproval: false, executionContract: contract }]
 }};
 const progressReadback = { planId: "plan-claim-001", eventVersion: 0,
