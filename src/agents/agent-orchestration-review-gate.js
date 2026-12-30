@@ -48,8 +48,7 @@ export function evaluateAgentOrchestrationReviewGate({
       fail("review history contains invalid, self-authored, or foreign evidence.");
     }
     const prior = latestByReviewer.get(review.reviewerId);
-    if (prior && (review.reviewVersion < prior.reviewVersion ||
-        (review.reviewVersion === prior.reviewVersion && review.reviewId === prior.reviewId))) {
+    if (prior && review.reviewVersion <= prior.reviewVersion) {
       fail("review history ordering or identity is invalid.");
     }
     if (!prior || review.reviewVersion > prior.reviewVersion) {
