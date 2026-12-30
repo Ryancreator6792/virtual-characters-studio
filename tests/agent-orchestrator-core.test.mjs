@@ -84,6 +84,16 @@ test("blocks unsupported capabilities and owner-gates restricted actions", () =>
   assert.equal(publish.requiresOwnerApproval, true);
 });
 
+test("does not preselect an agent that fails an explicit execution contract", () => {
+  const plan = createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [{ id: "restricted-tool", capability: "error_detection",
+      executionContract: { requiredTool: "write_code", requiredPermission: "write_code", autonomyClass: "read_only" } }]
+  });
+  assert.equal(plan.tasks[0].status, "blocked");
+  assert.equal(plan.tasks[0].assignedAgentId, null);
+});
+
 test("rejects malformed execution contracts and unsupported autonomy classes", () => {
   assert.throws(() => createAgentOrchestrationPlan({
     ...BASE, tasks: [{ id: "one", capability: "error_detection",
