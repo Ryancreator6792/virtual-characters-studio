@@ -13,7 +13,7 @@ const validTask = {
   lease_token: null, lease_expires_at: null, lease_generation: 2,
   next_attempt_at: "2026-12-30T08:15:42.223Z",
   idempotency_scope: "nonprod-expired-lease-recovery-smoke-v1",
-  idempotency_key: "candidate:52735509152"
+  idempotency_key: "candidate:52709930000"
 };
 
 function createFetch({ task = validTask, audit = [{
@@ -82,6 +82,15 @@ test("reports exact observed identity fields and fails closed when they differ",
   });
   assert.equal(mock.calls.filter(call => call.url.endsWith("/query")).length, 1);
   assert.ok(mock.calls.every(call => !/queues|messages|purge|dlq/i.test(call.url)));
+});
+
+test("keeps the creator run identity separate from the recovery diagnostic run identity", async () => {
+  const mock = createFetch({ task: { ...validTask, idempotency_key: "candidate:52735509152" } });
+  await assert.rejects(() => inspectTask110ReadOnly({
+    token: "test", confirmation: "READ_ONLY_TASK110_IDENTITY",
+    fetchImpl: mock.fetchImpl
+  }), /identity mismatch/);
+  assert.equal(mock.calls.filter(call => call.url.endsWith("/query")).length, 1);
 });
 
 test("fails closed when Task110 has any effect journal entry", async () => {
