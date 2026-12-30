@@ -140,6 +140,7 @@ function topologicalOrder(tasksById) {
 }
 
 function chooseAgent(capability, agents, loads, executionContract = null) {
+  if (!executionContract) return null;
   const candidates = agents
     .filter(agent => agent.enabled && agent.capabilities.includes(capability))
     .filter(agent => !executionContract || agent.allowedTools.includes(executionContract.requiredTool))
@@ -208,7 +209,9 @@ export function createAgentOrchestrationPlan({
         ? "restricted_action_requires_owner_approval"
         : agent
           ? dependenciesReady ? "eligible_agent_selected" : "dependency_not_planned"
-          : "no_enabled_agent_has_required_capability",
+          : task.executionContract
+            ? "no_enabled_agent_matches_execution_contract"
+            : "explicit_execution_contract_required",
       estimatedCostUnits: task.estimatedCostUnits,
       maxAttempts: task.maxAttempts,
       requiresOwnerApproval: restricted,
