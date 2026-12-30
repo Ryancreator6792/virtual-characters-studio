@@ -11,7 +11,7 @@ export const ORCHESTRATOR_LIMITS = Object.freeze({
   maxDurationMs: 7 * 24 * 60 * 60 * 1000
 });
 
-const RESTRICTED_ACTIONS = new Set([
+const AUTONOMY_CLASSES = new Set([\n  "read_only", "draft_only", "bounded_execution", "review_only", "approval_gated"\n]);\n\nconst RESTRICTED_ACTIONS = new Set([
   "production_deploy",
   "secret_change",
   "destructive_data_change",
