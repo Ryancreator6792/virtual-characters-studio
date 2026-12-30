@@ -1,6 +1,5 @@
 const MIN_LEASE_MS = 5_000;
 const MAX_LEASE_MS = 15 * 60_000;
-const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 
 function fail(message) {
   throw new Error("Orchestration attempt lifecycle: " + message);
