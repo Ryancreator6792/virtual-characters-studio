@@ -144,23 +144,23 @@ export async function transitionAgentOrchestrationAttempt({
   if (operation === "renew") {
     update = db.prepare(`
       UPDATE agent_orchestration_attempts
-      SET lease_expires_at = ?, updated_at = ?
+      SET lease_expires_at = ?, updated_at = ?, lifecycle_nonce = ?
       WHERE attempt_id = ? AND lease_token = ? AND lease_generation = ?
         AND status = 'running' AND lease_expires_at > ?
-    `).bind(nextExpiry, nowIso, id, token, leaseGeneration, nowIso);
+    `).bind(nextExpiry, nowIso, eventId, id, token, leaseGeneration, nowIso);
   } else if (operation === "start") {
     update = db.prepare(`
-      UPDATE agent_orchestration_attempts SET status = 'running', updated_at = ?
+      UPDATE agent_orchestration_attempts SET status = 'running', updated_at = ?, lifecycle_nonce = ?
       WHERE attempt_id = ? AND lease_token = ? AND lease_generation = ?
         AND status = 'claimed' AND lease_expires_at > ?
-    `).bind(nowIso, id, token, leaseGeneration, nowIso);
+    `).bind(nowIso, eventId, id, token, leaseGeneration, nowIso);
   } else {
     update = db.prepare(`
       UPDATE agent_orchestration_attempts
-      SET status = ?, result_json = ?, checkpoint_json = ?, updated_at = ?
+      SET status = ?, result_json = ?, checkpoint_json = ?, updated_at = ?, lifecycle_nonce = ?
       WHERE attempt_id = ? AND lease_token = ? AND lease_generation = ?
         AND status = 'running' AND lease_expires_at > ?
-    `).bind(nextStatus, resultJson, checkpointJson, nowIso, id, token, leaseGeneration, nowIso);
+    `).bind(nextStatus, resultJson, checkpointJson, nowIso, eventId, id, token, leaseGeneration, nowIso);
   }
   const append = db.prepare(`
     INSERT INTO agent_orchestration_attempt_events (
@@ -173,10 +173,10 @@ export async function transitionAgentOrchestrationAttempt({
     WHERE EXISTS (
       SELECT 1 FROM agent_orchestration_attempts
       WHERE attempt_id = ? AND lease_token = ? AND lease_generation = ?
-        AND status = ? AND updated_at = ?
+        AND status = ? AND updated_at = ? AND lifecycle_nonce = ?
     )
   `).bind(eventId, id, id, eventType, nextStatus, leaseGeneration, key,
-    metadataJson, id, token, leaseGeneration, nextStatus, nowIso);
+    metadataJson, id, token, leaseGeneration, nextStatus, nowIso, eventId);
   await db.batch([update, append]);
 
   const [stored, event] = await Promise.all([
