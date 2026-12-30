@@ -201,10 +201,22 @@ export async function transitionAgentOrchestrationAttempt({
     attempt: normalize(stored), safety: { toolInvoked: false, externalProviderCalls: false } };
 }
 
-/** Returns the append-only lifecycle events for one attempt. */
+/**
+ * Reads and verifies the complete lifecycle stream against the current attempt.
+ * Sequence continuity alone is insufficient: event order and final projection
+ * must also agree with the durable attempt row.
+ */
 export async function listAgentOrchestrationAttemptEvents({ db, attemptId } = {}) {
   if (!db || typeof db.prepare !== "function") fail("a D1 database is required.");
   const id = textValue(attemptId, "attemptId", 96);
+  const attemptRow = await db.prepare(`
+    SELECT attempt_id, plan_id, task_key, assignment_id, agent_id, attempt_number,
+      idempotency_key, admission_event_version, lease_token, lease_generation,
+      lease_expires_at, status, result_json, checkpoint_json, created_at, updated_at
+    FROM agent_orchestration_attempts WHERE attempt_id = ? LIMIT 1
+  `).bind(id).first();
+  if (!attemptRow) fail("attempt does not exist.");
+  const attempt = normalize(attemptRow);
   const rows = await db.prepare(`
     SELECT event_id, attempt_id, event_sequence, event_type, status,
       lease_generation, idempotency_key, metadata_json, created_at
@@ -212,19 +224,63 @@ export async function listAgentOrchestrationAttemptEvents({ db, attemptId } = {}
     WHERE attempt_id = ? ORDER BY event_sequence ASC
   `).bind(id).all();
   if (!rows || !Array.isArray(rows.results)) fail("lifecycle event readback is invalid.");
+
+  let projectedStatus = "claimed";
+  let terminalSeen = false;
   const events = rows.results.map((row, index) => {
     if (row.attempt_id !== id || row.event_sequence !== index + 1 ||
-        typeof row.event_id !== "string" || typeof row.idempotency_key !== "string") {
-      fail("lifecycle event sequence or identity is invalid.");
+        typeof row.event_id !== "string" || !row.event_id ||
+        typeof row.idempotency_key !== "string" || !row.idempotency_key ||
+        row.lease_generation !== attempt.leaseGeneration) {
+      fail("lifecycle event sequence, identity, or lease generation is invalid.");
     }
     let metadata;
     try { metadata = JSON.parse(row.metadata_json); } catch {
       fail("lifecycle event metadata is invalid.");
     }
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata) ||
+        typeof metadata.operation !== "string" || typeof metadata.reasonCode !== "string") {
+      fail("lifecycle event metadata shape is invalid.");
+    }
+    const expected = {
+      start: { eventType: "attempt_started", status: "running", from: "claimed" },
+      renew: { eventType: "lease_renewed", status: "running", from: "running" },
+      complete: { eventType: "attempt_completed", status: "completed", from: "running" },
+      fail: { eventType: "attempt_failed", status: "failed", from: "running" },
+      cancel: { eventType: "attempt_cancelled", status: "cancelled", from: "running" }
+    }[metadata.operation];
+    if (!expected || row.event_type !== expected.eventType ||
+        row.status !== expected.status || projectedStatus !== expected.from || terminalSeen) {
+      fail("lifecycle event violates the attempt state machine.");
+    }
+    if (metadata.operation === "renew") {
+      if (typeof metadata.previousLeaseExpiresAt !== "string" ||
+          typeof metadata.nextLeaseExpiresAt !== "string" ||
+          Date.parse(metadata.nextLeaseExpiresAt) <= Date.parse(metadata.previousLeaseExpiresAt)) {
+        fail("lease renewal evidence is invalid.");
+      }
+    }
+    if (["complete", "fail"].includes(metadata.operation) &&
+        typeof metadata.resultJson !== "string") {
+      fail("terminal result evidence is missing.");
+    }
+    projectedStatus = expected.status;
+    terminalSeen = ["completed", "failed", "cancelled"].includes(projectedStatus);
     return { eventId: row.event_id, sequence: row.event_sequence,
       eventType: row.event_type, status: row.status,
       leaseGeneration: row.lease_generation, idempotencyKey: row.idempotency_key,
       metadata, createdAt: row.created_at };
   });
-  return { attemptId: id, events, integrity: { verified: true, readOnly: true } };
+
+  const allowedUnchangedExpiry = attempt.status === "lease_expired" &&
+    ["claimed", "running"].includes(projectedStatus);
+  if (projectedStatus !== attempt.status && !allowedUnchangedExpiry) {
+    fail("lifecycle event projection does not match the persisted attempt status.");
+  }
+  if (attempt.status === "claimed" && events.length !== 0) {
+    fail("claimed attempt cannot contain lifecycle events.");
+  }
+  return { attemptId: id, attempt, events,
+    projection: { status: projectedStatus, terminal: terminalSeen },
+    integrity: { verified: true, readOnly: true } };
 }
