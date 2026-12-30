@@ -29,7 +29,10 @@ function normalizeAssignment(row) {
   if (!contract || typeof contract !== "object" || Array.isArray(contract) ||
       typeof contract.requiredTool !== "string" ||
       typeof contract.requiredPermission !== "string" ||
-      !AUTONOMY_CLASSES.has(contract.autonomyClass)) {
+      !AUTONOMY_CLASSES.has(contract.autonomyClass) ||
+      row.required_tool !== contract.requiredTool ||
+      row.required_permission !== contract.requiredPermission ||
+      row.autonomy_class !== contract.autonomyClass) {
     throw new Error("Stored orchestration assignment contract is invalid.");
   }
   return {
@@ -114,7 +117,9 @@ export async function assignAgentToOrchestrationTask({
   if (statuses.get(id) !== "planned") {
     throw new Error("Only a currently planned task can be assigned.");
   }
-  if (task.dependencies.some(dependency => statuses.get(dependency) !== "completed")) {
+  if (!Array.isArray(task.dependencies) ||
+      task.dependencies.some(dependency => typeof dependency !== "string" ||
+        statuses.get(dependency) !== "completed")) {
     throw new Error("Task dependencies must be completed before assignment.");
   }
   const contract = task.executionContract;
@@ -157,6 +162,7 @@ export async function assignAgentToOrchestrationTask({
   if (existing) {
     const normalized = normalizeAssignment(existing);
     if (normalized.taskId !== id || normalized.agentId !== selectedAgentId ||
+        normalized.assignedBy !== actor || normalized.reasonCode !== reason ||
         existing.contract_json !== contractJson) {
       throw new Error("Idempotency key conflict: assignment request does not match.");
     }
