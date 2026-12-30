@@ -13,6 +13,7 @@ const base = { attempt_id: attemptId, plan_id: "plan-1", task_key: "task-1",
   created_at: "2026-12-30 16:00:00", updated_at: "2026-12-30 16:00:00" };
 function fixture({ current = base, stored = null, event = null, events = [] } = {}) {
   const statements = [];
+  let persistedEvent = event;
   const db = {
     prepare(sql) {
       let values = [];
@@ -20,7 +21,7 @@ function fixture({ current = base, stored = null, event = null, events = [] } = 
         async first() {
           statements.push({ kind: "first", sql, values });
           if (sql.includes("SELECT attempt_id, plan_id, task_key")) return statements.some(item => item.kind === "batch") ? stored : (current ?? base);
-          if (sql.includes("FROM agent_orchestration_attempt_events")) return event;
+          if (sql.includes("FROM agent_orchestration_attempt_events")) return persistedEvent;
           if (sql.includes("SELECT attempt_id, status, lease_token")) return current;
           return stored;
         },
@@ -29,7 +30,18 @@ function fixture({ current = base, stored = null, event = null, events = [] } = 
       statements.push({ kind: "prepare", sql, values });
       return statement;
     },
-    async batch(items) { statements.push({ kind: "batch", count: items.length }); return [{ success: true }, { success: true }]; }
+    async batch(items) {
+      statements.push({ kind: "batch", count: items.length });
+      const append = statements.find(item => item.kind === "prepare" &&
+        item.sql.includes("INSERT INTO agent_orchestration_attempt_events"));
+      if (append) {
+        const values = append.values;
+        persistedEvent = { event_id: values[0], event_sequence: 1,
+          event_type: values[3], status: values[4], lease_generation: values[5],
+          idempotency_key: values[6] };
+      }
+      return [{ success: true }, { success: true }];
+    }
   };
   return { db, statements };
 }
@@ -98,7 +110,8 @@ test("rejects a valid-looking event stream that disagrees with the attempt row",
     attempt_id: attemptId, event_id: "event-1", event_sequence: 1,
     event_type: "attempt_started", status: "running", lease_generation: 1,
     idempotency_key: "start-1",
-    metadata_json: JSON.stringify({ operation: "start", reasonCode: "test" }),
+    metadata_json: JSON.stringify({ operation: "start", reasonCode: "test",
+      previousLeaseExpiresAt: base.lease_expires_at, nextLeaseExpiresAt: null }),
     created_at: "2026-12-30 16:00:00"
   }] });
   await assert.rejects(() => listAgentOrchestrationAttemptEvents({ db: f.db, attemptId }),
