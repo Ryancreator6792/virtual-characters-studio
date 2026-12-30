@@ -21,6 +21,12 @@ function createDb() {
             return events.find(event => event.plan_id === values[0] &&
               event.idempotency_key === values[1]) ?? null;
           }
+          if (sql.includes("FROM agent_orchestration_plans")) return { status: "planned" };
+          if (sql.includes("FROM agent_orchestration_tasks")) {
+            return taskKeys.has(values[1])
+              ? { status: values[1] === "review" ? "owner_approval_required" : "planned" }
+              : null;
+          }
           return null;
         },
         async all() {
@@ -94,9 +100,9 @@ test("uses optimistic sequence control and refuses stale writes", async () => {
   const db = createDb();
   await appendAgentOrchestrationEvent({ ...base, db });
   await assert.rejects(appendAgentOrchestrationEvent({
-    ...base, db, idempotencyKey: "event:stale", expectedSequence: 0,
+    ...base, db, status: "blocked", idempotencyKey: "event:stale", expectedSequence: 0,
     cryptoProvider: { randomUUID: () => "00000000-0000-4000-8000-000000000002" }
-  }), /not be accepted/);
+  }), /was not accepted/);
   const result = await listAgentOrchestrationEvents({ db, planId: "plan-001" });
   assert.equal(result.version, 1);
 });
@@ -109,11 +115,43 @@ test("rejects invalid event shape and unknown task targets", async () => {
   await assert.rejects(appendAgentOrchestrationEvent({
     ...base, db, type: "task_status_changed", taskId: "missing",
     idempotencyKey: "event:missing"
-  }), /not be accepted/);
+  }), /target does not exist/);
   await assert.rejects(appendAgentOrchestrationEvent({
     ...base, db, type: "progress_note", status: "running",
     idempotencyKey: "event:note"
   }), /cannot change/);
+});
+
+test("rejects illegal transitions before persisting them", async () => {
+  const db = createDb();
+  await assert.rejects(appendAgentOrchestrationEvent({
+    ...base, db, status: "completed", idempotencyKey: "event:illegal-first"
+  }), /Illegal orchestration status transition from planned to completed/);
+  const started = await appendAgentOrchestrationEvent({ ...base, db });
+  assert.equal(started.event.status, "running");
+  await appendAgentOrchestrationEvent({
+    ...base, db, status: "completed", expectedSequence: 1,
+    idempotencyKey: "event:completed",
+    cryptoProvider: { randomUUID: () => "00000000-0000-4000-8000-000000000002" }
+  });
+  await assert.rejects(appendAgentOrchestrationEvent({
+    ...base, db, status: "running", expectedSequence: 2,
+    idempotencyKey: "event:restart-after-completion",
+    cryptoProvider: { randomUUID: () => "00000000-0000-4000-8000-000000000003" }
+  }), /Illegal orchestration status transition from completed to running/);
+});
+
+test("validates task transitions against the task's own event history", async () => {
+  const db = createDb();
+  await assert.rejects(appendAgentOrchestrationEvent({
+    ...base, db, type: "task_status_changed", taskId: "review",
+    status: "completed", idempotencyKey: "event:review-completed"
+  }), /Illegal orchestration status transition from owner_approval_required to completed/);
+  const result = await appendAgentOrchestrationEvent({
+    ...base, db, type: "task_status_changed", taskId: "diagnose",
+    status: "running", idempotencyKey: "event:diagnose-running"
+  });
+  assert.equal(result.event.taskId, "diagnose");
 });
 
 test("lists an ordered read-only event stream", async () => {
