@@ -32,7 +32,7 @@ async function request(fetchImpl, token, path, options = {}) {
   return payload.result;
 }
 async function select(fetchImpl, token, sql, params = []) {
-  assert(/^\s*SELECT\b/i.test(sql), "Task110 diagnostic SQL must be SELECT-only.");
+  assert(/^\\s*SELECT\\b/i.test(sql), "Task110 diagnostic SQL must be SELECT-only.");
   const result = await request(fetchImpl, token,
     `/accounts/${TARGET.accountId}/d1/database/${TARGET.databaseId}/query`,
     { method: "POST", body: { sql, params } });
@@ -59,12 +59,27 @@ export async function inspectTask110ReadOnly({
   `, [TARGET.taskId]);
   assert(tasks.length === 1, "Task110 must resolve to exactly one row.");
   const task = tasks[0];
-  assert(Number(task.id) === TARGET.taskId &&
-    task.agent_role === "system_observer" &&
-    task.task_type === "agent_registry_snapshot" &&
-    task.idempotency_scope === TARGET.scope &&
-    task.idempotency_key === TARGET.idempotencyKey,
-    "Task110 identity does not match the reviewed Observer candidate.");
+  const identity = {
+    id: Number(task.id),
+    agentRole: task.agent_role,
+    taskType: task.task_type,
+    idempotencyScope: task.idempotency_scope,
+    idempotencyKey: task.idempotency_key
+  };
+  const expectedIdentity = {
+    id: TARGET.taskId,
+    agentRole: "system_observer",
+    taskType: "agent_registry_snapshot",
+    idempotencyScope: TARGET.scope,
+    idempotencyKey: TARGET.idempotencyKey
+  };
+  const identityMatches = Object.keys(expectedIdentity).every(
+    key => identity[key] === expectedIdentity[key]
+  );
+  assert(identityMatches,
+    `Task110 identity mismatch (read-only; no changes made): ${JSON.stringify({
+      expected: expectedIdentity, observed: identity
+    })}`);
   assert(task.status === "queued" && task.recovery_state === "retry_wait" &&
     Number(task.lease_generation) === 2 &&
     task.lease_token === null && task.lease_expires_at === null,
