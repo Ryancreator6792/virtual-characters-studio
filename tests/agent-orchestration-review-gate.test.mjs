@@ -51,6 +51,14 @@ test("uses the latest review version per reviewer", () => {
   assert.equal(result.needsRevisionReviewerCount, 1);
 });
 
+test("rejects duplicate review versions from the same reviewer", () => {
+  assert.throws(() => evaluateAgentOrchestrationReviewGate(input({
+    reviewReadback: readback([review("qa-1"), {
+      ...review("qa-1"), reviewId: "review-qa-1-duplicate"
+    }])
+  })), /ordering or identity is invalid/);
+});
+
 test("supports a bounded two-reviewer threshold", () => {
   const result = evaluateAgentOrchestrationReviewGate(input({
     requiredReviewers: 2,
