@@ -17,7 +17,7 @@ test("creates a deterministic dependency-ordered plan using enabled registry cap
   const input = {
     ...BASE,
     tasks: [
-      { id: "qa", capability: "content_review", dependencies: ["diagnose"], estimatedCostUnits: 2 },
+      { id: "qa", capability: "content_review", dependencies: ["diagnose"], estimatedCostUnits: 2,\n        executionContract: { requiredTool: "review_record", requiredPermission: "record_review", autonomyClass: "review_only" } },
       { id: "diagnose", capability: "error_detection", estimatedCostUnits: 3 }
     ]
   };
@@ -83,7 +83,7 @@ test("blocks unsupported capabilities and owner-gates restricted actions", () =>
   assert.equal(publish.requiresOwnerApproval, true);
 });
 
-test("rejects malformed task shapes, duplicate dependencies, and invalid retry limits", () => {
+test("rejects malformed execution contracts and unsupported autonomy classes", () => {\n  assert.throws(() => createAgentOrchestrationPlan({\n    ...BASE, tasks: [{ id: "one", capability: "error_detection",\n      executionContract: { requiredTool: "logs_read", requiredPermission: "read_logs", autonomyClass: "unbounded" } }]\n  }), /autonomyClass is unsupported/);\n  assert.throws(() => createAgentOrchestrationPlan({\n    ...BASE, tasks: [{ id: "one", capability: "error_detection", executionContract: {} }]\n  }), /requiredTool is required/);\n});\n\ntest("rejects malformed task shapes, duplicate dependencies, and invalid retry limits", () => {
   assert.throws(() => createAgentOrchestrationPlan({
     ...BASE,
     tasks: [{ id: "one", capability: "error_detection", dependencies: ["x", "x"] }]
