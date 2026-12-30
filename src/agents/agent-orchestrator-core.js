@@ -11,7 +11,11 @@ export const ORCHESTRATOR_LIMITS = Object.freeze({
   maxDurationMs: 7 * 24 * 60 * 60 * 1000
 });
 
-const AUTONOMY_CLASSES = new Set([\n  "read_only", "draft_only", "bounded_execution", "review_only", "approval_gated"\n]);\n\nconst RESTRICTED_ACTIONS = new Set([
+const AUTONOMY_CLASSES = new Set([
+  "read_only", "draft_only", "bounded_execution", "review_only", "approval_gated"
+]);
+
+const RESTRICTED_ACTIONS = new Set([
   "production_deploy",
   "secret_change",
   "destructive_data_change",
@@ -62,13 +66,28 @@ function normalizeTask(task, index) {
   const action = task.action === undefined || task.action === null
     ? null
     : requiredText(task.action, "action", 96);
+  let executionContract = null;
+  if (task.executionContract !== undefined && task.executionContract !== null) {
+    const contract = task.executionContract;
+    if (!contract || typeof contract !== "object" || Array.isArray(contract)) {
+      throw new Error("executionContract must be an object.");
+    }
+    const requiredTool = requiredText(contract.requiredTool, "executionContract.requiredTool", 96);
+    const requiredPermission = requiredText(contract.requiredPermission, "executionContract.requiredPermission", 96);
+    const autonomyClass = requiredText(contract.autonomyClass, "executionContract.autonomyClass", 32);
+    if (!AUTONOMY_CLASSES.has(autonomyClass)) {
+      throw new Error("executionContract.autonomyClass is unsupported.");
+    }
+    executionContract = Object.freeze({ requiredTool, requiredPermission, autonomyClass });
+  }
   return Object.freeze({
     id,
     capability,
     dependencies: Object.freeze(normalizedDependencies),
     estimatedCostUnits,
     maxAttempts,
-    action
+    action,
+    executionContract
   });
 }
 
@@ -189,7 +208,8 @@ export function createAgentOrchestrationPlan({
           : "no_enabled_agent_has_required_capability",
       estimatedCostUnits: task.estimatedCostUnits,
       maxAttempts: task.maxAttempts,
-      requiresOwnerApproval: restricted
+      requiresOwnerApproval: restricted,
+      executionContract: task.executionContract
     });
   }
 
