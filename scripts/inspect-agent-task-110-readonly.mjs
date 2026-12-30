@@ -84,11 +84,29 @@ export async function inspectTask110ReadOnly({
     Number(task.lease_generation) === 2 &&
     task.lease_token === null && task.lease_expires_at === null,
     "Task110 state changed; refusing to declare it ready.");
-  const input = JSON.parse(task.input_data);
-  assert(input?.requestedBy === "github_actions_recovery_smoke" &&
-    input?.purpose === "controlled_expired_lease_recovery_candidate" &&
-    input?.runId === TARGET.sourceRunId,
-    "Task110 input provenance does not match the reviewed smoke run.");
+  let input;
+  try {
+    input = JSON.parse(task.input_data);
+  } catch {
+    throw new Error("Task110 input provenance is not valid JSON (read-only; no changes made).");
+  }
+  const expectedProvenance = {
+    requestedBy: "github_actions_recovery_smoke",
+    purpose: "controlled_expired_lease_recovery_candidate",
+    runId: TARGET.sourceRunId
+  };
+  const observedProvenance = {
+    requestedBy: input?.requestedBy ?? null,
+    purpose: input?.purpose ?? null,
+    runId: input?.runId ?? null
+  };
+  const provenanceMatches = Object.keys(expectedProvenance).every(
+    key => observedProvenance[key] === expectedProvenance[key]
+  );
+  assert(provenanceMatches,
+    `Task110 input provenance mismatch (read-only; no changes made): ${JSON.stringify({
+      expected: expectedProvenance, observed: observedProvenance
+    })}`);
 
   const audit = await select(fetchImpl, token, `
     SELECT decision, reason_code, recovery_transition_id
