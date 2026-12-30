@@ -51,6 +51,19 @@ function canonicalize(value, ancestors = new Set()) {
 function bytesToHex(bytes) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
+async function verifyReviewRow(row, cryptoProvider) {
+  const review = normalize(row);
+  if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
+    fail("secure Web Crypto digest support is required to verify stored review evidence.");
+  }
+  const digest = await cryptoProvider.subtle.digest(
+    "SHA-256", new TextEncoder().encode(row.evidence_json)
+  );
+  if (bytesToHex(new Uint8Array(digest)) !== review.evidenceDigest) {
+    fail("stored review evidence digest does not match its content.");
+  }
+  return review;
+}
 function normalize(row) {
   if (!row || typeof row.review_id !== "string" || typeof row.attempt_id !== "string" ||
       typeof row.reviewer_id !== "string" || !REVIEW_OUTCOMES.has(row.outcome) ||
@@ -84,6 +97,7 @@ export async function recordAgentOrchestrationIndependentReview({
     fail("a D1 database with atomic batch support is required.");
   }
   if (attemptReadback?.integrity?.verified !== true ||
+      attemptReadback?.integrity?.readOnly !== true ||
       lifecycleReadback?.integrity?.verified !== true ||
       lifecycleReadback?.integrity?.readOnly !== true) {
     fail("verified read-only attempt and lifecycle readbacks are required.");
@@ -129,7 +143,7 @@ export async function recordAgentOrchestrationIndependentReview({
     WHERE attempt_id = ? AND idempotency_key = ? LIMIT 1
   `).bind(attemptId, key).first();
   if (existing) {
-    const stored = normalize(existing);
+    const stored = await verifyReviewRow(existing, cryptoProvider);
     if (stored.reviewerId !== reviewer || stored.reviewVersion !== reviewVersion ||
         stored.outcome !== outcome || stored.evidenceDigest !== evidenceDigest ||
         stored.reasonCode !== reason) {
@@ -185,7 +199,7 @@ export async function listAgentOrchestrationIndependentReviews({ db, attemptId }
     WHERE attempt_id = ? ORDER BY review_version ASC, created_at ASC, review_id ASC
   `).bind(id).all();
   if (!result || !Array.isArray(result.results)) fail("review history could not be read.");
-  const reviews = result.results.map(normalize);
+  const reviews = await Promise.all(result.results.map(row => verifyReviewRow(row, globalThis.crypto)));
   if (reviews.some(review => review.attemptId !== id)) fail("review history contains a foreign attempt.");
   return { attemptId: id, reviews, integrity: { verified: true, readOnly: true } };
 }
