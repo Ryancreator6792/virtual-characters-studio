@@ -19,6 +19,7 @@ function fixture({ current = base, stored = null, event = null, events = [] } = 
       const statement = { bind(...args) { values = args; return statement; },
         async first() {
           statements.push({ kind: "first", sql, values });
+          if (sql.includes("SELECT event_id, event_sequence")) return event ?? { event_id: uuid(), event_sequence: 1 };
           if (sql.includes("FROM agent_orchestration_attempt_events")) return event;
           if (sql.includes("SELECT attempt_id, status, lease_token")) return current;
           return stored;
