@@ -64,7 +64,7 @@ test("reads by idempotency key and verifies the complete task graph", async () =
   assert.equal(result.integrity.verified, true);
   assert.equal(result.integrity.taskCount, 2);
   assert.deepEqual(result.plan.tasks[1].dependencies, ["diagnose"]);
-  assert.equal(result.integrity.readOnly, true);
+  assert.equal(result.integrity.readOnly, true);\n  assert.deepEqual(result.plan.tasks[0].executionContract, storedPlan.tasks[0].executionContract);
 });
 
 test("reads by plan ID and returns null when no plan exists", async () => {
