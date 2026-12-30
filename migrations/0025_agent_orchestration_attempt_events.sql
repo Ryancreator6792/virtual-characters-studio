@@ -1,6 +1,7 @@
 -- Append-only lifecycle evidence for durable orchestration attempts.
 ALTER TABLE agent_orchestration_attempts ADD COLUMN result_json TEXT;
 ALTER TABLE agent_orchestration_attempts ADD COLUMN checkpoint_json TEXT;
+ALTER TABLE agent_orchestration_attempts ADD COLUMN lifecycle_nonce TEXT;
 
 CREATE TABLE IF NOT EXISTS agent_orchestration_attempt_events (
   event_id TEXT PRIMARY KEY,
