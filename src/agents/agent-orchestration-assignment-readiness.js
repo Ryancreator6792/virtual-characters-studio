@@ -1,4 +1,5 @@
 import { listAgents } from "./agent-registry.js";
+import { evaluateVcsRoleDelegation, getVcsAgentOrganizationalRoleId } from "./agent-organizational-role-contracts.js";
 
 const MAX_TASKS = 50;
 const STATUSES = new Set([
