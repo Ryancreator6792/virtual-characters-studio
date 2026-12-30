@@ -1,6 +1,5 @@
 import { evaluateAgentOrchestrationExecutionAdmission } from "./agent-orchestration-execution-admission.js";
 
-const MAX_ATTEMPTS = 5;
 const MIN_LEASE_MS = 5_000;
 const MAX_LEASE_MS = 15 * 60_000;
 
@@ -153,7 +152,7 @@ export async function claimAgentOrchestrationTask({
     admission.agentId, JSON.stringify(admission.executionContract),
     admission.planId, admission.verifiedProgressVersion,
     admission.planId, admission.taskId, admission.planId, admission.taskId,
-    MAX_ATTEMPTS
+    admission.maxAttempts
   );
   await db.batch([expire, insert]);
 
