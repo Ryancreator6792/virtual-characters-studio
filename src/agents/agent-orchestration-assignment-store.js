@@ -97,6 +97,7 @@ export async function assignAgentToOrchestrationTask({
   agentId,
   idempotencyKey,
   assignedBy = "system_orchestrator",
+  delegatorRoleId,
   reasonCode = "contract_verified_assignment",
   cryptoProvider = globalThis.crypto
 } = {}) {
@@ -106,7 +107,17 @@ export async function assignAgentToOrchestrationTask({
   const id = requiredText(taskId, "taskId", 96);
   const selectedAgentId = requiredText(agentId, "agentId", 96);
   const key = requiredText(idempotencyKey, "idempotencyKey");
-  const actor = requiredText(assignedBy, "assignedBy", 128);\n  const requesterRoleId = requiredText(delegatorRoleId, "delegatorRoleId", 128);\n  const targetRoleId = getVcsAgentOrganizationalRoleId(selectedAgentId);\n  if (!targetRoleId) throw new Error("Selected agent has no registered organizational role.");\n  const delegation = evaluateVcsRoleDelegation({ requesterRoleId, targetRoleId });\n  if (!delegation.allowed) throw new Error("Organizational role delegation denied: " + delegation.reason);
+  const actor = requiredText(assignedBy, "assignedBy", 128);
+  const requesterRoleId = requiredText(delegatorRoleId, "delegatorRoleId", 128);
+  const targetRoleId = getVcsAgentOrganizationalRoleId(selectedAgentId);
+  if (!targetRoleId) throw new Error("Selected agent has no registered organizational role.");
+  const delegation = evaluateVcsRoleDelegation({ requesterRoleId, targetRoleId });
+  if (!delegation.allowed) throw new Error("Organizational role delegation denied: " + delegation.reason);
+  const requesterRoleId = requiredText(delegatorRoleId, "delegatorRoleId", 128);
+  const targetRoleId = getVcsAgentOrganizationalRoleId(selectedAgentId);
+  if (!targetRoleId) throw new Error("Selected agent has no registered organizational role.");
+  const delegation = evaluateVcsRoleDelegation({ requesterRoleId, targetRoleId });
+  if (!delegation.allowed) throw new Error("Organizational role delegation denied: " + delegation.reason);
   const reason = requiredText(reasonCode, "reasonCode", 128);
   if (!cryptoProvider || typeof cryptoProvider.randomUUID !== "function") {
     throw new Error("A secure UUID provider is required.");
@@ -167,6 +178,7 @@ export async function assignAgentToOrchestrationTask({
     const normalized = normalizeAssignment(existing);
     if (normalized.taskId !== id || normalized.agentId !== selectedAgentId ||
         normalized.assignedBy !== actor || normalized.reasonCode !== reason ||
+        normalized.delegatorRoleId !== requesterRoleId || normalized.targetRoleId !== targetRoleId ||
         existing.contract_json !== contractJson) {
       throw new Error("Idempotency key conflict: assignment request does not match.");
     }
@@ -182,9 +194,9 @@ export async function assignAgentToOrchestrationTask({
     INSERT INTO agent_orchestration_assignments (
       assignment_id, plan_id, task_key, agent_id, required_tool,
       required_permission, autonomy_class, contract_json, idempotency_key,
-      assigned_by, reason_code
+      assigned_by, reason_code, delegator_role_id, target_role_id
     )
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
     WHERE EXISTS (
       SELECT 1 FROM agent_orchestration_plans WHERE id = ?
     )
@@ -200,14 +212,14 @@ export async function assignAgentToOrchestrationTask({
   `).bind(
     assignmentId, plan.id, id, selectedAgentId, contract.requiredTool,
     contract.requiredPermission, contract.autonomyClass, contractJson, key,
-    actor, reason, plan.id, plan.id, id, plan.id, id
+    actor, reason, requesterRoleId, targetRoleId, plan.id, plan.id, id, plan.id, id
   );
   await db.batch([insert]);
 
   const stored = await db.prepare(`
     SELECT assignment_id, plan_id, task_key, agent_id, required_tool,
       required_permission, autonomy_class, contract_json, idempotency_key,
-      assigned_by, reason_code, created_at
+      assigned_by, reason_code, delegator_role_id, target_role_id, created_at
     FROM agent_orchestration_assignments
     WHERE plan_id = ? AND task_key = ? LIMIT 1
   `).bind(plan.id, id).first();
@@ -218,7 +230,8 @@ export async function assignAgentToOrchestrationTask({
   if (assignment.assignmentId !== assignmentId ||
       assignment.agentId !== selectedAgentId ||
       stored.contract_json !== contractJson ||
-      assignment.idempotencyKey !== key ||\n      assignment.delegatorRoleId !== requesterRoleId || assignment.targetRoleId !== targetRoleId) {
+      assignment.idempotencyKey !== key ||
+      assignment.delegatorRoleId !== requesterRoleId || assignment.targetRoleId !== targetRoleId) {
     throw new Error("Persisted assignment does not match the requested assignment.");
   }
   return { created: true, reused: false, assignment,
