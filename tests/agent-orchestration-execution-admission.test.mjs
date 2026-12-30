@@ -102,6 +102,14 @@ test("rejects owner approval, expired plans, and mismatched execution contracts"
   })), /does not match the immutable task execution contract/);
 });
 
+test("rejects blocked and terminal orchestration plan lifecycle states", () => {
+  for (const status of ["blocked", "owner_approval_required", "completed", "failed", "cancelled"]) {
+    assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
+      planReadback: { ...planReadback, plan: { ...planReadback.plan, status } }
+    })), /not in an executable lifecycle state/);
+  }
+});
+
 test("rejects missing or conflicting assignment audit evidence", () => {
   assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
     assignmentEventsReadback: { ...assignmentEventsReadback, events: [] }
