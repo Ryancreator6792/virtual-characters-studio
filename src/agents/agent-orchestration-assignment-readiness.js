@@ -136,11 +136,11 @@ export function evaluateAgentOrchestrationAssignmentReadiness({
     if (!candidates.length) {
       return { ...base, readiness: "capability_unavailable", reason: "no_enabled_agent_matches_capability" };
     }
-    if (!task.requiredTool || !task.requiredPermission) {
+    if (!contract) {
       return {
         ...base,
         readiness: "awaiting_tool_contract",
-        reason: "explicit_tool_and_permission_contract_required"
+        reason: "explicit_execution_contract_required"
       };
     }
 
