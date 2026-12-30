@@ -34,7 +34,7 @@ async function request(fetchImpl, token, path, options = {}) {
   return payload.result;
 }
 async function select(fetchImpl, token, sql, params = []) {
-  assert(/^\\s*SELECT\\b/i.test(sql), "Diagnostic SQL must be SELECT-only.");
+  assert(/^\s*SELECT\b/i.test(sql), "Diagnostic SQL must be SELECT-only.");
   const result = await request(fetchImpl, token,
     `/accounts/${TARGET.accountId}/d1/database/${TARGET.databaseId}/query`,
     { method: "POST", body: { sql, params } });
