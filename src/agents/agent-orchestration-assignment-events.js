@@ -21,7 +21,7 @@ function normalizeEvent(row, expectedSequence) {
       typeof row.actor !== "string" || !row.actor ||
       typeof row.reason_code !== "string" || !row.reason_code ||
       typeof row.contract_json !== "string" ||
-      typeof row.idempotency_key !== "string" || !row.idempotency_key) {
+      typeof row.idempotency_key !== "string" || !row.idempotency_key ||\n      typeof row.delegator_role_id !== "string" || !row.delegator_role_id ||\n      typeof row.target_role_id !== "string" || !row.target_role_id) {
     throw new Error("Stored assignment audit event is invalid or out of sequence.");
   }
   let contract;
@@ -42,7 +42,7 @@ function normalizeEvent(row, expectedSequence) {
     sequence: row.event_sequence,
     type: row.event_type,
     agentId: row.agent_id,
-    actor: row.actor,
+    actor: row.actor,\n    delegatorRoleId: row.delegator_role_id,\n    targetRoleId: row.target_role_id,
     reasonCode: row.reason_code,
     executionContract: contract,
     idempotencyKey: row.idempotency_key,
