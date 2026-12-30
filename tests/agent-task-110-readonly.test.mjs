@@ -93,6 +93,30 @@ test("keeps the creator run identity separate from the recovery diagnostic run i
   assert.equal(mock.calls.filter(call => call.url.endsWith("/query")).length, 1);
 });
 
+test("reports exact Task110 input provenance fields on mismatch without further reads", async () => {
+  const observedInput = {
+    requestedBy: "github_actions_recovery_smoke",
+    purpose: "controlled_expired_lease_recovery_candidate",
+    runId: "52709930000"
+  };
+  const mock = createFetch({
+    task: { ...validTask, input_data: JSON.stringify(observedInput) }
+  });
+  await assert.rejects(() => inspectTask110ReadOnly({
+    token: "test", confirmation: "READ_ONLY_TASK110_IDENTITY",
+    fetchImpl: mock.fetchImpl
+  }), error => {
+    assert.match(error.message, /input provenance mismatch/);
+    assert.match(error.message, /52735509152/);
+    assert.match(error.message, /52709930000/);
+    assert.match(error.message, /expected/);
+    assert.match(error.message, /observed/);
+    return true;
+  });
+  assert.equal(mock.calls.filter(call => call.url.endsWith("/query")).length, 1);
+  assert.ok(mock.calls.every(call => !/queues|messages|purge|dlq/i.test(call.url)));
+});
+
 test("fails closed when Task110 has any effect journal entry", async () => {
   const mock = createFetch({ effectCount: 1 });
   await assert.rejects(() => inspectTask110ReadOnly({
