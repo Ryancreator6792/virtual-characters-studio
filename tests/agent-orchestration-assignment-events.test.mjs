@@ -22,6 +22,8 @@ function row(sequence = 1) {
     idempotency_key: "assignment:plan-001:diagnose",
     delegator_role_id: "senior_engineering_agent",
     target_role_id: "debugging_agent",
+    delegator_role_id: "senior_engineering_agent",
+    target_role_id: "debugging_agent",
     created_at: "2026-12-30 00:00:00"
   };
 }
