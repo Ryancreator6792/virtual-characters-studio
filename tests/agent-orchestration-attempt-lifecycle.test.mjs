@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { transitionAgentOrchestrationAttempt, listAgentOrchestrationAttemptEvents } from "../src/agents/agent-orchestration-attempt-lifecycle.js";
+
+const now = Date.parse("2026-12-30T16:00:00.000Z");
+const token = "00000000-0000-4000-8000-000000000001";
+const attemptId = "attempt-0001";
+const base = { attempt_id: attemptId, plan_id: "plan-1", task_key: "task-1",
+  assignment_id: "assignment-1", agent_id: "qa_agent", attempt_number: 1,
+  idempotency_key: "claim-1", admission_event_version: 0, lease_token: token,
+  lease_generation: 1, lease_expires_at: new Date(now + 60_000).toISOString(),
+  status: "claimed", result_json: null, checkpoint_json: null,
+  created_at: "2026-12-30 16:00:00", updated_at: "2026-12-30 16:00:00" };
+function fixture({ current = base, stored = null, event = null, events = [] } = {}) {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      let values = [];
+      const statement = { bind(...args) { values = args; return statement; },
+        async first() {
+          statements.push({ kind: "first", sql, values });
+          if (sql.includes("SELECT event_id, event_sequence")) return event ?? { event_id: uuid(), event_sequence: 1 };
+          if (sql.includes("FROM agent_orchestration_attempt_events")) return event;
+          if (sql.includes("SELECT attempt_id, status, lease_token")) return current;
+          return stored;
+        },
+        async all() { statements.push({ kind: "all", sql, values }); return { results: events }; }
+      };
+      statements.push({ kind: "prepare", sql, values });
+      return statement;
+    },
+    async batch(items) { statements.push({ kind: "batch", count: items.length }); return [{ success: true }, { success: true }]; }
+  };
+  return { db, statements };
+}
+const uuid = () => "00000000-0000-4000-8000-000000000009";
+const input = overrides => ({ db: fixture().db, attemptId, leaseToken: token,
+  leaseGeneration: 1, operation: "start", idempotencyKey: "start-1", now,
+  cryptoProvider: { randomUUID: uuid }, ...overrides });
+
+test("starts a claimed attempt with a fenced atomic audit write", async () => {
+  const f = fixture({ stored: { ...base, status: "running" } });
+  const result = await transitionAgentOrchestrationAttempt(input({ db: f.db }));
+  assert.equal(result.attempt.status, "running");
+  assert.equal(result.created, true);
+  assert.equal(f.statements.find(item => item.kind === "batch").count, 2);
+  assert.match(f.statements.find(item => item.kind === "prepare" && item.sql.includes("UPDATE agent_orchestration_attempts")).sql, /lease_generation/);
+  assert.match(f.statements.find(item => item.kind === "prepare" && item.sql.includes("UPDATE agent_orchestration_attempts")).sql, /lifecycle_nonce/);
+});
+test("renews only within bounded lease duration", async () => {
+  const f = fixture({ current: { ...base, status: "running" }, stored: {
+    ...base, status: "running", lease_expires_at: new Date(now + 120_000).toISOString()
+  }});
+  const result = await transitionAgentOrchestrationAttempt(input({ db: f.db,
+    operation: "renew", idempotencyKey: "renew-1", leaseDurationMs: 120_000 }));
+  assert.equal(result.attempt.leaseExpiresAt, new Date(now + 120_000).toISOString());
+});
+test("rejects stale lease tokens and invalid transitions before mutation", async () => {
+  const f = fixture({ current: { ...base, lease_token: "stale-token" } });
+  await assert.rejects(() => transitionAgentOrchestrationAttempt(input({ db: f.db })), /fenced by a newer lease/);
+  assert.equal(f.statements.some(item => item.kind === "batch"), false);
+});
+test("finalizes a running attempt with durable result and checkpoint", async () => {
+  const f = fixture({ current: { ...base, status: "running" }, stored: {
+    ...base, status: "completed", result_json: JSON.stringify({ passed: true }),
+    checkpoint_json: JSON.stringify({ step: "verification" })
+  }});
+  const result = await transitionAgentOrchestrationAttempt(input({ db: f.db,
+    operation: "complete", idempotencyKey: "complete-1",
+    result: { passed: true }, checkpoint: { step: "verification" } }));
+  assert.equal(result.attempt.status, "completed");
+  assert.deepEqual(result.attempt.result, { passed: true });
+});
+test("reads contiguous append-only lifecycle events", async () => {
+  const f = fixture({ events: [{ attempt_id: attemptId, event_id: "event-1",
+    event_sequence: 1, event_type: "attempt_started", status: "running",
+    lease_generation: 1, idempotency_key: "start-1", metadata_json: "{}",
+    created_at: "2026-12-30 16:00:00" }] });
+  const result = await listAgentOrchestrationAttemptEvents({ db: f.db, attemptId });
+  assert.equal(result.events.length, 1);
+  assert.equal(result.integrity.verified, true);
+});
