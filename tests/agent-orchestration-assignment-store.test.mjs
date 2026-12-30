@@ -30,13 +30,13 @@ function createDb() {
       for (const statement of statements) {
         const values = statement._values();
         const [assignmentId, planId, taskId, agentId, tool, permission,
-          autonomy, contractJson, key, actor, reason] = values;
+          autonomy, contractJson, key, actor, reason, delegatorRoleId, targetRoleId] = values;
         if (rows.some(row => row.plan_id === planId && row.task_key === taskId)) continue;
         rows.push({
           assignment_id: assignmentId, plan_id: planId, task_key: taskId,
           agent_id: agentId, required_tool: tool, required_permission: permission,
           autonomy_class: autonomy, contract_json: contractJson,
-          idempotency_key: key, assigned_by: actor, reason_code: reason,
+          idempotency_key: key, assigned_by: actor, reason_code: reason,\n          delegator_role_id: delegatorRoleId, target_role_id: targetRoleId,
           created_at: "2026-12-30 00:00:00"
         });
       }
@@ -67,7 +67,7 @@ function uuidProvider() {
 }
 function input(db = createDb()) {
   return { db, planReadback, progressReadback, readinessReadback,
-    taskId: "diagnose", agentId: "technology_operator",
+    taskId: "diagnose", agentId: "technology_operator", delegatorRoleId: "senior_engineering_agent",
     idempotencyKey: "assignment:plan-001:diagnose", cryptoProvider: uuidProvider() };
 }
 
@@ -75,7 +75,7 @@ test("persists a contract-verified assignment without dispatching or executing w
   const db = createDb();
   const result = await assignAgentToOrchestrationTask(input(db));
   assert.equal(result.created, true);
-  assert.equal(result.assignment.agentId, "technology_operator");
+  assert.equal(result.assignment.agentId, "technology_operator");\n  assert.equal(result.assignment.delegatorRoleId, "senior_engineering_agent");\n  assert.equal(result.assignment.targetRoleId, "debugging_agent");
   assert.equal(result.assignment.executionContract.requiredTool, "logs_read");
   assert.deepEqual(result.safety, {
     dispatched: false, executed: false, externalProviderCalls: false
@@ -104,7 +104,7 @@ test("rejects a conflicting agent or execution contract", async () => {
   }), /explicit valid execution contract/);
 });
 
-test("rejects incomplete dependencies and owner approval tasks", async () => {
+test("rejects unregistered or unauthorized organizational role delegation", async () => {\n  await assert.rejects(assignAgentToOrchestrationTask({ ...input(), delegatorRoleId: "central_intelligence" }), /Organizational role delegation denied/);\n  await assert.rejects(assignAgentToOrchestrationTask({ ...input(), agentId: "technology_operator", delegatorRoleId: "project_technical_manager" }), /Organizational role delegation denied/);\n});\n\ntest("rejects incomplete dependencies and owner approval tasks", async () => {
   await assert.rejects(assignAgentToOrchestrationTask({
     ...input(), planReadback: { ...planReadback, plan: { ...planReadback.plan,
       tasks: [{ ...planReadback.plan.tasks[0], dependencies: ["prior"] }] } },
