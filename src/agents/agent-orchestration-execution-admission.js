@@ -97,6 +97,9 @@ export function evaluateAgentOrchestrationExecutionAdmission({
     fail("all task dependencies must be completed before admission.");
   }
 
+  if (!Number.isSafeInteger(task.maxAttempts) || task.maxAttempts < 1 || task.maxAttempts > 5) {
+    fail("the task retry limit is invalid.");
+  }
   const contract = task.executionContract;
   if (!contract || typeof contract.requiredTool !== "string" ||
       !contract.requiredTool.trim() ||
@@ -141,6 +144,7 @@ export function evaluateAgentOrchestrationExecutionAdmission({
     taskId: task.taskId,
     assignmentId: assignmentReadback.assignmentId,
     agentId: assignmentReadback.agentId,
+    maxAttempts: task.maxAttempts,
     executionContract: {
       requiredTool: contract.requiredTool,
       requiredPermission: contract.requiredPermission,
