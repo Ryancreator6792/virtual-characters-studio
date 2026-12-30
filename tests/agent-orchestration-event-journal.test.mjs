@@ -93,13 +93,12 @@ test("rejects idempotency-key reuse with different event data", async () => {
 test("uses optimistic sequence control and refuses stale writes", async () => {
   const db = createDb();
   await appendAgentOrchestrationEvent({ ...base, db });
-  const stale = await appendAgentOrchestrationEvent({
+  await assert.rejects(appendAgentOrchestrationEvent({
     ...base, db, idempotencyKey: "event:stale", expectedSequence: 0,
     cryptoProvider: { randomUUID: () => "00000000-0000-4000-8000-000000000002" }
-  });
-  assert.equal(stale.created, false);
-  await assert.rejects(listAgentOrchestrationEvents({ db, planId: "plan-001" })
-    .then(result => assert.equal(result.version, 1)));
+  }), /not be accepted/);
+  const result = await listAgentOrchestrationEvents({ db, planId: "plan-001" });
+  assert.equal(result.version, 1);
 });
 
 test("rejects invalid event shape and unknown task targets", async () => {
