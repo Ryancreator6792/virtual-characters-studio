@@ -65,15 +65,23 @@ test("verifies Task110 without any D1 write or Queue API call", async () => {
     (call.method === "POST" && call.url.endsWith("/query"))));
   assert.ok(mock.calls.every(call => !/queues|messages|purge|dlq/i.test(call.url)));
   assert.ok(mock.calls.filter(call => call.url.endsWith("/query")).every(call =>
-    /^\s*SELECT\b/i.test(JSON.parse(call.body).sql)));
+    /^\\s*SELECT\\b/i.test(JSON.parse(call.body).sql)));
 });
 
-test("fails closed if Task110 identity or state changes", async () => {
+test("reports exact observed identity fields and fails closed when they differ", async () => {
   const mock = createFetch({ task: { ...validTask, task_type: "episode_outline_draft" } });
   await assert.rejects(() => inspectTask110ReadOnly({
     token: "test", confirmation: "READ_ONLY_TASK110_IDENTITY",
     fetchImpl: mock.fetchImpl
-  }), /identity does not match/);
+  }), error => {
+    assert.match(error.message, /identity mismatch/);
+    assert.match(error.message, /episode_outline_draft/);
+    assert.match(error.message, /agent_registry_snapshot/);
+    assert.match(error.message, /observed/);
+    return true;
+  });
+  assert.equal(mock.calls.filter(call => call.url.endsWith("/query")).length, 1);
+  assert.ok(mock.calls.every(call => !/queues|messages|purge|dlq/i.test(call.url)));
 });
 
 test("fails closed when Task110 has any effect journal entry", async () => {
