@@ -27,7 +27,7 @@ function fixture({ current = base, stored = null, event = null, events = [] } = 
         },
         async all() { statements.push({ kind: "all", sql, values }); return { results: events }; }
       };
-      statements.push({ kind: "prepare", sql, values });
+      statements.push({ kind: "prepare", sql, get values() { return values; } });
       return statement;
     },
     async batch(items) {
