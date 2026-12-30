@@ -74,7 +74,8 @@ test("finalizes a running attempt with durable result and checkpoint", async () 
 test("reads contiguous append-only lifecycle events", async () => {
   const f = fixture({ current: { ...base, status: "running" }, events: [{ attempt_id: attemptId, event_id: "event-1",
     event_sequence: 1, event_type: "attempt_started", status: "running",
-    lease_generation: 1, idempotency_key: "start-1", metadata_json: JSON.stringify({ operation: "start", reasonCode: "test" }),
+    lease_generation: 1, idempotency_key: "start-1", metadata_json: JSON.stringify({ operation: "start", reasonCode: "test",
+      previousLeaseExpiresAt: base.lease_expires_at, nextLeaseExpiresAt: null }),
     created_at: "2026-12-30 16:00:00" }] });
   const result = await listAgentOrchestrationAttemptEvents({ db: f.db, attemptId });
   assert.equal(result.events.length, 1);
@@ -102,4 +103,53 @@ test("rejects a valid-looking event stream that disagrees with the attempt row",
   }] });
   await assert.rejects(() => listAgentOrchestrationAttemptEvents({ db: f.db, attemptId }),
     /does not match the persisted attempt status/);
+});
+
+test("rejects terminal result metadata that differs from the persisted attempt row", async () => {
+  const resultJson = JSON.stringify({ passed: true });
+  const checkpointJson = JSON.stringify({ step: "verified" });
+  const completedAttempt = { ...base, status: "completed",
+    result_json: resultJson, checkpoint_json: checkpointJson };
+  const rows = [
+    { attempt_id: attemptId, event_id: "event-start", event_sequence: 1,
+      event_type: "attempt_started", status: "running", lease_generation: 1,
+      idempotency_key: "start-1",
+      metadata_json: JSON.stringify({ operation: "start", reasonCode: "test",
+        previousLeaseExpiresAt: base.lease_expires_at, nextLeaseExpiresAt: null }),
+      created_at: "2026-12-30 16:00:00" },
+    { attempt_id: attemptId, event_id: "event-complete", event_sequence: 2,
+      event_type: "attempt_completed", status: "completed", lease_generation: 1,
+      idempotency_key: "complete-1",
+      metadata_json: JSON.stringify({ operation: "complete", reasonCode: "test",
+        previousLeaseExpiresAt: base.lease_expires_at, nextLeaseExpiresAt: null,
+        resultJson: JSON.stringify({ passed: false }), checkpointJson }),
+      created_at: "2026-12-30 16:01:00" }
+  ];
+  const f = fixture({ current: completedAttempt, events: rows });
+  await assert.rejects(() => listAgentOrchestrationAttemptEvents({ db: f.db, attemptId }),
+    /result or checkpoint evidence does not match/);
+});
+
+test("rejects a broken lease renewal chain and a mismatched final lease expiry", async () => {
+  const initialExpiry = base.lease_expires_at;
+  const renewedExpiry = new Date(now + 120_000).toISOString();
+  const runningAttempt = { ...base, status: "running", lease_expires_at: renewedExpiry };
+  const rows = [
+    { attempt_id: attemptId, event_id: "event-start", event_sequence: 1,
+      event_type: "attempt_started", status: "running", lease_generation: 1,
+      idempotency_key: "start-1",
+      metadata_json: JSON.stringify({ operation: "start", reasonCode: "test",
+        previousLeaseExpiresAt: initialExpiry, nextLeaseExpiresAt: null }),
+      created_at: "2026-12-30 16:00:00" },
+    { attempt_id: attemptId, event_id: "event-renew", event_sequence: 2,
+      event_type: "lease_renewed", status: "running", lease_generation: 1,
+      idempotency_key: "renew-1",
+      metadata_json: JSON.stringify({ operation: "renew", reasonCode: "test",
+        previousLeaseExpiresAt: new Date(now + 90_000).toISOString(),
+        nextLeaseExpiresAt: renewedExpiry }),
+      created_at: "2026-12-30 16:01:00" }
+  ];
+  const f = fixture({ current: runningAttempt, events: rows });
+  await assert.rejects(() => listAgentOrchestrationAttemptEvents({ db: f.db, attemptId }),
+    /lease renewal evidence is invalid or does not continue/);
 });
