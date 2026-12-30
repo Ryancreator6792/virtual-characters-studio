@@ -23,6 +23,7 @@ test("diagnostic rejects missing confirmation before network access", async () =
 test("diagnostic uses no queue mutation, pull, acknowledgement, purge, or D1 write endpoints", async () => {
   const urls = [];
   const methods = [];
+  const sqlStatements = [];
   const payload = async url => {
     if (url.endsWith("/d1/database/436b1bbd-a360-40f4-9777-eb7c550e0c61")) {
       return { uuid: "436b1bbd-a360-40f4-9777-eb7c550e0c61", name: "vcs-agent-queue-nonprod" };
@@ -39,10 +40,13 @@ test("diagnostic uses no queue mutation, pull, acknowledgement, purge, or D1 wri
     runId: "52709930000", sleepImpl: async () => {},
     fetchImpl: async (url, options) => {
       urls.push(String(url)); methods.push(options.method || "GET");
+      if (String(url).endsWith("/query")) sqlStatements.push(options.body && JSON.parse(options.body).sql);
       return { ok: true, json: async () => ({ success: true, result: await payload(String(url)) }) };
     }
   });
   assert.equal(urls.filter(url => url.endsWith("/metrics")).length, 5);
+  assert.equal(sqlStatements.length, 4);
+  assert.ok(sqlStatements.every(sql => typeof sql === "string" && /^\\s*SELECT\\b/i.test(sql)));
   for (let i = 0; i < urls.length; i += 1) {
     if (urls[i].endsWith("/query")) assert.equal(methods[i], "POST");
     else assert.equal(methods[i], "GET");
