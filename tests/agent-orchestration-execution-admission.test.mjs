@@ -66,7 +66,7 @@ function input(overrides = {}) {
 test("admits a currently planned task with matching assignment, audit, and live agent contract", () => {
   const result = evaluateAgentOrchestrationExecutionAdmission(input());
   assert.equal(result.admitted, true);
-  assert.equal(result.agentId, "technology_operator");
+  assert.equal(result.agentId, "technology_operator");\n  assert.equal(result.delegatorRoleId, "senior_engineering_agent");\n  assert.equal(result.targetRoleId, "debugging_agent");
   assert.equal(result.executionContract.requiredTool, "logs_read");
   assert.deepEqual(result.safety, {
     readOnly: true,
@@ -111,7 +111,7 @@ test("rejects blocked and terminal orchestration plan lifecycle states", () => {
   }
 });
 
-test("rejects missing or conflicting assignment audit evidence", () => {
+test("rejects missing or unauthorized organizational role delegation", () => {\n  assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({\n    assignmentReadback: { ...assignmentReadback, delegatorRoleId: "project_technical_manager" }\n  })), /role delegation is missing, mismatched, or unauthorized/);\n  assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({\n    assignmentReadback: { ...assignmentReadback, targetRoleId: "qa_test_agent" }\n  })), /role delegation is missing, mismatched, or unauthorized/);\n});\n\ntest("rejects missing or conflicting assignment audit evidence", () => {
   assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
     assignmentEventsReadback: { ...assignmentEventsReadback, events: [] }
   })), /exactly one assignment audit event/);
