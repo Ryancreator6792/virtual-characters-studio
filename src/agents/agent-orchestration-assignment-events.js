@@ -47,8 +47,6 @@ function normalizeEvent(row, expectedSequence) {
     actor: row.actor,
     delegatorRoleId: row.delegator_role_id,
     targetRoleId: row.target_role_id,
-    delegatorRoleId: row.delegator_role_id,
-    targetRoleId: row.target_role_id,
     reasonCode: row.reason_code,
     executionContract: contract,
     idempotencyKey: row.idempotency_key,
