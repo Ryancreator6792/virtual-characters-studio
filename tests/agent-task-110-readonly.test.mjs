@@ -65,7 +65,7 @@ test("verifies Task110 without any D1 write or Queue API call", async () => {
     (call.method === "POST" && call.url.endsWith("/query"))));
   assert.ok(mock.calls.every(call => !/queues|messages|purge|dlq/i.test(call.url)));
   assert.ok(mock.calls.filter(call => call.url.endsWith("/query")).every(call =>
-    /^\\s*SELECT\\b/i.test(JSON.parse(call.body).sql)));
+    /^\s*SELECT\b/i.test(JSON.parse(call.body).sql)));
 });
 
 test("reports exact observed identity fields and fails closed when they differ", async () => {
