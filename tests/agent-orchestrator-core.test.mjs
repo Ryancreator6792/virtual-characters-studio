@@ -19,7 +19,7 @@ test("creates a deterministic dependency-ordered plan using enabled registry cap
     tasks: [
       { id: "qa", capability: "content_review", dependencies: ["diagnose"], estimatedCostUnits: 2,
         executionContract: { requiredTool: "review_record", requiredPermission: "record_review", autonomyClass: "review_only" } },
-      { id: "diagnose", capability: "error_detection", estimatedCostUnits: 3 }
+      { id: "diagnose", capability: "error_detection", estimatedCostUnits: 3,\n        executionContract: { requiredTool: "logs_read", requiredPermission: "read_logs", autonomyClass: "read_only" } }
     ]
   };
   const first = createAgentOrchestrationPlan(input);
@@ -84,7 +84,7 @@ test("blocks unsupported capabilities and owner-gates restricted actions", () =>
   assert.equal(publish.requiresOwnerApproval, true);
 });
 
-test("does not preselect an agent that fails an explicit execution contract", () => {
+test("does not preselect any agent when an execution contract is missing", () => {\n  const plan = createAgentOrchestrationPlan({\n    ...BASE, tasks: [{ id: "uncontracted", capability: "error_detection" }]\n  });\n  assert.equal(plan.tasks[0].assignedAgentId, null);\n  assert.equal(plan.tasks[0].status, "blocked");\n  assert.equal(plan.tasks[0].reason, "explicit_execution_contract_required");\n  assert.equal(plan.summary.assignedCount, 0);\n});\n\ntest("does not preselect an agent that fails an explicit execution contract", () => {
   const plan = createAgentOrchestrationPlan({
     ...BASE,
     tasks: [{ id: "restricted-tool", capability: "error_detection",
