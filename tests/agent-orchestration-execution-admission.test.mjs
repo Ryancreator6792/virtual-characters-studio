@@ -35,6 +35,8 @@ const assignmentReadback = {
   planId: "plan-001",
   taskId: "diagnose",
   agentId: "technology_operator",
+  delegatorRoleId: "senior_engineering_agent",
+  targetRoleId: "debugging_agent",
   executionContract: contract,
   idempotencyKey: "assignment:plan-001:diagnose",
   integrity: { verified: true, readOnly: true }
@@ -46,6 +48,8 @@ const assignmentEventsReadback = {
     taskId: "diagnose",
     assignmentId: "assignment-001",
     agentId: "technology_operator",
+    delegatorRoleId: "senior_engineering_agent",
+    targetRoleId: "debugging_agent",
     idempotencyKey: "assignment:plan-001:diagnose",
     executionContract: contract,
     sequence: 1
