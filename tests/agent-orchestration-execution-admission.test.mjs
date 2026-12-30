@@ -139,7 +139,7 @@ test("rejects missing or conflicting assignment audit evidence", () => {
 
 test("rejects disabled or contract-incompatible agents and unverified readbacks", () => {
   assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
-    assignmentReadback: { ...assignmentReadback, agentId: "quality_reviewer" }
+    assignmentReadback: { ...assignmentReadback, agentId: "quality_reviewer", targetRoleId: "qa_test_agent" }
   })), /live registry contract/);
   assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
     progressReadback: { ...progressReadback,
