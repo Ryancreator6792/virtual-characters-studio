@@ -19,7 +19,7 @@ function fixture({ current = base, stored = null, event = null, events = [] } = 
       const statement = { bind(...args) { values = args; return statement; },
         async first() {
           statements.push({ kind: "first", sql, values });
-          if (sql.includes("SELECT attempt_id, plan_id, task_key")) return current ?? base;
+          if (sql.includes("SELECT attempt_id, plan_id, task_key")) return statements.some(item => item.kind === "batch") ? stored : (current ?? base);
           if (sql.includes("FROM agent_orchestration_attempt_events")) return event;
           if (sql.includes("SELECT attempt_id, status, lease_token")) return current;
           return stored;
