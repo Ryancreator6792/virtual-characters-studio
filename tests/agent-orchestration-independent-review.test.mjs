@@ -25,7 +25,7 @@ const lifecycleRows = [
   { event_id: "event-complete", attempt_id: "attempt-1", event_sequence: 2,
     event_type: "attempt_completed", status: "completed", lease_generation: 1,
     idempotency_key: "complete:1",
-    metadata_json: '{"operation":"complete","reasonCode":"agent_execution_lifecycle","resultJson":"{}","checkpointJson":null}',
+    metadata_json: JSON.stringify({ operation: "complete", reasonCode: "agent_execution_lifecycle", previousLeaseExpiresAt: attemptRow.lease_expires_at, nextLeaseExpiresAt: null, resultJson: attemptRow.result_json, checkpointJson: null }),
     created_at: "2026-12-30T16:10:00.000Z" }
 ];
 const storedReview = {
