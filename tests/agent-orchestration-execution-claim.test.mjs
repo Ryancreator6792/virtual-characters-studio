@@ -31,7 +31,7 @@ function dbFixture({ existing = null, stored = null } = {}) {
       const statement = { bind(...args) { values = args; return statement; },
         async first() {
           statements.push({ kind: "first", sql, values });
-          if (sql.includes("idempotency_key = ? LIMIT 1")) return existing;
+          if (sql.includes("WHERE plan_id = ? AND idempotency_key = ?")) return existing;
           return stored;
         }};
       statements.push({ kind: "prepare", sql, values });
