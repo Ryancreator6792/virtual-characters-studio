@@ -13,7 +13,8 @@ const storedPlan = {
     { taskId: "diagnose", capability: "error_detection", dependencies: [],
       assignedAgentId: "system_observer", status: "planned",
       reason: "eligible_agent_selected", estimatedCostUnits: 2,
-      maxAttempts: 2, requiresOwnerApproval: false,\n      executionContract: { requiredTool: "logs_read", requiredPermission: "read_logs", autonomyClass: "read_only" } },
+      maxAttempts: 2, requiresOwnerApproval: false,
+      executionContract: { requiredTool: "logs_read", requiredPermission: "read_logs", autonomyClass: "read_only" } },
     { taskId: "review", capability: "content_review", dependencies: ["diagnose"],
       assignedAgentId: "quality_reviewer", status: "planned",
       reason: "eligible_agent_selected", estimatedCostUnits: 1,
@@ -99,7 +100,7 @@ test("rejects an incomplete persisted task graph", async () => {
   }), /incomplete/);
 });
 
-test("rejects invalid stored plan JSON and metadata mismatch", async () => {
+test("rejects invalid stored plan JSON and metadata mismatch", async () => {\n  const invalidContract = createDb({ plan: { ...storedPlan, tasks: [\n    { ...storedPlan.tasks[0], executionContract: { requiredTool: "", requiredPermission: "read_logs", autonomyClass: "read_only" } },\n    storedPlan.tasks[1]\n  ] } });\n  await assert.rejects(getAgentOrchestrationPlan({ db: invalidContract, planId: "plan-001" }), /execution contract is invalid/);
   const invalid = createDb({ plan: { ...storedPlan, policy: { automaticExecution: true, automaticAssignment: false } } });
   await assert.rejects(getAgentOrchestrationPlan({ db: invalid, planId: "plan-001" }), /contract is invalid/);
   const mismatch = createDb({ mutatePlanRow(row) { row.goal = "Different goal"; } });
