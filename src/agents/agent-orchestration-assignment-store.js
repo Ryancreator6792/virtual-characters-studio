@@ -113,11 +113,6 @@ export async function assignAgentToOrchestrationTask({
   if (!targetRoleId) throw new Error("Selected agent has no registered organizational role.");
   const delegation = evaluateVcsRoleDelegation({ requesterRoleId, targetRoleId });
   if (!delegation.allowed) throw new Error("Organizational role delegation denied: " + delegation.reason);
-  const requesterRoleId = requiredText(delegatorRoleId, "delegatorRoleId", 128);
-  const targetRoleId = getVcsAgentOrganizationalRoleId(selectedAgentId);
-  if (!targetRoleId) throw new Error("Selected agent has no registered organizational role.");
-  const delegation = evaluateVcsRoleDelegation({ requesterRoleId, targetRoleId });
-  if (!delegation.allowed) throw new Error("Organizational role delegation denied: " + delegation.reason);
   const reason = requiredText(reasonCode, "reasonCode", 128);
   if (!cryptoProvider || typeof cryptoProvider.randomUUID !== "function") {
     throw new Error("A secure UUID provider is required.");
@@ -248,7 +243,7 @@ export async function getAgentOrchestrationAssignment({ db, planId, taskId } = {
   const row = await db.prepare(`
     SELECT assignment_id, plan_id, task_key, agent_id, required_tool,
       required_permission, autonomy_class, contract_json, idempotency_key,
-      assigned_by, reason_code, created_at
+      assigned_by, reason_code, delegator_role_id, target_role_id, created_at
     FROM agent_orchestration_assignments
     WHERE plan_id = ? AND task_key = ? LIMIT 1
   `).bind(plan, task).first();
