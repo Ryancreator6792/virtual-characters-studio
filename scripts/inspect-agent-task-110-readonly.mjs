@@ -71,7 +71,7 @@ export async function inspectTask110ReadOnly({
   const tasks = await select(fetchImpl, token, `
     SELECT id, agent_role, task_type, input_data, status, attempts,
       recovery_state, lease_token, lease_expires_at, lease_generation,
-      next_attempt_at, idempotency_scope, idempotency_key
+      recovery_transition_id, next_attempt_at, idempotency_scope, idempotency_key
     FROM agent_tasks WHERE id = ? LIMIT 2
   `, [TARGET.taskId]);
   assert(tasks.length === 1, "Task110 must resolve to exactly one row.");
@@ -99,7 +99,8 @@ export async function inspectTask110ReadOnly({
     })}`);
   assert(task.status === "queued" && task.recovery_state === "retry_wait" &&
     Number(task.lease_generation) === 2 &&
-    task.lease_token === null && task.lease_expires_at === null,
+    task.lease_token === null && task.lease_expires_at === null &&
+    task.recovery_transition_id === null,
     "Task110 state changed; refusing to declare it ready.");
   let input;
   try {
@@ -126,10 +127,12 @@ export async function inspectTask110ReadOnly({
     })}`);
 
   const audit = await select(fetchImpl, token, `
-    SELECT decision, reason_code, recovery_transition_id
+    SELECT event_id, agent_id, stage, decision, reason_code
     FROM agent_task_recovery_audit WHERE task_id = ? ORDER BY rowid
   `, [TARGET.taskId]);
-  assert(audit.length === 1 && audit[0].decision === "reclaim_ready" &&
+  assert(audit.length === 1 && /^[0-9a-f]{32}$/.test(audit[0].event_id) &&
+    audit[0].agent_id === "system_observer" && audit[0].stage === "recover" &&
+    audit[0].decision === "reclaim_ready" &&
     audit[0].reason_code === "expired_lease_requires_side_effect_journal_and_retry_policy",
     "Task110 recovery audit is missing or unexpected.");
   const effects = await select(fetchImpl, token, `
