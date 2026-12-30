@@ -19,7 +19,7 @@ function fixture({ current = base, stored = null, event = null, events = [] } = 
       const statement = { bind(...args) { values = args; return statement; },
         async first() {
           statements.push({ kind: "first", sql, values });
-          if (sql.includes("SELECT event_id, event_sequence")) return event ?? { event_id: uuid(), event_sequence: 1 };
+          if (sql.includes("SELECT attempt_id, plan_id, task_key")) return current ?? base;
           if (sql.includes("FROM agent_orchestration_attempt_events")) return event;
           if (sql.includes("SELECT attempt_id, status, lease_token")) return current;
           return stored;
@@ -72,11 +72,34 @@ test("finalizes a running attempt with durable result and checkpoint", async () 
   assert.deepEqual(result.attempt.result, { passed: true });
 });
 test("reads contiguous append-only lifecycle events", async () => {
-  const f = fixture({ events: [{ attempt_id: attemptId, event_id: "event-1",
+  const f = fixture({ current: { ...base, status: "running" }, events: [{ attempt_id: attemptId, event_id: "event-1",
     event_sequence: 1, event_type: "attempt_started", status: "running",
-    lease_generation: 1, idempotency_key: "start-1", metadata_json: "{}",
+    lease_generation: 1, idempotency_key: "start-1", metadata_json: JSON.stringify({ operation: "start", reasonCode: "test" }),
     created_at: "2026-12-30 16:00:00" }] });
   const result = await listAgentOrchestrationAttemptEvents({ db: f.db, attemptId });
   assert.equal(result.events.length, 1);
   assert.equal(result.integrity.verified, true);
+});
+
+test("rejects lifecycle streams whose event order conflicts with the state machine", async () => {
+  const f = fixture({ current: { ...base, status: "running" }, events: [{
+    attempt_id: attemptId, event_id: "event-1", event_sequence: 1,
+    event_type: "attempt_completed", status: "completed", lease_generation: 1,
+    idempotency_key: "complete-1",
+    metadata_json: JSON.stringify({ operation: "complete", reasonCode: "test", resultJson: "{}" }),
+    created_at: "2026-12-30 16:00:00"
+  }] });
+  await assert.rejects(() => listAgentOrchestrationAttemptEvents({ db: f.db, attemptId }),
+    /violates the attempt state machine/);
+});
+test("rejects a valid-looking event stream that disagrees with the attempt row", async () => {
+  const f = fixture({ current: { ...base, status: "completed" }, events: [{
+    attempt_id: attemptId, event_id: "event-1", event_sequence: 1,
+    event_type: "attempt_started", status: "running", lease_generation: 1,
+    idempotency_key: "start-1",
+    metadata_json: JSON.stringify({ operation: "start", reasonCode: "test" }),
+    created_at: "2026-12-30 16:00:00"
+  }] });
+  await assert.rejects(() => listAgentOrchestrationAttemptEvents({ db: f.db, attemptId }),
+    /does not match the persisted attempt status/);
 });
