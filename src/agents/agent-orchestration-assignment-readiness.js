@@ -94,17 +94,20 @@ export function evaluateAgentOrchestrationAssignmentReadiness({
     const incompleteDependencies = task.dependencies.filter(id =>
       tasks.get(id).currentStatus !== "completed"
     );
+    const contract = task.executionContract ?? null;
     const candidates = enabledAgents
       .filter(agent => agent.capabilities.includes(task.capability))
-      .filter(agent => !task.requiredTool || agent.allowedTools.includes(task.requiredTool))
-      .filter(agent => !task.requiredPermission || agent.permissions.includes(task.requiredPermission))
+      .filter(agent => !contract || agent.allowedTools.includes(contract.requiredTool))
+      .filter(agent => !contract || agent.permissions.includes(contract.requiredPermission))
+      .filter(agent => !contract || agent.autonomy === contract.autonomyClass)
       .map(agent => ({
         agentId: agent.id,
         department: agent.department,
         autonomy: agent.autonomy,
         capabilityVerified: true,
-        toolContractVerified: Boolean(task.requiredTool),
-        permissionContractVerified: Boolean(task.requiredPermission)
+        toolContractVerified: Boolean(contract),
+        permissionContractVerified: Boolean(contract),
+        autonomyContractVerified: Boolean(contract)
       }));
 
     const base = {
