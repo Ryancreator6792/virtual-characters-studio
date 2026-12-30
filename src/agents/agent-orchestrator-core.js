@@ -1,0 +1,218 @@
+import { listAgents } from "./agent-registry.js";
+
+export const ORCHESTRATOR_PLAN_VERSION = "1.0.0";
+export const ORCHESTRATOR_LIMITS = Object.freeze({
+  maxTasks: 50,
+  maxGoalLength: 2000,
+  maxTaskIdLength: 96,
+  maxCapabilityLength: 96,
+  maxDependenciesPerTask: 20,
+  maxBudgetUnits: 100000,
+  maxDurationMs: 7 * 24 * 60 * 60 * 1000
+});
+
+const RESTRICTED_ACTIONS = new Set([
+  "production_deploy",
+  "secret_change",
+  "destructive_data_change",
+  "external_publish",
+  "external_communication",
+  "payment",
+  "material_spend",
+  "access_control_change",
+  "ownership_change"
+]);
+
+function requiredText(value, field, maxLength) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(field + " is required.");
+  }
+  const normalized = value.trim();
+  if (normalized.length > maxLength) {
+    throw new Error(field + " exceeds the maximum length.");
+  }
+  return normalized;
+}
+
+function safeInteger(value, field, min, max) {
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(field + " is outside the supported range.");
+  }
+  return value;
+}
+
+function normalizeTask(task, index) {
+  if (!task || typeof task !== "object" || Array.isArray(task)) {
+    throw new Error("tasks[" + index + "] must be an object.");
+  }
+  const id = requiredText(task.id, "tasks[" + index + "].id", ORCHESTRATOR_LIMITS.maxTaskIdLength);
+  const capability = requiredText(task.capability, "tasks[" + index + "].capability", ORCHESTRATOR_LIMITS.maxCapabilityLength);
+  const dependencies = task.dependencies ?? [];
+  if (!Array.isArray(dependencies) || dependencies.length > ORCHESTRATOR_LIMITS.maxDependenciesPerTask) {
+    throw new Error("Task dependencies are invalid.");
+  }
+  const normalizedDependencies = dependencies.map((dependency, dependencyIndex) =>
+    requiredText(dependency, "tasks[" + index + "].dependencies[" + dependencyIndex + "]", ORCHESTRATOR_LIMITS.maxTaskIdLength)
+  );
+  if (new Set(normalizedDependencies).size !== normalizedDependencies.length) {
+    throw new Error("Task dependencies must be unique.");
+  }
+  const estimatedCostUnits = safeInteger(task.estimatedCostUnits ?? 0, "estimatedCostUnits", 0, ORCHESTRATOR_LIMITS.maxBudgetUnits);
+  const maxAttempts = safeInteger(task.maxAttempts ?? 1, "maxAttempts", 1, 5);
+  const action = task.action === undefined || task.action === null
+    ? null
+    : requiredText(task.action, "action", 96);
+  return Object.freeze({
+    id,
+    capability,
+    dependencies: Object.freeze(normalizedDependencies),
+    estimatedCostUnits,
+    maxAttempts,
+    action
+  });
+}
+
+function findCycle(tasksById) {
+  const visiting = new Set();
+  const visited = new Set();
+  const path = [];
+  function visit(id) {
+    if (visiting.has(id)) {
+      const start = path.indexOf(id);
+      return path.slice(start).concat(id);
+    }
+    if (visited.has(id)) return null;
+    visiting.add(id);
+    path.push(id);
+    for (const dependency of tasksById.get(id).dependencies) {
+      const cycle = visit(dependency);
+      if (cycle) return cycle;
+    }
+    path.pop();
+    visiting.delete(id);
+    visited.add(id);
+    return null;
+  }
+  for (const id of tasksById.keys()) {
+    const cycle = visit(id);
+    if (cycle) return cycle;
+  }
+  return null;
+}
+
+function topologicalOrder(tasksById) {
+  const remaining = new Map(
+    [...tasksById].map(([id, task]) => [id, new Set(task.dependencies)])
+  );
+  const order = [];
+  while (remaining.size) {
+    const ready = [...remaining]
+      .filter(([, dependencies]) => dependencies.size === 0)
+      .map(([id]) => id)
+      .sort();
+    if (!ready.length) throw new Error("Task dependency graph contains a cycle.");
+    for (const id of ready) {
+      order.push(id);
+      remaining.delete(id);
+      for (const dependencies of remaining.values()) dependencies.delete(id);
+    }
+  }
+  return order;
+}
+
+function chooseAgent(capability, agents, loads) {
+  const candidates = agents
+    .filter(agent => agent.enabled && agent.capabilities.includes(capability))
+    .sort((a, b) => (loads.get(a.id) ?? 0) - (loads.get(b.id) ?? 0) || a.id.localeCompare(b.id));
+  return candidates[0] ?? null;
+}
+
+export function createAgentOrchestrationPlan({
+  goal,
+  tasks,
+  budgetUnits,
+  deadlineAt,
+  now = Date.now()
+} = {}) {
+  const safeGoal = requiredText(goal, "goal", ORCHESTRATOR_LIMITS.maxGoalLength);
+  if (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > ORCHESTRATOR_LIMITS.maxTasks) {
+    throw new Error("tasks must contain between 1 and 50 items.");
+  }
+  const safeBudget = safeInteger(budgetUnits, "budgetUnits", 0, ORCHESTRATOR_LIMITS.maxBudgetUnits);
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error("now must be a valid timestamp.");
+  const deadline = Date.parse(deadlineAt);
+  if (!Number.isFinite(deadline) || deadline <= now || deadline - now > ORCHESTRATOR_LIMITS.maxDurationMs) {
+    throw new Error("deadlineAt must be within the next 7 days.");
+  }
+
+  const normalized = tasks.map(normalizeTask);
+  const tasksById = new Map();
+  for (const task of normalized) {
+    if (tasksById.has(task.id)) throw new Error("Task IDs must be unique.");
+    tasksById.set(task.id, task);
+  }
+  for (const task of normalized) {
+    if (task.dependencies.includes(task.id)) throw new Error("A task cannot depend on itself.");
+    for (const dependency of task.dependencies) {
+      if (!tasksById.has(dependency)) throw new Error("Task dependency does not exist: " + dependency);
+    }
+  }
+  const cycle = findCycle(tasksById);
+  if (cycle) throw new Error("Task dependency cycle detected: " + cycle.join(" -> "));
+
+  const totalEstimatedCostUnits = normalized.reduce((sum, task) => sum + task.estimatedCostUnits, 0);
+  if (totalEstimatedCostUnits > safeBudget) {
+    throw new Error("Estimated task cost exceeds the orchestration budget.");
+  }
+
+  const agents = listAgents({ enabledOnly: true });
+  const loads = new Map();
+  const planned = new Map();
+  const orderedIds = topologicalOrder(tasksById);
+  for (const id of orderedIds) {
+    const task = tasksById.get(id);
+    const restricted = task.action !== null && RESTRICTED_ACTIONS.has(task.action);
+    const agent = chooseAgent(task.capability, agents, loads);
+    const dependenciesReady = task.dependencies.every(dependency => planned.has(dependency));
+    const assignment = agent && !restricted ? agent.id : null;
+    if (assignment) loads.set(assignment, (loads.get(assignment) ?? 0) + 1);
+    planned.set(id, {
+      taskId: id,
+      capability: task.capability,
+      dependencies: [...task.dependencies],
+      assignedAgentId: assignment,
+      status: restricted ? "owner_approval_required" : agent ? "planned" : "blocked",
+      reason: restricted
+        ? "restricted_action_requires_owner_approval"
+        : agent
+          ? dependenciesReady ? "eligible_agent_selected" : "dependency_not_planned"
+          : "no_enabled_agent_has_required_capability",
+      estimatedCostUnits: task.estimatedCostUnits,
+      maxAttempts: task.maxAttempts,
+      requiresOwnerApproval: restricted
+    });
+  }
+
+  return {
+    schemaVersion: ORCHESTRATOR_PLAN_VERSION,
+    goal: safeGoal,
+    generatedAt: new Date(now).toISOString(),
+    deadlineAt: new Date(deadline).toISOString(),
+    budgetUnits: safeBudget,
+    totalEstimatedCostUnits,
+    policy: {
+      deterministicPlanning: true,
+      automaticExecution: false,
+      automaticAssignment: false,
+      externalProviderCalls: false,
+      ownerApprovalRequiredForRestrictedActions: true
+    },
+    summary: {
+      taskCount: normalized.length,
+      assignedCount: [...planned.values()].filter(task => task.status === "planned").length,
+      blockedCount: [...planned.values()].filter(task => task.status === "blocked").length,
+      ownerApprovalCount: [...planned.values()].filter(task => task.requiresOwnerApproval).length
+    },
+    tasks: orderedIds.map(id => planned.get(id))
+  };
+}
