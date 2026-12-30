@@ -39,6 +39,9 @@ export function evaluateAgentOrchestrationExecutionAdmission({
       typeof plan.deadlineAt !== "string" || !Array.isArray(plan.tasks)) {
     fail("the orchestration plan is invalid.");
   }
+  if (!["planned", "running"].includes(plan.status)) {
+    fail("the orchestration plan is not in an executable lifecycle state.");
+  }
   const deadline = Date.parse(plan.deadlineAt);
   if (!Number.isFinite(deadline) || deadline <= now) {
     fail("the orchestration plan deadline has expired or is invalid.");
