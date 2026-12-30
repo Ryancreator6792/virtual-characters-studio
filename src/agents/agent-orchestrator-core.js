@@ -139,9 +139,12 @@ function topologicalOrder(tasksById) {
   return order;
 }
 
-function chooseAgent(capability, agents, loads) {
+function chooseAgent(capability, agents, loads, executionContract = null) {
   const candidates = agents
     .filter(agent => agent.enabled && agent.capabilities.includes(capability))
+    .filter(agent => !executionContract || agent.allowedTools.includes(executionContract.requiredTool))
+    .filter(agent => !executionContract || agent.permissions.includes(executionContract.requiredPermission))
+    .filter(agent => !executionContract || agent.autonomy === executionContract.autonomyClass)
     .sort((a, b) => (loads.get(a.id) ?? 0) - (loads.get(b.id) ?? 0) || a.id.localeCompare(b.id));
   return candidates[0] ?? null;
 }
@@ -191,7 +194,7 @@ export function createAgentOrchestrationPlan({
   for (const id of orderedIds) {
     const task = tasksById.get(id);
     const restricted = task.action !== null && RESTRICTED_ACTIONS.has(task.action);
-    const agent = chooseAgent(task.capability, agents, loads);
+    const agent = chooseAgent(task.capability, agents, loads, task.executionContract);
     const dependenciesReady = task.dependencies.every(dependency => planned.has(dependency));
     const assignment = agent && !restricted ? agent.id : null;
     if (assignment) loads.set(assignment, (loads.get(assignment) ?? 0) + 1);
