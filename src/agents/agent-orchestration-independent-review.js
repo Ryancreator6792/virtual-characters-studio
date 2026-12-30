@@ -1,7 +1,7 @@
 const REVIEW_OUTCOMES = new Set(["approved", "rejected", "needs_revision"]);
 
 function fail(message) {
-  throw new Error("Orchestration independent review: " + message);
+undefinedthrow new Error("Orchestration independent review: " + message);
 }
 function requiredText(value, field, max = 256) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
@@ -84,34 +84,34 @@ function normalize(row) {
 
 /**
  * Persists an independent, immutable review of a completed attempt.
- * The reviewer must differ from the executing agent and both supplied
- * readbacks must carry verified integrity markers. This records a review;
+ * The attempt and complete lifecycle are loaded and verified directly from
+ * D1. Caller-supplied readbacks are never accepted. This records a review;
  * it does not dispatch work, invoke tools, or authorize external effects.
  */
 export async function recordAgentOrchestrationIndependentReview({
-  db, attemptReadback, lifecycleReadback, reviewerId, reviewVersion = 1,
+  db, attemptId, reviewerId, reviewVersion = 1,
   outcome, evidence, idempotencyKey, reasonCode = "independent_quality_review",
   now = Date.now(), cryptoProvider = globalThis.crypto
 } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     fail("a D1 database with atomic batch support is required.");
   }
-  if (attemptReadback?.integrity?.verified !== true ||
-      attemptReadback?.integrity?.readOnly !== true ||
-      lifecycleReadback?.integrity?.verified !== true ||
-      lifecycleReadback?.integrity?.readOnly !== true) {
-    fail("verified read-only attempt and lifecycle readbacks are required.");
-  }
-  const attempt = attemptReadback.attempt;
-  const attemptId = requiredText(attempt?.attemptId, "attemptId", 96);
-  const agentId = requiredText(attempt?.agentId, "agentId", 128);
-  const reviewer = requiredText(reviewerId, "reviewerId", 128);
-  if (reviewer === agentId) fail("the executing agent cannot review its own attempt.");
-  if (attempt.status !== "completed" || lifecycleReadback.attemptId !== attemptId ||
+  const id = requiredText(attemptId, "attemptId", 96);
+  const lifecycleReadback = await listAgentOrchestrationAttemptEvents({ db, attemptId: id });
+  if (lifecycleReadback.integrity?.verified !== true ||
+      lifecycleReadback.integrity?.readOnly !== true ||
+      lifecycleReadback.attemptId !== id ||
       lifecycleReadback.projection?.status !== "completed" ||
       lifecycleReadback.projection?.terminal !== true) {
-    fail("only a completed attempt with a verified terminal lifecycle can be reviewed.");
+    fail("a database-verified completed attempt and terminal lifecycle are required.");
   }
+  const attempt = lifecycleReadback.attempt;
+  if (!attempt || attempt.attemptId !== id || attempt.status !== "completed") {
+    fail("persisted attempt does not match the verified completed lifecycle.");
+  }
+  const agentId = requiredText(attempt.agentId, "agentId", 128);
+  const reviewer = requiredText(reviewerId, "reviewerId", 128);
+  if (reviewer === agentId) fail("the executing agent cannot review its own attempt.");
   if (!Number.isSafeInteger(reviewVersion) || reviewVersion < 1 || reviewVersion > 5) {
     fail("reviewVersion must be between 1 and 5.");
   }
