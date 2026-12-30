@@ -11,6 +11,7 @@ const planReadback = {
   integrity: { verified: true, readOnly: true },
   plan: {
     id: "plan-001",
+    status: "planned",
     deadlineAt: "2027-01-02T00:00:00.000Z",
     tasks: [{
       taskId: "diagnose",
@@ -35,6 +36,8 @@ const assignmentReadback = {
   planId: "plan-001",
   taskId: "diagnose",
   agentId: "technology_operator",
+  delegatorRoleId: "senior_engineering_agent",
+  targetRoleId: "debugging_agent",
   executionContract: contract,
   idempotencyKey: "assignment:plan-001:diagnose",
   integrity: { verified: true, readOnly: true }
@@ -46,6 +49,8 @@ const assignmentEventsReadback = {
     taskId: "diagnose",
     assignmentId: "assignment-001",
     agentId: "technology_operator",
+    delegatorRoleId: "senior_engineering_agent",
+    targetRoleId: "debugging_agent",
     idempotencyKey: "assignment:plan-001:diagnose",
     executionContract: contract,
     sequence: 1
@@ -67,6 +72,8 @@ test("admits a currently planned task with matching assignment, audit, and live 
   const result = evaluateAgentOrchestrationExecutionAdmission(input());
   assert.equal(result.admitted, true);
   assert.equal(result.agentId, "technology_operator");
+  assert.equal(result.delegatorRoleId, "senior_engineering_agent");
+  assert.equal(result.targetRoleId, "debugging_agent");
   assert.equal(result.executionContract.requiredTool, "logs_read");
   assert.deepEqual(result.safety, {
     readOnly: true,
@@ -111,6 +118,15 @@ test("rejects blocked and terminal orchestration plan lifecycle states", () => {
   }
 });
 
+test("rejects missing or unauthorized organizational role delegation", () => {
+  assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
+    assignmentReadback: { ...assignmentReadback, delegatorRoleId: "project_technical_manager" }
+  })), /role delegation is missing, mismatched, or unauthorized/);
+  assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
+    assignmentReadback: { ...assignmentReadback, targetRoleId: "qa_test_agent" }
+  })), /role delegation is missing, mismatched, or unauthorized/);
+});
+
 test("rejects missing or conflicting assignment audit evidence", () => {
   assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
     assignmentEventsReadback: { ...assignmentEventsReadback, events: [] }
@@ -123,7 +139,7 @@ test("rejects missing or conflicting assignment audit evidence", () => {
 
 test("rejects disabled or contract-incompatible agents and unverified readbacks", () => {
   assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
-    assignmentReadback: { ...assignmentReadback, agentId: "quality_reviewer" }
+    assignmentReadback: { ...assignmentReadback, agentId: "quality_reviewer", targetRoleId: "qa_test_agent" }
   })), /live registry contract/);
   assert.throws(() => evaluateAgentOrchestrationExecutionAdmission(input({
     progressReadback: { ...progressReadback,

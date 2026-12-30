@@ -1,4 +1,5 @@
 import { getAgent } from "./agent-registry.js";
+import { evaluateVcsRoleDelegation, getVcsAgentOrganizationalRoleId } from "./agent-organizational-role-contracts.js";
 
 const AUTONOMY_CLASSES = new Set([
   "read_only", "draft_only", "bounded_execution", "review_only", "approval_gated"
@@ -60,7 +61,9 @@ export function evaluateAgentOrchestrationExecutionAdmission({
       assignmentReadback.planId !== plan.id ||
       typeof assignmentReadback.assignmentId !== "string" ||
       typeof assignmentReadback.taskId !== "string" ||
-      typeof assignmentReadback.agentId !== "string") {
+      typeof assignmentReadback.agentId !== "string" ||
+      typeof assignmentReadback.delegatorRoleId !== "string" ||
+      typeof assignmentReadback.targetRoleId !== "string") {
     fail("a verified persisted assignment is required.");
   }
   if (!assignmentEventsReadback ||
@@ -114,6 +117,16 @@ export function evaluateAgentOrchestrationExecutionAdmission({
     fail("the persisted agent conflicts with the immutable plan assignment.");
   }
 
+  const expectedTargetRoleId = getVcsAgentOrganizationalRoleId(assignmentReadback.agentId);
+  const roleDelegation = evaluateVcsRoleDelegation({
+    requesterRoleId: assignmentReadback.delegatorRoleId,
+    targetRoleId: assignmentReadback.targetRoleId
+  });
+  if (!expectedTargetRoleId || assignmentReadback.targetRoleId !== expectedTargetRoleId ||
+      !roleDelegation.allowed) {
+    fail("the persisted organizational role delegation is missing, mismatched, or unauthorized.");
+  }
+
   const agent = getAgent(assignmentReadback.agentId);
   if (!agent || !agent.enabled ||
       !agent.capabilities.includes(task.capability) ||
@@ -133,6 +146,8 @@ export function evaluateAgentOrchestrationExecutionAdmission({
   if (event.planId !== plan.id ||
       event.assignmentId !== assignmentReadback.assignmentId ||
       event.agentId !== assignmentReadback.agentId ||
+      event.delegatorRoleId !== assignmentReadback.delegatorRoleId ||
+      event.targetRoleId !== assignmentReadback.targetRoleId ||
       event.idempotencyKey !== assignmentReadback.idempotencyKey ||
       !sameContract(event.executionContract, contract)) {
     fail("the assignment audit event does not match the persisted assignment.");
@@ -144,6 +159,8 @@ export function evaluateAgentOrchestrationExecutionAdmission({
     taskId: task.taskId,
     assignmentId: assignmentReadback.assignmentId,
     agentId: assignmentReadback.agentId,
+    delegatorRoleId: assignmentReadback.delegatorRoleId,
+    targetRoleId: assignmentReadback.targetRoleId,
     maxAttempts: task.maxAttempts,
     executionContract: {
       requiredTool: contract.requiredTool,

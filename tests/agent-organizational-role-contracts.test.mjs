@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   evaluateVcsRoleDelegation,
   getVcsOrganizationalRole,
+  getVcsAgentOrganizationalRoleId,
   isVcsRuntimeRole,
   listVcsOrganizationalRoles,
   VCS_ROLE_CONTRACT_VERSION
@@ -68,6 +69,12 @@ test("unknown roles fail closed and successful delegation grants no runtime auth
   assert.equal(result.runtimeProvisioning, false);
   assert.equal(result.toolGrant, false);
   assert.equal(result.executionAuthorized, false);
+});
+
+test("maps only explicitly registered runtime agents to organizational roles", () => {
+  assert.equal(getVcsAgentOrganizationalRoleId("technology_operator"), "debugging_agent");
+  assert.equal(getVcsAgentOrganizationalRoleId("quality_reviewer"), "qa_test_agent");
+  assert.equal(getVcsAgentOrganizationalRoleId("creative_director"), null);
 });
 
 test("returned role metadata cannot mutate the internal registry", () => {

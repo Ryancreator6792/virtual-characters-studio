@@ -1,4 +1,5 @@
 import { getAgent } from "./agent-registry.js";
+import { evaluateVcsRoleDelegation, getVcsAgentOrganizationalRoleId } from "./agent-organizational-role-contracts.js";
 
 const AUTONOMY_CLASSES = new Set([
   "read_only", "draft_only", "bounded_execution", "review_only", "approval_gated"
@@ -19,7 +20,8 @@ function normalizeAssignment(row) {
   if (!row || typeof row.assignment_id !== "string" ||
       typeof row.plan_id !== "string" || typeof row.task_key !== "string" ||
       typeof row.agent_id !== "string" || typeof row.contract_json !== "string" ||
-      typeof row.idempotency_key !== "string" || typeof row.assigned_by !== "string") {
+      typeof row.idempotency_key !== "string" || typeof row.assigned_by !== "string" ||
+      typeof row.delegator_role_id !== "string" || typeof row.target_role_id !== "string") {
     throw new Error("Stored orchestration assignment is invalid.");
   }
   let contract;
@@ -43,6 +45,8 @@ function normalizeAssignment(row) {
     executionContract: contract,
     idempotencyKey: row.idempotency_key,
     assignedBy: row.assigned_by,
+    delegatorRoleId: row.delegator_role_id,
+    targetRoleId: row.target_role_id,
     reasonCode: row.reason_code,
     createdAt: row.created_at,
     integrity: { verified: true, readOnly: true }
@@ -93,6 +97,7 @@ export async function assignAgentToOrchestrationTask({
   agentId,
   idempotencyKey,
   assignedBy = "system_orchestrator",
+  delegatorRoleId,
   reasonCode = "contract_verified_assignment",
   cryptoProvider = globalThis.crypto
 } = {}) {
@@ -103,6 +108,11 @@ export async function assignAgentToOrchestrationTask({
   const selectedAgentId = requiredText(agentId, "agentId", 96);
   const key = requiredText(idempotencyKey, "idempotencyKey");
   const actor = requiredText(assignedBy, "assignedBy", 128);
+  const requesterRoleId = requiredText(delegatorRoleId, "delegatorRoleId", 128);
+  const targetRoleId = getVcsAgentOrganizationalRoleId(selectedAgentId);
+  if (!targetRoleId) throw new Error("Selected agent has no registered organizational role.");
+  const delegation = evaluateVcsRoleDelegation({ requesterRoleId, targetRoleId });
+  if (!delegation.allowed) throw new Error("Organizational role delegation denied: " + delegation.reason);
   const reason = requiredText(reasonCode, "reasonCode", 128);
   if (!cryptoProvider || typeof cryptoProvider.randomUUID !== "function") {
     throw new Error("A secure UUID provider is required.");
@@ -155,7 +165,7 @@ export async function assignAgentToOrchestrationTask({
   const existing = await db.prepare(`
     SELECT assignment_id, plan_id, task_key, agent_id, required_tool,
       required_permission, autonomy_class, contract_json, idempotency_key,
-      assigned_by, reason_code, created_at
+      assigned_by, reason_code, delegator_role_id, target_role_id, created_at
     FROM agent_orchestration_assignments
     WHERE plan_id = ? AND idempotency_key = ? LIMIT 1
   `).bind(plan.id, key).first();
@@ -163,6 +173,7 @@ export async function assignAgentToOrchestrationTask({
     const normalized = normalizeAssignment(existing);
     if (normalized.taskId !== id || normalized.agentId !== selectedAgentId ||
         normalized.assignedBy !== actor || normalized.reasonCode !== reason ||
+        normalized.delegatorRoleId !== requesterRoleId || normalized.targetRoleId !== targetRoleId ||
         existing.contract_json !== contractJson) {
       throw new Error("Idempotency key conflict: assignment request does not match.");
     }
@@ -178,9 +189,9 @@ export async function assignAgentToOrchestrationTask({
     INSERT INTO agent_orchestration_assignments (
       assignment_id, plan_id, task_key, agent_id, required_tool,
       required_permission, autonomy_class, contract_json, idempotency_key,
-      assigned_by, reason_code
+      assigned_by, reason_code, delegator_role_id, target_role_id
     )
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
     WHERE EXISTS (
       SELECT 1 FROM agent_orchestration_plans WHERE id = ?
     )
@@ -196,14 +207,14 @@ export async function assignAgentToOrchestrationTask({
   `).bind(
     assignmentId, plan.id, id, selectedAgentId, contract.requiredTool,
     contract.requiredPermission, contract.autonomyClass, contractJson, key,
-    actor, reason, plan.id, plan.id, id, plan.id, id
+    actor, reason, requesterRoleId, targetRoleId, plan.id, plan.id, id, plan.id, id
   );
   await db.batch([insert]);
 
   const stored = await db.prepare(`
     SELECT assignment_id, plan_id, task_key, agent_id, required_tool,
       required_permission, autonomy_class, contract_json, idempotency_key,
-      assigned_by, reason_code, created_at
+      assigned_by, reason_code, delegator_role_id, target_role_id, created_at
     FROM agent_orchestration_assignments
     WHERE plan_id = ? AND task_key = ? LIMIT 1
   `).bind(plan.id, id).first();
@@ -214,7 +225,8 @@ export async function assignAgentToOrchestrationTask({
   if (assignment.assignmentId !== assignmentId ||
       assignment.agentId !== selectedAgentId ||
       stored.contract_json !== contractJson ||
-      assignment.idempotencyKey !== key) {
+      assignment.idempotencyKey !== key ||
+      assignment.delegatorRoleId !== requesterRoleId || assignment.targetRoleId !== targetRoleId) {
     throw new Error("Persisted assignment does not match the requested assignment.");
   }
   return { created: true, reused: false, assignment,
@@ -231,7 +243,7 @@ export async function getAgentOrchestrationAssignment({ db, planId, taskId } = {
   const row = await db.prepare(`
     SELECT assignment_id, plan_id, task_key, agent_id, required_tool,
       required_permission, autonomy_class, contract_json, idempotency_key,
-      assigned_by, reason_code, created_at
+      assigned_by, reason_code, delegator_role_id, target_role_id, created_at
     FROM agent_orchestration_assignments
     WHERE plan_id = ? AND task_key = ? LIMIT 1
   `).bind(plan, task).first();
