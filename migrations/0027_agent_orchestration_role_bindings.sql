@@ -13,10 +13,15 @@ ALTER TABLE agent_orchestration_assignment_events
 
 CREATE TRIGGER IF NOT EXISTS trg_agent_orchestration_assignment_role_binding_required
 BEFORE INSERT ON agent_orchestration_assignments
-WHEN NEW.delegator_role_id IS NULL OR length(trim(NEW.delegator_role_id)) = 0
-  OR NEW.target_role_id IS NULL OR length(trim(NEW.target_role_id)) = 0
+WHEN NOT (
+  NEW.delegator_role_id = 'senior_engineering_agent'
+  AND (
+    (NEW.agent_id = 'technology_operator' AND NEW.target_role_id = 'debugging_agent')
+    OR (NEW.agent_id = 'quality_reviewer' AND NEW.target_role_id = 'qa_test_agent')
+  )
+)
 BEGIN
-  SELECT RAISE(ABORT, 'orchestration assignment role binding is required');
+  SELECT RAISE(ABORT, 'orchestration assignment role delegation is not allowed');
 END;
 
 DROP TRIGGER IF EXISTS trg_agent_assignment_event_after_insert;
