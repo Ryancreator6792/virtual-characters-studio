@@ -1,0 +1,95 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createAgentOrchestrationPlan,
+  ORCHESTRATOR_PLAN_VERSION
+} from "../src/agents/agent-orchestrator-core.js";
+
+const NOW = Date.parse("2026-12-30T12:00:00.000Z");
+const BASE = {
+  goal: "Prepare a bounded engineering change",
+  budgetUnits: 20,
+  deadlineAt: "2026-12-31T12:00:00.000Z",
+  now: NOW
+};
+
+test("creates a deterministic dependency-ordered plan using enabled registry capabilities", () => {
+  const input = {
+    ...BASE,
+    tasks: [
+      { id: "qa", capability: "content_review", dependencies: ["diagnose"], estimatedCostUnits: 2 },
+      { id: "diagnose", capability: "error_detection", estimatedCostUnits: 3 }
+    ]
+  };
+  const first = createAgentOrchestrationPlan(input);
+  const second = createAgentOrchestrationPlan(input);
+  assert.equal(first.schemaVersion, ORCHESTRATOR_PLAN_VERSION);
+  assert.deepEqual(first, second);
+  assert.deepEqual(first.tasks.map(task => task.taskId), ["diagnose", "qa"]);
+  assert.equal(first.tasks[0].assignedAgentId, "system_observer");
+  assert.equal(first.tasks[1].assignedAgentId, "quality_reviewer");
+  assert.equal(first.policy.automaticExecution, false);
+});
+
+test("rejects duplicate task identifiers and unknown dependencies", () => {
+  assert.throws(() => createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [
+      { id: "same", capability: "error_detection" },
+      { id: "same", capability: "content_review" }
+    ]
+  }), /unique/);
+  assert.throws(() => createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [{ id: "one", capability: "error_detection", dependencies: ["missing"] }]
+  }), /does not exist/);
+});
+
+test("rejects dependency cycles", () => {
+  assert.throws(() => createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [
+      { id: "a", capability: "error_detection", dependencies: ["b"] },
+      { id: "b", capability: "content_review", dependencies: ["a"] }
+    ]
+  }), /cycle detected/);
+});
+
+test("rejects plans exceeding budget and deadlines outside the bounded window", () => {
+  assert.throws(() => createAgentOrchestrationPlan({
+    ...BASE,
+    budgetUnits: 2,
+    tasks: [{ id: "expensive", capability: "error_detection", estimatedCostUnits: 3 }]
+  }), /exceeds the orchestration budget/);
+  assert.throws(() => createAgentOrchestrationPlan({
+    ...BASE,
+    deadlineAt: "2027-02-01T00:00:00.000Z",
+    tasks: [{ id: "one", capability: "error_detection" }]
+  }), /within the next 7 days/);
+});
+
+test("blocks unsupported capabilities and owner-gates restricted actions", () => {
+  const plan = createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [
+      { id: "unknown", capability: "unregistered_capability" },
+      { id: "publish", capability: "campaign_planning", action: "external_publish" }
+    ]
+  });
+  assert.equal(plan.tasks.find(task => task.taskId === "unknown").status, "blocked");
+  const publish = plan.tasks.find(task => task.taskId === "publish");
+  assert.equal(publish.status, "owner_approval_required");
+  assert.equal(publish.assignedAgentId, null);
+  assert.equal(publish.requiresOwnerApproval, true);
+});
+
+test("rejects malformed task shapes, duplicate dependencies, and invalid retry limits", () => {
+  assert.throws(() => createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [{ id: "one", capability: "error_detection", dependencies: ["x", "x"] }]
+  }), /unique/);
+  assert.throws(() => createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [{ id: "one", capability: "error_detection", maxAttempts: 0 }]
+  }), /maxAttempts/);
+});
