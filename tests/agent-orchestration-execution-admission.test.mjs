@@ -11,6 +11,7 @@ const planReadback = {
   integrity: { verified: true, readOnly: true },
   plan: {
     id: "plan-001",
+    status: "planned",
     deadlineAt: "2027-01-02T00:00:00.000Z",
     tasks: [{
       taskId: "diagnose",
