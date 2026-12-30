@@ -24,7 +24,7 @@ const events = [
   { event_id: "event-start", attempt_id: attemptId, event_sequence: 1,
     event_type: "attempt_started", status: "running", lease_generation: 1,
     idempotency_key: "start-1",
-    metadata_json: JSON.stringify({ operation: "start", reasonCode: "test" }), created_at: now },
+    metadata_json: JSON.stringify({ operation: "start", reasonCode: "test", previousLeaseExpiresAt: attemptRow.lease_expires_at, nextLeaseExpiresAt: null }), created_at: now },
   { event_id: "event-complete", attempt_id: attemptId, event_sequence: 2,
     event_type: "attempt_completed", status: "completed", lease_generation: 1,
     idempotency_key: "complete-1",
