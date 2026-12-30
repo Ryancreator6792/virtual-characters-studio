@@ -113,24 +113,27 @@ test("uses the latest version per reviewer and fails closed on duplicate version
 });
 
 test("rejects self-review and corrupted persisted evidence", async () => {
+  const selfReview = await reviewRow("executor-agent");
   await assert.rejects(() => evaluateAgentOrchestrationReviewGate({
-    db: database({ reviews: [await reviewRow("executor-agent")] }).db,
+    db: database({ reviews: [selfReview] }).db,
     attemptId
   }), /invalid, self-authored, or foreign evidence/);
+  const corruptedReview = await reviewRow("qa-1", "approved", 1, "f".repeat(64));
   await assert.rejects(() => evaluateAgentOrchestrationReviewGate({
-    db: database({ reviews: [await reviewRow("qa-1", "approved", 1, "f".repeat(64))] }).db,
+    db: database({ reviews: [corruptedReview] }).db,
     attemptId
   }), /digest does not match/);
 });
 
 test("does not trust caller-supplied readback objects or integrity flags", async () => {
   const f = database({ attempt: { ...attemptRow, status: "running" } });
+  const forgedReview = await reviewRow("qa-1");
   await assert.rejects(() => evaluateAgentOrchestrationReviewGate({
     db: f.db, attemptId,
     attemptReadback: { attempt: { ...attemptRow, status: "completed" }, integrity: { verified: true, readOnly: true } },
     lifecycleReadback: { attemptId, projection: { status: "completed", terminal: true },
       integrity: { verified: true, readOnly: true } },
-    reviewReadback: { attemptId, reviews: [await reviewRow("qa-1")],
+    reviewReadback: { attemptId, reviews: [forgedReview],
       integrity: { verified: true, readOnly: true } }
   }), /same completed attempt/);
 });
