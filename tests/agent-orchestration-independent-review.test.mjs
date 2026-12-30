@@ -20,7 +20,7 @@ function fixture({ existing = null, stored = null, rows = [] } = {}) {
       const statement = { bind(...args) { values = args; return statement; },
         async first() {
           calls.push({ kind: "first", sql, values });
-          if (sql.includes("WHERE attempt_id = ? AND idempotency_key = ?")) return existing ?? stored;
+          if (sql.includes("WHERE attempt_id = ? AND idempotency_key = ?")) return calls.some(call => call.kind === "batch") ? stored : existing;
           return stored;
         },
         async all() { calls.push({ kind: "all", sql, values }); return { results: rows }; }
@@ -42,7 +42,7 @@ function input(overrides = {}) {
 }
 const storedReview = {
   review_id: uuid, attempt_id: "attempt-1", reviewer_id: "independent-qa-agent",
-  review_version: 1, outcome: "approved", evidence_digest: "b".repeat(64),
+  review_version: 1, outcome: "approved", evidence_digest: "57ee25b40a2bed1a75cbd7008d40573a8ed95bfea2452ee79e4493b69858dee6",
   evidence_json: '{"artifactSha256":"' + "a".repeat(64) + '","checks":[{"id":"schema","passed":true}]}',
   idempotency_key: "review:attempt-1:v1", reason_code: "independent_quality_review",
   created_at: new Date(now).toISOString()
