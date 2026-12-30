@@ -11,6 +11,7 @@ on:
       - main
       - fix/orchestration-review-readback-provenance
       - fix/orchestration-review-writer-provenance
+      - fix/orchestration-lifecycle-evidence-consistency
     paths:
       - "src/agents/agent-orchestration-*.js"
       - "tests/agent-orchestration-*.test.mjs"
@@ -37,4 +38,4 @@ jobs:
         with:
           node-version: "24"
       - name: Run orchestration core tests
-        run: node --test tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs
+        run: node --test tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs tests/agent-orchestration-attempt-lifecycle.test.mjs
