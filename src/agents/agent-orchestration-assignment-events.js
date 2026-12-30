@@ -21,7 +21,9 @@ function normalizeEvent(row, expectedSequence) {
       typeof row.actor !== "string" || !row.actor ||
       typeof row.reason_code !== "string" || !row.reason_code ||
       typeof row.contract_json !== "string" ||
-      typeof row.idempotency_key !== "string" || !row.idempotency_key ||\n      typeof row.delegator_role_id !== "string" || !row.delegator_role_id ||\n      typeof row.target_role_id !== "string" || !row.target_role_id) {
+      typeof row.idempotency_key !== "string" || !row.idempotency_key ||
+      typeof row.delegator_role_id !== "string" || !row.delegator_role_id ||
+      typeof row.target_role_id !== "string" || !row.target_role_id) {
     throw new Error("Stored assignment audit event is invalid or out of sequence.");
   }
   let contract;
@@ -42,7 +44,11 @@ function normalizeEvent(row, expectedSequence) {
     sequence: row.event_sequence,
     type: row.event_type,
     agentId: row.agent_id,
-    actor: row.actor,\n    delegatorRoleId: row.delegator_role_id,\n    targetRoleId: row.target_role_id,
+    actor: row.actor,
+    delegatorRoleId: row.delegator_role_id,
+    targetRoleId: row.target_role_id,
+    delegatorRoleId: row.delegator_role_id,
+    targetRoleId: row.target_role_id,
     reasonCode: row.reason_code,
     executionContract: contract,
     idempotencyKey: row.idempotency_key,
@@ -63,7 +69,7 @@ export async function listAgentOrchestrationAssignmentEvents({ db, planId } = {}
   const result = await db.prepare(`
     SELECT event_id, plan_id, task_key, assignment_id, event_sequence,
       event_type, agent_id, actor, reason_code, contract_json,
-      idempotency_key, created_at
+      idempotency_key, delegator_role_id, target_role_id, created_at
     FROM agent_orchestration_assignment_events
     WHERE plan_id = ?
     ORDER BY event_sequence ASC
