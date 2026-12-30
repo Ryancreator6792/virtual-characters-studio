@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - "src/agents/agent-orchestration-*.js"
+      - "src/agents/agent-organizational-role-contracts.js"
       - "tests/agent-orchestration-*.test.mjs"
+      - "tests/agent-organizational-role-contracts.test.mjs"
       - ".github/workflows/agent-orchestration-core-tests.yml"
   push:
     branches:
@@ -15,7 +17,9 @@ on:
       - fix/orchestration-event-transition-admission
     paths:
       - "src/agents/agent-orchestration-*.js"
+      - "src/agents/agent-organizational-role-contracts.js"
       - "tests/agent-orchestration-*.test.mjs"
+      - "tests/agent-organizational-role-contracts.test.mjs"
       - ".github/workflows/agent-orchestration-core-tests.yml"
   workflow_dispatch:
 
@@ -38,5 +42,5 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - name: Run orchestration core tests
-        run: node --test tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs tests/agent-orchestration-attempt-lifecycle.test.mjs tests/agent-orchestration-event-journal.test.mjs tests/agent-orchestration-progress-projection.test.mjs tests/agent-orchestration-progress-readback.test.mjs tests/agent-orchestration-plan-readback.test.mjs
+      - name: Run orchestration and role contract tests
+        run: node --test tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs tests/agent-orchestration-attempt-lifecycle.test.mjs tests/agent-orchestration-event-journal.test.mjs tests/agent-orchestration-progress-projection.test.mjs tests/agent-orchestration-progress-readback.test.mjs tests/agent-orchestration-plan-readback.test.mjs tests/agent-organizational-role-contracts.test.mjs
