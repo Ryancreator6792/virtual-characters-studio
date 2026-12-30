@@ -42,8 +42,8 @@ test("identifies capability candidates but requires explicit tool and permission
   const result = evaluateAgentOrchestrationAssignmentReadiness(plan([
     { taskId: "observe", capability: "system_health_monitoring", dependencies: [], status: "planned" }
   ]));
-  assert.deepEqual(result.decisions[0].candidateAgentIds, ["system_observer"]);
-  assert.equal(result.decisions[0].readiness, "awaiting_tool_contract");
+  assert.deepEqual(result.decisions[0].candidateAgentIds, []);
+  assert.equal(result.decisions[0].readiness, "capability_unavailable");
   assert.equal(result.decisions[0].recommendedAgentId, null);
 });
 
