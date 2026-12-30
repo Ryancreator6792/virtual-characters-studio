@@ -19,7 +19,9 @@ function row(sequence = 1) {
     actor: "system_orchestrator",
     reason_code: "contract_verified_assignment",
     contract_json: contract,
-    idempotency_key: "assignment:plan-001:diagnose",\n    delegator_role_id: "senior_engineering_agent",\n    target_role_id: "debugging_agent",
+    idempotency_key: "assignment:plan-001:diagnose",
+    delegator_role_id: "senior_engineering_agent",
+    target_role_id: "debugging_agent",
     created_at: "2026-12-30 00:00:00"
   };
 }
@@ -44,7 +46,9 @@ test("reads verified assignment audit events in contiguous sequence", async () =
   });
   assert.equal(result.eventCount, 1);
   assert.equal(result.events[0].assignmentId, "assignment-001");
-  assert.equal(result.events[0].executionContract.requiredTool, "logs_read");\n  assert.equal(result.events[0].delegatorRoleId, "senior_engineering_agent");\n  assert.equal(result.events[0].targetRoleId, "debugging_agent");
+  assert.equal(result.events[0].executionContract.requiredTool, "logs_read");
+  assert.equal(result.events[0].delegatorRoleId, "senior_engineering_agent");
+  assert.equal(result.events[0].targetRoleId, "debugging_agent");
   assert.deepEqual(result.integrity, { verified: true, readOnly: true });
 });
 
