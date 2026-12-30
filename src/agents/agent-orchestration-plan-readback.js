@@ -148,7 +148,10 @@ export async function getAgentOrchestrationPlan({
       deadlineAt: stored.deadline_at,
       createdBy: stored.created_by,
       createdAt: stored.created_at,
-      tasks
+      tasks: tasks.map((task, index) => ({
+        ...task,
+        executionContract: plan.tasks[index].executionContract ?? null
+      }))
     },
     integrity: {
       verified: true,
