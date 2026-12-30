@@ -55,7 +55,7 @@ export async function runReadOnlyDiagnostic({
   const tasks = await select(fetchImpl, token, `
     SELECT id, agent_role, task_type, status, attempts, recovery_state,
       lease_token, lease_expires_at, lease_generation, next_attempt_at,
-      idempotency_key, created_at, updated_at
+      idempotency_key, created_at
     FROM agent_tasks
     WHERE idempotency_scope = ? AND idempotency_key IN (?, ?)
     ORDER BY id
