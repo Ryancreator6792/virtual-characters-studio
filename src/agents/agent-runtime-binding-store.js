@@ -26,7 +26,8 @@ function project(row) {
  */
 function requiredEventText(value, label, maxLength = 128) {
   if (typeof value !== "string" || !value || value.trim() !== value ||
-      value.length > maxLength || /[\\u0000-\\u001f\\u007f]/.test(value)) {
+      value.length > maxLength ||
+      [...value].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) {
     throw new Error("Stored runtime binding " + label + " is invalid.");
   }
   return value;
