@@ -51,7 +51,8 @@ export function evaluateVcsDelegatedStableAssignmentAdmission({
   if (handoff.delegatorAgentId !== delegation.delegatorAgentId ||
       handoff.delegatorRoleId !== delegation.delegatorRoleId ||
       handoff.delegatorRoleBindingVersion !== delegation.delegatorRoleBindingVersion ||
-      handoff.targetRoleId !== delegation.targetRoleId) {
+      handoff.targetRoleId !== delegation.targetRoleId ||
+      handoff.targetRoleBindingVersion !== delegation.targetRoleBindingVersion) {
     return deny("delegation_handoff_identity_or_role_mismatch");
   }
   const assignment = evaluateVcsStableAgentAssignmentAdmission({

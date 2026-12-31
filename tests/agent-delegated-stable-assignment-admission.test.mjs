@@ -73,6 +73,7 @@ const handoff = {
   parentTaskId: "diagnose-root-cause", delegatorAgentId: delegatorId,
   delegatorRoleId: "senior_engineering_agent", delegatorRoleBindingVersion: 1,
   targetAgentId: targetId, targetRoleId: "debugging_agent",
+  targetRoleBindingVersion: 1,
   delegatorScope: "mission:delegate", targetScope: "mission:accept_delegation",
   state: "admitted"
 };
@@ -125,6 +126,10 @@ test("rejects identity, role, and root-mission drift in the handoff", async () =
   assert.equal(evaluateVcsDelegatedStableAssignmentAdmission({
     ...base, handoffReadback: { ...handoffReadback,
       handoffs: [{ ...handoff, targetRoleId: "quality_reviewer" }] }
+  }).reason, "delegation_handoff_identity_or_role_mismatch");
+  assert.equal(evaluateVcsDelegatedStableAssignmentAdmission({
+    ...base, handoffReadback: { ...handoffReadback,
+      handoffs: [{ ...handoff, targetRoleBindingVersion: 2 }] }
   }).reason, "delegation_handoff_identity_or_role_mismatch");
   assert.equal(evaluateVcsDelegatedStableAssignmentAdmission({
     ...base, handoffReadback: { ...handoffReadback,
