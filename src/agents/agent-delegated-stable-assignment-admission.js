@@ -5,7 +5,7 @@ function deny(reason) { return Object.freeze({ admitted: false, reason }); }
 function validText(value, maxLength = 128) {
   return typeof value === "string" && value.length > 0 &&
     value.length <= maxLength && value.trim() === value &&
-    !/[\\u0000-\\u001f\\u007f]/.test(value);
+    ![...value].some(character => { const code = character.charCodeAt(0); return code < 32 || code === 127; });
 }
 
 /**
