@@ -77,10 +77,10 @@ export function evaluateVcsMissionRoute({
   if (sourceIdentity.identity.agentId === targetAgentId) {
     return denied("self_routing_not_allowed");
   }
-  if (targetIdentity.roleId !== targetRoleId) return denied("mission_route_target_identity_role_mismatch");
   if (!getVcsOrganizationalRole(targetRoleId)) {
     return denied("mission_route_target_role_unknown");
   }
+  if (targetIdentity.roleId !== targetRoleId) return denied("mission_route_target_identity_role_mismatch");
 
   const sourceRoleId = sourceIdentity.identity.roleId;
   let expectedSourceRole;
