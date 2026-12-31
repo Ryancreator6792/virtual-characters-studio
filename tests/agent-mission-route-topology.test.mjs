@@ -116,7 +116,7 @@ test("rejects senior delegation to a role outside the approved fixer set", () =>
     sourceId: ids.senior, sourceRole: "senior_engineering_agent",
     targetId: ids.central, targetRole: "central_intelligence",
     parentTaskId: "task-parent-001", findingId: "finding-topology-001"
-  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact dispatch finding lineage|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
@@ -127,7 +127,7 @@ test("rejects fixer result routes from a non-fixer role", () => {
     sourceId: ids.qa, sourceRole: "qa_test_agent",
     targetId: ids.senior, targetRole: "senior_engineering_agent",
     parentTaskId: "task-parent-001", findingId: null
-  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact dispatch finding lineage|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
@@ -251,7 +251,7 @@ test("rejects re-verification when reviewer is the target or is not a registered
     targetId: ids.qa, targetRole: "qa_test_agent",
     parentTaskId: "task-parent-001", findingId: null,
     reviewedAgentId: ids.qa
-  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact dispatch finding lineage|exact finding lineage|predecessor or finding lineage/);
   assert.throws(() => insertRoute(db, {
     routeType: "senior_to_qa_reverification",
     sourceId: ids.senior, sourceRole: "senior_engineering_agent",
@@ -259,7 +259,7 @@ test("rejects re-verification when reviewer is the target or is not a registered
     parentTaskId: "task-parent-001", findingId: null,
     reviewedAgentId: "vcs-agent-qa-missing-01",
     key: "route-topology-002"
-  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact dispatch finding lineage|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
@@ -270,7 +270,7 @@ test("rejects a final-result route without a parent task", () => {
     sourceId: ids.senior, sourceRole: "senior_engineering_agent",
     targetId: ids.central, targetRole: "central_intelligence",
     parentTaskId: null, findingId: null
-  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact dispatch finding lineage|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
