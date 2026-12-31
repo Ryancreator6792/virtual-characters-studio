@@ -1,5 +1,6 @@
 name: Agent Orchestration Core Tests
 # Delegation admission tests are included in the core verification suite.
+# Independent QA remains governed by its dedicated verification lead.
 
 on:
   pull_request:
