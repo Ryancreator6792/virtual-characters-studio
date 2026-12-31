@@ -3,7 +3,7 @@ import {
   getVcsOrganizationalRole,
   isVcsRuntimeRole
 } from "./agent-organizational-role-contracts.js";
-import { isVcsVerifiedAgentPrincipal } from "./agent-principal-assertion.js";
+import { resolveVcsAgentIdentity } from "./agent-identity-registry-contract.js";
 
 const ROUTE_TYPES = new Set([
   "qa_finding_to_senior",
@@ -46,6 +46,7 @@ export function evaluateVcsMissionRoute({
   taskId,
   parentTaskId = null,
   sourcePrincipal,
+  identityRegistryReadback,
   targetAgentId,
   targetRoleId,
   findingId = null,
@@ -56,21 +57,32 @@ export function evaluateVcsMissionRoute({
       !validId(targetAgentId) || !validId(targetRoleId)) {
     return denied("mission_route_identity_invalid");
   }
-  if (!isVcsVerifiedAgentPrincipal(sourcePrincipal) ||
-      sourcePrincipal.authenticated !== true ||
-      sourcePrincipal.type !== "agent" || !validId(sourcePrincipal.id) ||
-      !validId(sourcePrincipal.roleId) ||
-      !isVcsRuntimeRole(sourcePrincipal.roleId)) {
-    return denied("verified_agent_principal_required");
+  if (!identityRegistryReadback || identityRegistryReadback.integrity?.verified !== true ||
+      identityRegistryReadback.integrity?.readOnly !== true ||
+      !Array.isArray(identityRegistryReadback.records)) {
+    return denied("verified_read_only_identity_registry_required");
   }
-  if (sourcePrincipal.id === targetAgentId) {
+  const sourceIdentity = resolveVcsAgentIdentity({
+    records: identityRegistryReadback.records,
+    verifiedPrincipal: sourcePrincipal
+  });
+  if (!sourceIdentity.ok) return denied(sourceIdentity.reason === "verified_agent_principal_required"
+    ? sourceIdentity.reason
+    : "mission_route_source_identity_denied:" + sourceIdentity.reason);
+  const targetIdentity = identityRegistryReadback.records.find(record =>
+    record?.agentId === targetAgentId
+  );
+  if (!targetIdentity) return denied("mission_route_target_identity_unknown");
+  if (targetIdentity.status !== "active") return denied("mission_route_target_identity_not_active");
+  if (sourceIdentity.identity.agentId === targetAgentId) {
     return denied("self_routing_not_allowed");
   }
   if (!getVcsOrganizationalRole(targetRoleId)) {
     return denied("mission_route_target_role_unknown");
   }
+  if (targetIdentity.roleId !== targetRoleId) return denied("mission_route_target_identity_role_mismatch");
 
-  const sourceRoleId = sourcePrincipal.roleId;
+  const sourceRoleId = sourceIdentity.identity.roleId;
   let expectedSourceRole;
   let expectedTargetRole;
   let requiresParent = false;
@@ -153,7 +165,7 @@ export function evaluateVcsMissionRoute({
       missionId,
       taskId,
       parentTaskId,
-      sourceAgentId: sourcePrincipal.id,
+      sourceAgentId: sourceIdentity.identity.agentId,
       sourceRoleId,
       targetAgentId,
       targetRoleId,
@@ -161,6 +173,9 @@ export function evaluateVcsMissionRoute({
       reviewedAgentId
     }),
     safety: Object.freeze({
+      sourceIdentityResolved: true,
+      targetIdentityActive: true,
+      stableAgentIdsRequired: true,
       persisted: false,
       dispatched: false,
       executed: false,
