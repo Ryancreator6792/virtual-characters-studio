@@ -109,7 +109,9 @@ test("ignores forged caller snapshots and rejects a database duplicate", async (
 test("rejects registration when the durable identity role or lifecycle changed", async () => {
   const db = createDb([], [], [{
     agent_id: stableId, event_sequence: 1, event_type: "role_bound",
-    role_id: "qa_test_agent", role_binding_version: 2
+    role_id: "qa_test_agent", role_binding_version: 2,
+    actor: "vcs-agent-central-intelligence", reason_code: "role_review",
+    created_at: "2026-12-31T00:30:00Z"
   }]);
   await assert.rejects(
     registerVcsAgentRuntimeBinding({ db, binding }),
