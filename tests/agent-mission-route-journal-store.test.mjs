@@ -29,8 +29,8 @@ async function createPrincipal() {
   );
   const spki = new Uint8Array(await cryptoProvider.subtle.exportKey("spki", pair.publicKey));
   const pemBody = btoa(Array.from(spki, byte => String.fromCharCode(byte)).join(""))
-    .match(/.{1,64}/g).join("\\n");
-  const pem = "-----BEGIN PUBLIC KEY-----\\n" + pemBody + "\\n-----END PUBLIC KEY-----";
+    .match(/.{1,64}/g).join("\n");
+  const pem = "-----BEGIN PUBLIC KEY-----\n" + pemBody + "\n-----END PUBLIC KEY-----";
   const issuedAt = Math.floor(now / 1000);
   const input = segment({ alg: "RS256", typ: "JWT" }) + "." + segment({
     iss: issuer, aud: audience, sub: sourceId, role: "qa_test_agent",
