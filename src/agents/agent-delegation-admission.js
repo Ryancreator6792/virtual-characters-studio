@@ -50,8 +50,11 @@ export function evaluateVcsAgentDelegationAdmission({
   const registry = validateVcsAgentIdentityRegistry({ records: registryReadback.records });
   if (!registry.ok) return deny(registry.reason);
 
+  // Resolve against the original snapshot: the registry validator's
+  // normalized projection includes retiredAt: null, while its input contract
+  // permits retiredAt only for retired identities.
   const delegator = resolveVcsAgentIdentity({
-    records: registry.records,
+    records: registryReadback.records,
     verifiedPrincipal: verifiedDelegatorPrincipal
   });
   if (!delegator.ok) return deny(delegator.reason);
