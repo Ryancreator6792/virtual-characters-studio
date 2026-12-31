@@ -111,8 +111,6 @@ export async function assignAgentToOrchestrationTask({
   const requesterRoleId = requiredText(delegatorRoleId, "delegatorRoleId", 128);
   const targetRoleId = getVcsAgentOrganizationalRoleId(selectedAgentId);
   if (!targetRoleId) throw new Error("Selected agent has no registered organizational role.");
-  const delegation = evaluateVcsRoleDelegation({ requesterRoleId, targetRoleId });
-  if (!delegation.allowed) throw new Error("Organizational role delegation denied: " + delegation.reason);
   const reason = requiredText(reasonCode, "reasonCode", 128);
   if (!cryptoProvider || typeof cryptoProvider.randomUUID !== "function") {
     throw new Error("A secure UUID provider is required.");
@@ -156,6 +154,9 @@ export async function assignAgentToOrchestrationTask({
       agent.autonomy !== contract.autonomyClass) {
     throw new Error("Selected agent does not satisfy the current execution contract.");
   }
+
+  const delegation = evaluateVcsRoleDelegation({ requesterRoleId, targetRoleId });
+  if (!delegation.allowed) throw new Error("Organizational role delegation denied: " + delegation.reason);
 
   const contractJson = JSON.stringify({
     requiredTool: contract.requiredTool,

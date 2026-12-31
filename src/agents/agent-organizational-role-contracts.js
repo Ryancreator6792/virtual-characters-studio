@@ -27,7 +27,6 @@ const SPECIALIST_EXECUTION_ROLES = Object.freeze([
   "infrastructure_operations_agent",
   "security_analysis_agent",
   "debugging_agent",
-  "qa_test_agent",
   "database_integrity_agent",
   "release_readiness_agent",
   "product_research_agent",
@@ -148,7 +147,15 @@ const ROLES = Object.freeze([
     reportsTo: "domain_lead",
     mayDelegateTo: Object.freeze([]),
     ownerApprovalRequiredFor: Object.freeze([...OWNER_RESERVED_ACTIONS])
-  }))
+  })),
+  {
+    id: "qa_test_agent",
+    name: "Independent QA Test Agent",
+    roleKind: "target_runtime_role",
+    reportsTo: "qa_independent_verification_lead",
+    mayDelegateTo: Object.freeze([]),
+    ownerApprovalRequiredFor: Object.freeze([...OWNER_RESERVED_ACTIONS])
+  }
 ]);
 
 const ROLE_MAP = new Map(ROLES.map(role => [role.id, role]));
