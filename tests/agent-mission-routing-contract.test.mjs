@@ -1,27 +1,86 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
 import { evaluateVcsMissionRoute } from "../src/agents/agent-mission-routing-contract.js";
+import { verifyVcsAgentPrincipalAssertion } from "../src/agents/agent-principal-assertion.js";
 
-const principal = (id, roleId) => ({
-  authenticated: true,
-  type: "agent",
-  id,
-  roleId
-});
+const encoder = new TextEncoder();
+const cryptoProvider = webcrypto;
+const now = Date.UTC(2026, 11, 31, 12, 0, 0);
+const issuer = "https://identity.vcs.internal";
+const audience = "vcs-agent-runtime";
+
+function base64Url(bytes) {
+  const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join("");
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function encodeJson(value) {
+  return base64Url(encoder.encode(JSON.stringify(value)));
+}
+
+async function createKeys() {
+  const pair = await cryptoProvider.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"]
+  );
+  const spki = new Uint8Array(await cryptoProvider.subtle.exportKey("spki", pair.publicKey));
+  const binary = Array.from(spki, byte => String.fromCharCode(byte)).join("");
+  const publicKeyPem = "-----BEGIN PUBLIC KEY-----\n" +
+    btoa(binary).match(/.{1,64}/g).join("\n") +
+    "\n-----END PUBLIC KEY-----";
+  return { privateKey: pair.privateKey, publicKeyPem };
+}
+
+const keys = await createKeys();
+let assertionSequence = 0;
+
+async function principal(id, roleId) {
+  const issuedAt = Math.floor(now / 1000);
+  const header = encodeJson({ alg: "RS256", typ: "JWT" });
+  const claims = encodeJson({
+    iss: issuer,
+    aud: audience,
+    sub: id,
+    role: roleId,
+    jti: "mission-route-assertion-" + (++assertionSequence),
+    iat: issuedAt,
+    nbf: issuedAt,
+    exp: issuedAt + 120
+  });
+  const signingInput = header + "." + claims;
+  const signature = await cryptoProvider.subtle.sign(
+    { name: "RSASSA-PKCS1-v1_5" },
+    keys.privateKey,
+    encoder.encode(signingInput)
+  );
+  const token = signingInput + "." + base64Url(new Uint8Array(signature));
+  const verified = await verifyVcsAgentPrincipalAssertion({
+    token,
+    publicKeyPem: keys.publicKeyPem,
+    issuer,
+    audience,
+    now,
+    cryptoProvider
+  });
+  assert.equal(verified.ok, true);
+  return verified.principal;
+}
 
 const base = {
   missionId: "mission-001",
   taskId: "task-002",
-  sourcePrincipal: principal("quality-reviewer-01", "qa_test_agent"),
   targetAgentId: "senior-engineer-01",
   targetRoleId: "senior_engineering_agent",
   findingId: "finding-001"
 };
 
-test("routes independent QA findings to Senior Engineering", () => {
+test("routes independent QA findings to Senior Engineering", async () => {
   const result = evaluateVcsMissionRoute({
     ...base,
-    routeType: "qa_finding_to_senior"
+    routeType: "qa_finding_to_senior",
+    sourcePrincipal: await principal("quality-reviewer-01", "qa_test_agent")
   });
   assert.equal(result.allowed, true);
   assert.equal(result.route.sourceAgentId, "quality-reviewer-01");
@@ -29,11 +88,11 @@ test("routes independent QA findings to Senior Engineering", () => {
   assert.equal(result.safety.dispatched, false);
 });
 
-test("Senior Engineering routes a diagnosed finding to a specialist fixer", () => {
+test("Senior Engineering routes a diagnosed finding to a specialist fixer", async () => {
   const result = evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_specialist_fixer",
-    sourcePrincipal: principal("senior-engineer-01", "senior_engineering_agent"),
+    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
     targetAgentId: "fixer-repository-01",
     targetRoleId: "specialist_fixer_agent",
     parentTaskId: "task-001"
@@ -42,11 +101,11 @@ test("Senior Engineering routes a diagnosed finding to a specialist fixer", () =
   assert.equal(result.route.parentTaskId, "task-001");
 });
 
-test("fixer results return to Senior Engineering rather than directly closing the mission", () => {
+test("fixer results return to Senior Engineering rather than directly closing the mission", async () => {
   const result = evaluateVcsMissionRoute({
     ...base,
     routeType: "specialist_fixer_result_to_senior",
-    sourcePrincipal: principal("fixer-repository-01", "specialist_fixer_agent"),
+    sourcePrincipal: await principal("fixer-repository-01", "specialist_fixer_agent"),
     targetAgentId: "senior-engineer-01",
     targetRoleId: "senior_engineering_agent",
     parentTaskId: "task-001",
@@ -55,11 +114,11 @@ test("fixer results return to Senior Engineering rather than directly closing th
   assert.equal(result.allowed, true);
 });
 
-test("Senior Engineering sends fixes to independent QA for re-verification", () => {
+test("Senior Engineering sends fixes to independent QA for re-verification", async () => {
   const result = evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_qa_reverification",
-    sourcePrincipal: principal("senior-engineer-01", "senior_engineering_agent"),
+    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
     targetAgentId: "qa-reviewer-02",
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001",
@@ -69,11 +128,11 @@ test("Senior Engineering sends fixes to independent QA for re-verification", () 
   assert.equal(result.allowed, true);
 });
 
-test("Senior Engineering returns the consolidated result to Central Intelligence", () => {
+test("Senior Engineering returns the consolidated result to Central Intelligence", async () => {
   const result = evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_final_result_to_central",
-    sourcePrincipal: principal("senior-engineer-01", "senior_engineering_agent"),
+    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
     targetAgentId: "central-intelligence-01",
     targetRoleId: "central_intelligence",
     parentTaskId: "task-001",
@@ -82,29 +141,32 @@ test("Senior Engineering returns the consolidated result to Central Intelligence
   assert.equal(result.allowed, true);
 });
 
-test("rejects unauthenticated, self-routed, and unknown-role routes", () => {
+test("rejects forged, self-routed, and unknown-role routes", async () => {
+  const verified = await principal("quality-reviewer-01", "qa_test_agent");
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "qa_finding_to_senior",
-    sourcePrincipal: { ...base.sourcePrincipal, authenticated: false }
+    sourcePrincipal: { ...verified }
   }).reason, "verified_agent_principal_required");
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "qa_finding_to_senior",
-    targetAgentId: base.sourcePrincipal.id
+    sourcePrincipal: verified,
+    targetAgentId: verified.id
   }).reason, "self_routing_not_allowed");
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "qa_finding_to_senior",
+    sourcePrincipal: verified,
     targetRoleId: "unknown_role"
   }).reason, "mission_route_target_role_unknown");
 });
 
-test("rejects QA bypass, non-fixer targets, and missing finding provenance", () => {
+test("rejects QA bypass, non-fixer targets, and missing finding provenance", async () => {
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_specialist_fixer",
-    sourcePrincipal: principal("senior-engineer-01", "senior_engineering_agent"),
+    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
     targetAgentId: "qa-reviewer-02",
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001"
@@ -112,15 +174,16 @@ test("rejects QA bypass, non-fixer targets, and missing finding provenance", () 
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "qa_finding_to_senior",
+    sourcePrincipal: await principal("quality-reviewer-01", "qa_test_agent"),
     findingId: null
   }).reason, "mission_route_qa_finding_required");
 });
 
-test("rejects self-review and missing parent task links", () => {
+test("rejects self-review and missing parent task links", async () => {
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_qa_reverification",
-    sourcePrincipal: principal("senior-engineer-01", "senior_engineering_agent"),
+    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
     targetAgentId: "fixer-repository-01",
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001",
@@ -130,7 +193,7 @@ test("rejects self-review and missing parent task links", () => {
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_specialist_fixer",
-    sourcePrincipal: principal("senior-engineer-01", "senior_engineering_agent"),
+    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
     targetAgentId: "fixer-repository-01",
     targetRoleId: "specialist_fixer_agent",
     parentTaskId: null
