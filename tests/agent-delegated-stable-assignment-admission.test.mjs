@@ -45,7 +45,7 @@ const identityRegistryReadback = {
     { agentId: delegatorId, roleId: "senior_engineering_agent", status: "active",
       createdAt: "2026-12-31T00:00:00Z", roleBindingVersion: 1,
       credentialKeyIds: ["key-senior-01"], scopes: ["mission:delegate"] },
-    { agentId: targetId, roleId: "specialist_fixer_agent", status: "active",
+    { agentId: targetId, roleId: "debugging_agent", status: "active",
       createdAt: "2026-12-31T00:00:00Z", roleBindingVersion: 1,
       credentialKeyIds: ["key-fixer-01"], scopes: ["mission:accept_delegation"] }
   ]
@@ -53,7 +53,7 @@ const identityRegistryReadback = {
 const bindingReadback = {
   integrity: { verified: true, readOnly: true },
   records: [{ agentId: targetId, runtimeAgentId: "technology_operator",
-    roleId: "specialist_fixer_agent", identityRoleBindingVersion: 1,
+    roleId: "debugging_agent", identityRoleBindingVersion: 1,
     status: "active", createdAt: "2026-12-31T00:00:00Z" }]
 };
 const readinessReadback = {
@@ -72,7 +72,7 @@ const handoff = {
   handoffId, missionId: "mission-001", rootMissionId: "root-001",
   parentTaskId: "diagnose-root-cause", delegatorAgentId: delegatorId,
   delegatorRoleId: "senior_engineering_agent", delegatorRoleBindingVersion: 1,
-  targetAgentId: targetId, targetRoleId: "specialist_fixer_agent",
+  targetAgentId: targetId, targetRoleId: "debugging_agent",
   delegatorScope: "mission:delegate", targetScope: "mission:accept_delegation",
   state: "admitted"
 };
