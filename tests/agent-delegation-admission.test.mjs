@@ -88,7 +88,7 @@ function readbacks(overrides = {}) {
 test("admits a signed senior engineering delegator to an authorized active fixer", async () => {
   const verifiedDelegatorPrincipal = await principal();
   const result = evaluateVcsAgentDelegationAdmission({
-    ...readbacks(), verifiedDelegatorPrincipal, targetAgentId, now
+    ...readbacks(), verifiedDelegatorPrincipal, targetAgentId: targetId, now
   });
   assert.equal(result.admitted, true);
   assert.equal(result.missionId, "mission-root-2026-12-31-01");
@@ -104,17 +104,17 @@ test("rejects forged principals and unverified registry or mission snapshots", a
   const reads = readbacks();
   assert.equal(evaluateVcsAgentDelegationAdmission({
     ...reads, verifiedDelegatorPrincipal: { ...verifiedDelegatorPrincipal },
-    targetAgentId, now
+    targetAgentId: targetId, now
   }).reason, "verified_delegator_principal_required");
   assert.equal(evaluateVcsAgentDelegationAdmission({
     ...reads, registryReadback: { ...reads.registryReadback,
       integrity: { verified: false, readOnly: true } },
-    verifiedDelegatorPrincipal, targetAgentId, now
+    verifiedDelegatorPrincipal, targetAgentId: targetId, now
   }).reason, "verified_read_only_identity_registry_required");
   assert.equal(evaluateVcsAgentDelegationAdmission({
     ...reads, missionReadback: { ...reads.missionReadback,
       integrity: { verified: false, readOnly: true } },
-    verifiedDelegatorPrincipal, targetAgentId, now
+    verifiedDelegatorPrincipal, targetAgentId: targetId, now
   }).reason, "verified_read_only_mission_envelope_required");
 });
 
@@ -125,7 +125,7 @@ test("rejects inactive, unknown, unauthorized, or self-delegation targets", asyn
     record.agentId === targetId ? { ...record, status: "disabled" } : record
   );
   assert.equal(evaluateVcsAgentDelegationAdmission({
-    ...readbacks({ records: inactive }), verifiedDelegatorPrincipal, targetAgentId, now
+    ...readbacks({ records: inactive }), verifiedDelegatorPrincipal, targetAgentId: targetId, now
   }).reason, "delegation_target_identity_not_active");
   assert.equal(evaluateVcsAgentDelegationAdmission({
     ...reads, verifiedDelegatorPrincipal,
@@ -142,14 +142,14 @@ test("rejects missing target scope and unauthorized organizational role paths", 
   const reads = readbacks();
   assert.equal(evaluateVcsAgentDelegationAdmission({
     ...readbacks({ allowedScopes: ["mission:delegate"] }),
-    verifiedDelegatorPrincipal, targetAgentId, now
+    verifiedDelegatorPrincipal, targetAgentId: targetId, now
   }).reason, "delegation_target_scope_not_granted");
 
   const qaRecords = reads.registryReadback.records.map(record =>
     record.agentId === targetId ? { ...record, roleId: "qa_test_agent" } : record
   );
   assert.equal(evaluateVcsAgentDelegationAdmission({
-    ...readbacks({ records: qaRecords }), verifiedDelegatorPrincipal, targetAgentId, now
+    ...readbacks({ records: qaRecords }), verifiedDelegatorPrincipal, targetAgentId: targetId, now
   }).reason, "organizational_role_delegation_denied:delegation_not_in_role_contract");
 });
 
@@ -161,10 +161,10 @@ test("rejects expired mission envelopes and missing delegator scope", async () =
     mission: { ...reads.missionReadback.mission, expiresAt: now }
   };
   assert.equal(evaluateVcsAgentDelegationAdmission({
-    ...reads, missionReadback: expired, verifiedDelegatorPrincipal, targetAgentId, now
+    ...reads, missionReadback: expired, verifiedDelegatorPrincipal, targetAgentId: targetId, now
   }).reason, "mission_envelope_invalid_or_expired");
   assert.equal(evaluateVcsAgentDelegationAdmission({
     ...readbacks({ allowedScopes: ["mission:accept_delegation"] }),
-    verifiedDelegatorPrincipal, targetAgentId, now
+    verifiedDelegatorPrincipal, targetAgentId: targetId, now
   }).reason, "delegator_scope_not_granted");
 });
