@@ -23,12 +23,17 @@ function requiredRowText(value, label, maxLength = 128) {
 
 function projectIdentity(identity, credentialRows, eventRows) {
   const agentId = requiredRowText(identity.agent_id, "id", 96);
+  requiredRowText(identity.created_by, "creator");
   let roleId = requiredRowText(identity.initial_role_id, "initial role", 96);
   let roleBindingVersion = 1;
   let status = "active";
   const revokedKeys = new Set();
   const credentialKeyIds = credentialRows.map(row => {
     if (row.agent_id !== agentId) throw new Error("Credential ownership mismatch.");
+    if (row.algorithm !== "RS256" || typeof row.public_key_fingerprint !== "string" ||
+        !/^[0-9a-f]{64}$/.test(row.public_key_fingerprint)) {
+      throw new Error("Stored credential public-key metadata is invalid.");
+    }
     return requiredRowText(row.credential_key_id, "credential key ID", 128);
   });
   const scopes = new Set();
@@ -106,7 +111,7 @@ export async function readVcsAgentIdentityRegistrySnapshot({ db } = {}) {
     FROM agent_identity_registry ORDER BY agent_id ASC
   `).all();
   const credentialResult = await db.prepare(`
-    SELECT credential_key_id, agent_id
+    SELECT credential_key_id, agent_id, algorithm, public_key_fingerprint
     FROM agent_identity_credentials ORDER BY agent_id ASC, credential_key_id ASC
   `).all();
   const eventResult = await db.prepare(`
