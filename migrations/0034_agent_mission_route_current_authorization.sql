@@ -12,7 +12,7 @@ WHEN NOT EXISTS (
   FROM agent_mission_envelopes AS mission
   WHERE mission.mission_id = NEW.mission_id
     AND mission.root_mission_id = NEW.root_mission_id
-    AND mission.expires_at > (unixepoch('now') * 1000)
+    AND mission.expires_at > ((julianday('now') - 2440587.5) * 86400000.0)
     AND EXISTS (
       SELECT 1 FROM agent_mission_envelope_events AS activation
       WHERE activation.mission_id = mission.mission_id
