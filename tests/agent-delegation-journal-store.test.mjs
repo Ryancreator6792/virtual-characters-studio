@@ -17,7 +17,7 @@ const targetId = "vcs-agent-specialist-fixer-01";
 
 function base64Url(bytes) {
   const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join("");
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replaceAll("=", "").replaceAll("+", "-").replaceAll("/", "_");
 }
 function jsonSegment(value) { return base64Url(encoder.encode(JSON.stringify(value))); }
 async function principal() {
@@ -28,8 +28,8 @@ async function principal() {
   );
   const spki = new Uint8Array(await cryptoProvider.subtle.exportKey("spki", pair.publicKey));
   const binary = Array.from(spki, byte => String.fromCharCode(byte)).join("");
-  const pem = "-----BEGIN PUBLIC KEY-----\\n" +
-    btoa(binary).match(/.{1,64}/g).join("\\n") + "\\n-----END PUBLIC KEY-----";
+  const pem = ["-----BEGIN PUBLIC KEY-----",
+    ...btoa(binary).match(/.{1,64}/g), "-----END PUBLIC KEY-----"].join(String.fromCharCode(10));
   const issuedAt = Math.floor(now / 1000);
   const input = jsonSegment({ alg: "RS256", typ: "JWT" }) + "." + jsonSegment({
     iss: issuer, aud: audience, sub: delegatorId,
