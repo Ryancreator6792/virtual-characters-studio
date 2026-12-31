@@ -68,10 +68,25 @@ async function principal(id, roleId) {
   return verified.principal;
 }
 
+const identityRegistryReadback = {
+  integrity: { verified: true, readOnly: true },
+  records: [
+    ["vcs-agent-qa-01", "qa_test_agent", "qa-01"],
+    ["vcs-agent-senior-01", "senior_engineering_agent", "senior-01"],
+    ["vcs-agent-fixer-01", "specialist_fixer_agent", "fixer-01"],
+    ["vcs-agent-qa-02", "qa_test_agent", "qa-02"],
+    ["vcs-agent-central-01", "central_intelligence", "central-01"]
+  ].map(([agentId, roleId, key]) => ({
+    agentId, roleId, status: "active", createdAt: "2026-12-31T00:00:00Z",
+    roleBindingVersion: 1, credentialKeyIds: ["credential-" + key], scopes: []
+  }))
+};
+
 const base = {
+  identityRegistryReadback,
   missionId: "mission-001",
   taskId: "task-002",
-  targetAgentId: "senior-engineer-01",
+  targetAgentId: "vcs-agent-senior-01",
   targetRoleId: "senior_engineering_agent",
   findingId: "finding-001"
 };
@@ -80,11 +95,11 @@ test("routes independent QA findings to Senior Engineering", async () => {
   const result = evaluateVcsMissionRoute({
     ...base,
     routeType: "qa_finding_to_senior",
-    sourcePrincipal: await principal("quality-reviewer-01", "qa_test_agent")
+    sourcePrincipal: await principal("vcs-agent-qa-01", "qa_test_agent")
   });
   assert.equal(result.allowed, true);
-  assert.equal(result.route.sourceAgentId, "quality-reviewer-01");
-  assert.equal(result.route.targetAgentId, "senior-engineer-01");
+  assert.equal(result.route.sourceAgentId, "vcs-agent-qa-01");
+  assert.equal(result.route.targetAgentId, "vcs-agent-senior-01");
   assert.equal(result.safety.dispatched, false);
 });
 
@@ -92,8 +107,8 @@ test("Senior Engineering routes a diagnosed finding to a specialist fixer", asyn
   const result = evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_specialist_fixer",
-    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
-    targetAgentId: "fixer-repository-01",
+    sourcePrincipal: await principal("vcs-agent-senior-01", "senior_engineering_agent"),
+    targetAgentId: "vcs-agent-fixer-01",
     targetRoleId: "specialist_fixer_agent",
     parentTaskId: "task-001"
   });
@@ -105,8 +120,8 @@ test("fixer results return to Senior Engineering rather than directly closing th
   const result = evaluateVcsMissionRoute({
     ...base,
     routeType: "specialist_fixer_result_to_senior",
-    sourcePrincipal: await principal("fixer-repository-01", "specialist_fixer_agent"),
-    targetAgentId: "senior-engineer-01",
+    sourcePrincipal: await principal("vcs-agent-fixer-01", "specialist_fixer_agent"),
+    targetAgentId: "vcs-agent-senior-01",
     targetRoleId: "senior_engineering_agent",
     parentTaskId: "task-001",
     findingId: null
@@ -118,11 +133,11 @@ test("Senior Engineering sends fixes to independent QA for re-verification", asy
   const result = evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_qa_reverification",
-    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
-    targetAgentId: "qa-reviewer-02",
+    sourcePrincipal: await principal("vcs-agent-senior-01", "senior_engineering_agent"),
+    targetAgentId: "vcs-agent-qa-02",
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001",
-    reviewedAgentId: "fixer-repository-01",
+    reviewedAgentId: "vcs-agent-fixer-01",
     findingId: null
   });
   assert.equal(result.allowed, true);
@@ -132,8 +147,8 @@ test("Senior Engineering returns the consolidated result to Central Intelligence
   const result = evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_final_result_to_central",
-    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
-    targetAgentId: "central-intelligence-01",
+    sourcePrincipal: await principal("vcs-agent-senior-01", "senior_engineering_agent"),
+    targetAgentId: "vcs-agent-central-01",
     targetRoleId: "central_intelligence",
     parentTaskId: "task-001",
     findingId: null
@@ -142,7 +157,7 @@ test("Senior Engineering returns the consolidated result to Central Intelligence
 });
 
 test("rejects forged, self-routed, and unknown-role routes", async () => {
-  const verified = await principal("quality-reviewer-01", "qa_test_agent");
+  const verified = await principal("vcs-agent-qa-01", "qa_test_agent");
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "qa_finding_to_senior",
@@ -166,15 +181,15 @@ test("rejects QA bypass, non-fixer targets, and missing finding provenance", asy
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_specialist_fixer",
-    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
-    targetAgentId: "qa-reviewer-02",
+    sourcePrincipal: await principal("vcs-agent-senior-01", "senior_engineering_agent"),
+    targetAgentId: "vcs-agent-qa-02",
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001"
   }).reason, "target_is_not_an_approved_fixer_role");
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "qa_finding_to_senior",
-    sourcePrincipal: await principal("quality-reviewer-01", "qa_test_agent"),
+    sourcePrincipal: await principal("vcs-agent-qa-01", "qa_test_agent"),
     findingId: null
   }).reason, "mission_route_qa_finding_required");
 });
@@ -183,18 +198,18 @@ test("rejects self-review and missing parent task links", async () => {
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_qa_reverification",
-    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
-    targetAgentId: "fixer-repository-01",
+    sourcePrincipal: await principal("vcs-agent-senior-01", "senior_engineering_agent"),
+    targetAgentId: "vcs-agent-fixer-01",
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001",
-    reviewedAgentId: "fixer-repository-01",
+    reviewedAgentId: "vcs-agent-fixer-01",
     findingId: null
   }).reason, "independent_qa_reviewer_required");
   assert.equal(evaluateVcsMissionRoute({
     ...base,
     routeType: "senior_to_specialist_fixer",
-    sourcePrincipal: await principal("senior-engineer-01", "senior_engineering_agent"),
-    targetAgentId: "fixer-repository-01",
+    sourcePrincipal: await principal("vcs-agent-senior-01", "senior_engineering_agent"),
+    targetAgentId: "vcs-agent-fixer-01",
     targetRoleId: "specialist_fixer_agent",
     parentTaskId: null
   }).reason, "mission_route_parent_task_required");
