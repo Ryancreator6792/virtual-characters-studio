@@ -3,7 +3,7 @@ import { evaluateVcsAgentMissionScopeAdmission } from "./agent-mission-scope-adm
 
 function requiredText(value, field, maxLength = 128) {
   if (typeof value !== "string" || !value || value.trim() !== value ||
-      value.length > maxLength || /[\\u0000-\\u001f\\u007f]/.test(value)) {
+      value.length > maxLength || /[\u0000-\u001f\u007f]/.test(value)) {
     throw new Error(field + " is invalid.");
   }
   return value;
