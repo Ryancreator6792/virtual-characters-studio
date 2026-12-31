@@ -130,8 +130,12 @@ export function evaluateVcsMissionRoute({
     return denied("independent_qa_reviewer_required");
   }
 
+  // Senior Engineering may request an independent QA re-verification without
+  // becoming QA's manager or gaining authority over the independent QA role.
+  // This route is a bounded verification hand-back, not role delegation.
   if (routeType !== "qa_finding_to_senior" &&
       routeType !== "specialist_fixer_result_to_senior" &&
+      routeType !== "senior_to_qa_reverification" &&
       routeType !== "senior_final_result_to_central") {
     const delegation = evaluateVcsRoleDelegation({
       requesterRoleId: sourceRoleId,
