@@ -17,6 +17,7 @@ function normalizeHandoff(row) {
       !Number.isSafeInteger(row.delegator_role_binding_version) ||
       typeof row.target_agent_id !== "string" ||
       typeof row.target_role_id !== "string" ||
+      !Number.isSafeInteger(row.target_role_binding_version) ||
       typeof row.delegator_scope !== "string" ||
       typeof row.target_scope !== "string" ||
       typeof row.idempotency_key !== "string" ||
@@ -35,6 +36,7 @@ function normalizeHandoff(row) {
     delegatorRoleBindingVersion: row.delegator_role_binding_version,
     targetAgentId: row.target_agent_id,
     targetRoleId: row.target_role_id,
+    targetRoleBindingVersion: row.target_role_binding_version,
     delegatorScope: row.delegator_scope,
     targetScope: row.target_scope,
     idempotencyKey: row.idempotency_key,
@@ -46,7 +48,7 @@ function normalizeHandoff(row) {
 
 const SELECT_COLUMNS = `handoff_id, mission_id, root_mission_id, parent_task_id,
   delegator_agent_id, delegator_role_id, delegator_role_binding_version,
-  target_agent_id, target_role_id, delegator_scope, target_scope,
+  target_agent_id, target_role_id, target_role_binding_version, delegator_scope, target_scope,
   idempotency_key, reason_code, state, created_at`;
 
 /**
@@ -102,6 +104,7 @@ export async function createVcsAgentDelegationHandoff({
         handoff.delegatorRoleBindingVersion !== admission.delegatorRoleBindingVersion ||
         handoff.targetAgentId !== admission.targetAgentId ||
         handoff.targetRoleId !== admission.targetRoleId ||
+        handoff.targetRoleBindingVersion !== admission.targetRoleBindingVersion ||
         handoff.delegatorScope !== admission.delegatorScope ||
         handoff.targetScope !== admission.targetScope ||
         handoff.reasonCode !== reason) {
@@ -121,15 +124,16 @@ export async function createVcsAgentDelegationHandoff({
     INSERT INTO agent_delegation_handoff_journal (
       handoff_id, mission_id, root_mission_id, parent_task_id,
       delegator_agent_id, delegator_role_id, delegator_role_binding_version,
-      target_agent_id, target_role_id, delegator_scope, target_scope,
+      target_agent_id, target_role_id, target_role_binding_version, delegator_scope, target_scope,
       idempotency_key, reason_code, state
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admitted')
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admitted')
   `).bind(
     handoffId, admission.missionId, rootMissionId, parent,
     admission.delegatorAgentId, admission.delegatorRoleId,
     admission.delegatorRoleBindingVersion, admission.targetAgentId,
-    admission.targetRoleId, admission.delegatorScope, admission.targetScope,
+    admission.targetRoleId, admission.targetRoleBindingVersion,
+    admission.delegatorScope, admission.targetScope,
     key, reason
   )]);
 
