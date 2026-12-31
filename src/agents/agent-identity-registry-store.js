@@ -26,6 +26,7 @@ function projectIdentity(identity, credentialRows, eventRows) {
   let roleId = requiredRowText(identity.initial_role_id, "initial role", 96);
   let roleBindingVersion = 1;
   let status = "active";
+  const revokedKeys = new Set();
   const credentialKeyIds = credentialRows.map(row => {
     if (row.agent_id !== agentId) throw new Error("Credential ownership mismatch.");
     return requiredRowText(row.credential_key_id, "credential key ID", 128);
@@ -124,7 +125,6 @@ export async function readVcsAgentIdentityRegistrySnapshot({ db } = {}) {
     throw new Error("Stored agent identity references an unknown identity.");
   }
 
-  const revokedKeys = new Set();
   const records = identities.map(identity => {
     const id = identity.agent_id;
     const recordCredentials = credentials.filter(row => row.agent_id === id);
