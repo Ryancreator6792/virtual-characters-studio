@@ -104,6 +104,7 @@ export function evaluateVcsAgentDelegationAdmission({
     targetAgentId: target.agentId,
     targetRoleId: target.roleId,
     delegatorRoleBindingVersion: delegator.identity.roleBindingVersion,
+    targetRoleBindingVersion: target.roleBindingVersion,
     delegatorScope,
     targetScope,
     safety: Object.freeze({
