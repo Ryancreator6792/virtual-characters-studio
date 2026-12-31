@@ -66,7 +66,9 @@ export function evaluateVcsMissionRoute({
     records: identityRegistryReadback.records,
     verifiedPrincipal: sourcePrincipal
   });
-  if (!sourceIdentity.ok) return denied("mission_route_source_identity_denied:" + sourceIdentity.reason);
+  if (!sourceIdentity.ok) return denied(sourceIdentity.reason === "verified_agent_principal_required"
+    ? sourceIdentity.reason
+    : "mission_route_source_identity_denied:" + sourceIdentity.reason);
   const targetIdentity = identityRegistryReadback.records.find(record =>
     record?.agentId === targetAgentId
   );
