@@ -11,7 +11,8 @@ const dbMigrations = [
   "migrations/0035_agent_mission_route_topology.sql",
   "migrations/0037_agent_mission_route_lineage.sql",
   "migrations/0038_agent_mission_route_reviewer_independence.sql",
-  "migrations/0039_agent_mission_route_exact_finding_lineage.sql"
+  "migrations/0039_agent_mission_route_exact_finding_lineage.sql",
+  "migrations/0040_agent_mission_route_fixer_result_finding.sql"
 ];
 const missionId = "mission-route-topology-001";
 const ids = {
@@ -150,6 +151,29 @@ function seedFixerReturnChain(db) {
     targetRole: "senior_engineering_agent", findingId: "finding-lineage-001"
   });
 }
+
+test("rejects a fixer result that changes the finding ID from its dispatch", () => {
+  const db = setup();
+  insertRoute(db, {
+    routeSequence: 1, routeId: uuid(121), key: "fixer-finding-qa",
+    taskId: "task-root-002", findingId: "finding-exact-002"
+  });
+  insertRoute(db, {
+    routeSequence: 2, routeId: uuid(122), key: "fixer-finding-dispatch",
+    routeType: "senior_to_specialist_fixer", taskId: "task-fixer-002",
+    parentTaskId: "task-root-002", sourceId: ids.senior,
+    sourceRole: "senior_engineering_agent", targetId: ids.fixer,
+    targetRole: "specialist_fixer_agent", findingId: "finding-exact-002"
+  });
+  assert.throws(() => insertRoute(db, {
+    routeSequence: 3, routeId: uuid(123), key: "fixer-finding-mismatch",
+    routeType: "specialist_fixer_result_to_senior", taskId: "task-fixer-002",
+    parentTaskId: "task-root-002", sourceId: ids.fixer,
+    sourceRole: "specialist_fixer_agent", targetId: ids.senior,
+    targetRole: "senior_engineering_agent", findingId: "finding-other-002"
+  }), /exact dispatch finding lineage/);
+  db.close();
+});
 
 test("accepts re-verification only after the matching fixer result and with a different QA reviewer", () => {
   const db = setup();
