@@ -124,7 +124,7 @@ test("fixer results return to Senior Engineering rather than directly closing th
     targetAgentId: "vcs-agent-senior-01",
     targetRoleId: "senior_engineering_agent",
     parentTaskId: "task-001",
-    findingId: null
+    findingId: "finding-001"
   });
   assert.equal(result.allowed, true);
 });
@@ -138,7 +138,7 @@ test("Senior Engineering sends fixes to independent QA for re-verification", asy
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001",
     reviewedAgentId: "vcs-agent-fixer-01",
-    findingId: null
+    findingId: "finding-001"
   });
   assert.equal(result.allowed, true);
 });
@@ -151,7 +151,7 @@ test("Senior Engineering returns the consolidated result to Central Intelligence
     targetAgentId: "vcs-agent-central-01",
     targetRoleId: "central_intelligence",
     parentTaskId: "task-001",
-    findingId: null
+    findingId: "finding-001"
   });
   assert.equal(result.allowed, true);
 });
@@ -194,6 +194,29 @@ test("rejects QA bypass, non-fixer targets, and missing finding provenance", asy
   }).reason, "mission_route_qa_finding_required");
 });
 
+test("requires exact finding provenance for fixer results, QA re-verification, and final reporting", async () => {
+  const seniorPrincipal = await principal("vcs-agent-senior-01", "senior_engineering_agent");
+  const fixerPrincipal = await principal("vcs-agent-fixer-01", "specialist_fixer_agent");
+  assert.equal(evaluateVcsMissionRoute({
+    ...base, routeType: "specialist_fixer_result_to_senior",
+    sourcePrincipal: fixerPrincipal, targetAgentId: "vcs-agent-senior-01",
+    targetRoleId: "senior_engineering_agent", parentTaskId: "task-001",
+    findingId: null
+  }).reason, "mission_route_qa_finding_required");
+  assert.equal(evaluateVcsMissionRoute({
+    ...base, routeType: "senior_to_qa_reverification",
+    sourcePrincipal: seniorPrincipal, targetAgentId: "vcs-agent-qa-02",
+    targetRoleId: "qa_test_agent", parentTaskId: "task-001",
+    reviewedAgentId: "vcs-agent-reviewer-01", findingId: null
+  }).reason, "mission_route_qa_finding_required");
+  assert.equal(evaluateVcsMissionRoute({
+    ...base, routeType: "senior_final_result_to_central",
+    sourcePrincipal: seniorPrincipal, targetAgentId: "vcs-agent-central-01",
+    targetRoleId: "central_intelligence", parentTaskId: "task-001",
+    findingId: null
+  }).reason, "mission_route_qa_finding_required");
+});
+
 test("rejects self-review and missing parent task links", async () => {
   assert.equal(evaluateVcsMissionRoute({
     ...base,
@@ -203,7 +226,7 @@ test("rejects self-review and missing parent task links", async () => {
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001",
     reviewedAgentId: "vcs-agent-qa-02",
-    findingId: null
+    findingId: "finding-001"
   }).reason, "independent_qa_reviewer_required");
   assert.equal(evaluateVcsMissionRoute({
     ...base,

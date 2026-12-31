@@ -1,5 +1,6 @@
 import { evaluateVcsMissionRoute } from "./agent-mission-routing-contract.js";
 import { evaluateVcsAgentMissionScopeAdmission } from "./agent-mission-scope-admission.js";
+import { validateVcsAgentMissionRouteJournalSnapshot } from "./agent-mission-route-journal-contract.js";
 
 function requiredText(value, field, maxLength = 128) {
   if (typeof value !== "string" || !value || value.trim() !== value ||
@@ -191,13 +192,5 @@ export async function listVcsAgentMissionRoutes({ db, missionId } = {}) {
     throw new Error("Mission route journal could not be read.");
   }
   const routes = result.results.map(normalizeRoute);
-  if (routes.some((route, index) =>
-      route.missionId !== id || route.routeSequence !== index + 1)) {
-    throw new Error("Mission route journal sequence or mission boundary is invalid.");
-  }
-  return {
-    missionId: id, routeCount: routes.length, routes,
-    integrity: { verified: true, readOnly: true },
-    safety: { mutated: false, dispatched: false, assigned: false, executed: false }
-  };
+  return validateVcsAgentMissionRouteJournalSnapshot({ missionId: id, routes });
 }
