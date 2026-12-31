@@ -103,10 +103,6 @@ export async function readVcsAgentRuntimeBindingSnapshot({
 }
 
 /**
- * Inserts one immutable binding after validating the full proposed snapshot.
- * Existing identities/runtime IDs cannot be rebound or recycled.
- */
-/**
  * Registers one immutable runtime binding using fresh database-authoritative
  * identity and binding snapshots. Caller-supplied snapshots are never trusted.
  * The conditional INSERT rechecks identity role/version/status and uniqueness
