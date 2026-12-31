@@ -128,7 +128,8 @@ export function evaluateVcsMissionRoute({
     return denied("independent_qa_reviewer_required");
   }
 
-  if (routeType !== "specialist_fixer_result_to_senior" &&
+  if (routeType !== "qa_finding_to_senior" &&
+      routeType !== "specialist_fixer_result_to_senior" &&
       routeType !== "senior_final_result_to_central") {
     const delegation = evaluateVcsRoleDelegation({
       requesterRoleId: sourceRoleId,
