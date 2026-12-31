@@ -105,7 +105,7 @@ test("accepts a valid QA finding route to Senior Engineering", () => {
 
 test("rejects a QA finding route with a mismatched source role", () => {
   const db = setup();
-  assert.throws(() => insertRoute(db, { sourceRole: "senior_engineering_agent" }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
+  assert.throws(() => insertRoute(db, { sourceRole: "senior_engineering_agent" }), /topology or independent reviewer|exact dispatch finding lineage|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
