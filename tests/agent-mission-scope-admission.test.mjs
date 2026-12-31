@@ -12,7 +12,7 @@ const audience = "vcs-agent-runtime";
 
 function base64Url(bytes) {
   const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join("");
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
 function jsonSegment(value) {
@@ -27,9 +27,9 @@ async function signedPrincipal() {
   );
   const spki = new Uint8Array(await cryptoProvider.subtle.exportKey("spki", pair.publicKey));
   const binary = Array.from(spki, byte => String.fromCharCode(byte)).join("");
-  const pem = "-----BEGIN PUBLIC KEY-----\\n" +
-    btoa(binary).match(/.{1,64}/g).join("\\n") +
-    "\\n-----END PUBLIC KEY-----";
+  const pem = "-----BEGIN PUBLIC KEY-----\n" +
+    btoa(binary).match(/.{1,64}/g).join("\n") +
+    "\n-----END PUBLIC KEY-----";
   const issuedAt = Math.floor(now / 1000);
   const header = jsonSegment({ alg: "RS256", typ: "JWT" });
   const claims = jsonSegment({
