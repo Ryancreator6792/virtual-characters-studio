@@ -199,10 +199,10 @@ test("rejects self-review and missing parent task links", async () => {
     ...base,
     routeType: "senior_to_qa_reverification",
     sourcePrincipal: await principal("vcs-agent-senior-01", "senior_engineering_agent"),
-    targetAgentId: "vcs-agent-fixer-01",
+    targetAgentId: "vcs-agent-qa-02",
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001",
-    reviewedAgentId: "vcs-agent-fixer-01",
+    reviewedAgentId: "vcs-agent-qa-02",
     findingId: null
   }).reason, "independent_qa_reviewer_required");
   assert.equal(evaluateVcsMissionRoute({
