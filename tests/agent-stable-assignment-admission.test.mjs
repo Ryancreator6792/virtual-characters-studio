@@ -13,8 +13,7 @@ const targetId = "vcs-agent-debugger-001";
 const delegatorId = "vcs-agent-senior-engineer-001";
 
 function base64Url(bytes) {
-  const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join("");
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return Buffer.from(bytes).toString("base64url");
 }
 function jsonSegment(value) {
   return base64Url(encoder.encode(JSON.stringify(value)));
