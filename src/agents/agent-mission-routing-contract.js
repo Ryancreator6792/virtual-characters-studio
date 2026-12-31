@@ -72,10 +72,10 @@ export function evaluateVcsMissionRoute({
   );
   if (!targetIdentity) return denied("mission_route_target_identity_unknown");
   if (targetIdentity.status !== "active") return denied("mission_route_target_identity_not_active");
-  if (targetIdentity.roleId !== targetRoleId) return denied("mission_route_target_identity_role_mismatch");
   if (sourceIdentity.identity.agentId === targetAgentId) {
     return denied("self_routing_not_allowed");
   }
+  if (targetIdentity.roleId !== targetRoleId) return denied("mission_route_target_identity_role_mismatch");
   if (!getVcsOrganizationalRole(targetRoleId)) {
     return denied("mission_route_target_role_unknown");
   }
