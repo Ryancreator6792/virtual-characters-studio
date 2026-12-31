@@ -26,6 +26,7 @@ on:
       - "migrations/0027_agent_orchestration_role_bindings.sql"
       - "migrations/0028_durable_agent_identity_registry.sql"
       - "migrations/0033_agent_mission_envelope_registry.sql"
+      - "migrations/0034_agent_mission_route_current_authorization.sql"
       - "migrations/0029_agent_delegation_handoff_journal.sql"
       - "migrations/0030_agent_runtime_bindings.sql"
       - "migrations/0031_agent_runtime_binding_lifecycle_events.sql"
@@ -34,6 +35,7 @@ on:
       - "tests/agent-mission-routing-contract.test.mjs"
       - "tests/agent-mission-route-journal-store.test.mjs"
       - "tests/agent-mission-route-admission-store.test.mjs"
+      - "tests/agent-mission-route-sql-authorization.test.mjs"
       - "tests/agent-mission-scope-admission.test.mjs"
       - "tests/agent-mission-envelope-store.test.mjs"
       - "tests/agent-mission-admission-store.test.mjs"
@@ -103,4 +105,4 @@ jobs:
         with:
           node-version: "24"
       - name: Run orchestration and role contract tests
-        run: node --test tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs tests/agent-orchestration-attempt-lifecycle.test.mjs tests/agent-orchestration-event-journal.test.mjs tests/agent-orchestration-progress-projection.test.mjs tests/agent-orchestration-progress-readback.test.mjs tests/agent-orchestration-plan-readback.test.mjs tests/agent-orchestration-assignment-readiness.test.mjs tests/agent-orchestration-assignment-store.test.mjs tests/agent-orchestration-assignment-events.test.mjs tests/agent-orchestration-execution-admission.test.mjs tests/agent-organizational-role-contracts.test.mjs tests/agent-mission-routing-contract.test.mjs tests/agent-mission-route-journal-store.test.mjs tests/agent-mission-route-admission-store.test.mjs tests/agent-mission-scope-admission.test.mjs tests/agent-mission-envelope-store.test.mjs tests/agent-mission-admission-store.test.mjs tests/agent-delegation-admission.test.mjs tests/agent-delegation-journal-store.test.mjs tests/agent-runtime-binding-admission.test.mjs tests/agent-runtime-binding-store.test.mjs tests/agent-stable-assignment-admission.test.mjs tests/agent-delegated-stable-assignment-admission.test.mjs tests/agent-principal-assertion.test.mjs tests/agent-identity-registry-contract.test.mjs tests/agent-identity-registry-store.test.mjs
+        run: node --test tests/agent-mission-route-sql-authorization.test.mjs tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs tests/agent-orchestration-attempt-lifecycle.test.mjs tests/agent-orchestration-event-journal.test.mjs tests/agent-orchestration-progress-projection.test.mjs tests/agent-orchestration-progress-readback.test.mjs tests/agent-orchestration-plan-readback.test.mjs tests/agent-orchestration-assignment-readiness.test.mjs tests/agent-orchestration-assignment-store.test.mjs tests/agent-orchestration-assignment-events.test.mjs tests/agent-orchestration-execution-admission.test.mjs tests/agent-organizational-role-contracts.test.mjs tests/agent-mission-routing-contract.test.mjs tests/agent-mission-route-journal-store.test.mjs tests/agent-mission-route-admission-store.test.mjs tests/agent-mission-scope-admission.test.mjs tests/agent-mission-envelope-store.test.mjs tests/agent-mission-admission-store.test.mjs tests/agent-delegation-admission.test.mjs tests/agent-delegation-journal-store.test.mjs tests/agent-runtime-binding-admission.test.mjs tests/agent-runtime-binding-store.test.mjs tests/agent-stable-assignment-admission.test.mjs tests/agent-delegated-stable-assignment-admission.test.mjs tests/agent-principal-assertion.test.mjs tests/agent-identity-registry-contract.test.mjs tests/agent-identity-registry-store.test.mjs
