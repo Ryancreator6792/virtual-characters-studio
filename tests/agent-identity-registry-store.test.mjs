@@ -66,13 +66,16 @@ test("projects role, scope and lifecycle events in sequence", async () => {
 test("credential revocation removes a key from the active snapshot", async () => {
   const result = await readVcsAgentIdentityRegistrySnapshot({
     db: fakeDb({
-      events: [event(1, "credential_key_revoked", {
-        credential_key_id: "key-debugger-01"
-      })]
+      events: [
+        event(1, "credential_key_revoked", {
+          credential_key_id: "key-debugger-01"
+        }),
+        event(2, "status_changed", { status: "disabled" })
+      ]
     })
   });
   assert.deepEqual(result.records[0].credentialKeyIds, []);
-  assert.equal(result.records[0].status, "active");
+  assert.equal(result.records[0].status, "disabled");
 });
 
 test("rejects non-contiguous event history", async () => {
