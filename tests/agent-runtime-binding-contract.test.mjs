@@ -43,7 +43,7 @@ async function verifiedPrincipal() {
   );
   const result = await verifyVcsAgentPrincipalAssertion({
     token: input + "." + base64Url(new Uint8Array(signature)),
-    trustedPublicKey: pem, trustedIssuer: issuer, trustedAudience: audience,
+    publicKeyPem: pem, issuer, audience,
     now, cryptoProvider
   });
   assert.equal(result.ok, true);
