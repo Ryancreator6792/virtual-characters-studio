@@ -226,7 +226,7 @@ test("rejects self-review and missing parent task links", async () => {
     targetRoleId: "qa_test_agent",
     parentTaskId: "task-001",
     reviewedAgentId: "vcs-agent-qa-02",
-    findingId: null
+    findingId: "finding-001"
   }).reason, "independent_qa_reviewer_required");
   assert.equal(evaluateVcsMissionRoute({
     ...base,
