@@ -53,8 +53,7 @@ function projectIdentity(identity, credentialRows, eventRows) {
         break;
       case "status_changed":
         if (!["active", "disabled", "revoked", "retired"].includes(event.status) ||
-            status === "retired" || status === "revoked" ||
-            (status === "disabled" && event.status === "disabled")) {
+            status === "retired" || status === "revoked" || status === event.status) {
           throw new Error("Stored agent lifecycle transition is invalid.");
         }
         status = event.status;
@@ -129,7 +128,7 @@ export async function readVcsAgentIdentityRegistrySnapshot({ db } = {}) {
     const id = identity.agent_id;
     const recordCredentials = credentials.filter(row => row.agent_id === id);
     const recordEvents = events.filter(row => row.agent_id === id);
-    return projectIdentity(identity, recordCredentials, recordEvents, revokedKeys);
+    return projectIdentity(identity, recordCredentials, recordEvents);
   });
 
   const registry = validateVcsAgentIdentityRegistry({ records });
