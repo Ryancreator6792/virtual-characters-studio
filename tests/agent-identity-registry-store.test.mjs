@@ -10,7 +10,9 @@ const identity = {
 };
 const credential = {
   credential_key_id: "key-debugger-01",
-  agent_id: "vcs-agent-0001"
+  agent_id: "vcs-agent-0001",
+  algorithm: "RS256",
+  public_key_fingerprint: "a".repeat(64)
 };
 const event = (event_sequence, event_type, extra = {}) => ({
   agent_id: "vcs-agent-0001",
@@ -134,6 +136,12 @@ test("rejects malformed storage and unknown references", async () => {
       db: fakeDb({ credentials: [{ ...credential, agent_id: "vcs-agent-9999" }] })
     }),
     /unknown identity/
+  );
+  await assert.rejects(
+    readVcsAgentIdentityRegistrySnapshot({
+      db: fakeDb({ credentials: [{ ...credential, public_key_fingerprint: "invalid" }] })
+    }),
+    /public-key metadata is invalid/
   );
 });
 
