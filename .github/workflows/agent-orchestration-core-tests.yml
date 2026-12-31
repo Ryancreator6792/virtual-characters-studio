@@ -1,4 +1,5 @@
 name: Agent Orchestration Core Tests
+# Delegation admission tests are included in the core verification suite.
 
 on:
   pull_request:
