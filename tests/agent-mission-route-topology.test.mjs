@@ -10,7 +10,8 @@ const dbMigrations = [
   "migrations/0034_agent_mission_route_current_authorization.sql",
   "migrations/0035_agent_mission_route_topology.sql",
   "migrations/0037_agent_mission_route_lineage.sql",
-  "migrations/0038_agent_mission_route_reviewer_independence.sql"
+  "migrations/0038_agent_mission_route_reviewer_independence.sql",
+  "migrations/0039_agent_mission_route_exact_finding_lineage.sql"
 ];
 const missionId = "mission-route-topology-001";
 const ids = {
@@ -260,5 +261,40 @@ test("rejects the specialist fixer as the independent QA re-verification reviewe
     parentTaskId: "task-root-001", findingId: "finding-lineage-001",
     reviewedAgentId: ids.fixer
   }), /reviewer must be independent/);
+  db.close();
+});
+
+test("rejects QA re-verification when its finding ID differs from the fixer chain", () => {
+  const db = setup();
+  seedFixerReturnChain(db);
+  assert.throws(() => insertRoute(db, {
+    routeSequence: 4, routeId: uuid(108), key: "lineage-qa-wrong-finding",
+    routeType: "senior_to_qa_reverification", taskId: "task-fixer-001",
+    sourceId: ids.senior, sourceRole: "senior_engineering_agent",
+    targetId: ids.qa, targetRole: "qa_test_agent",
+    parentTaskId: "task-root-001", findingId: "finding-unrelated-999",
+    reviewedAgentId: ids.reviewer
+  }), /exact finding lineage|predecessor or finding lineage/);
+  db.close();
+});
+
+test("rejects final reporting when its finding ID differs from the verified QA finding", () => {
+  const db = setup();
+  seedFixerReturnChain(db);
+  insertRoute(db, {
+    routeSequence: 4, routeId: uuid(109), key: "lineage-qa-for-final",
+    routeType: "senior_to_qa_reverification", taskId: "task-fixer-001",
+    sourceId: ids.senior, sourceRole: "senior_engineering_agent",
+    targetId: ids.qa, targetRole: "qa_test_agent",
+    parentTaskId: "task-root-001", findingId: "finding-lineage-001",
+    reviewedAgentId: ids.reviewer
+  });
+  assert.throws(() => insertRoute(db, {
+    routeSequence: 5, routeId: uuid(110), key: "lineage-final-wrong-finding",
+    routeType: "senior_final_result_to_central", taskId: "task-fixer-001",
+    sourceId: ids.senior, sourceRole: "senior_engineering_agent",
+    targetId: ids.central, targetRole: "central_intelligence",
+    parentTaskId: "task-root-001", findingId: "finding-unrelated-999"
+  }), /exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
