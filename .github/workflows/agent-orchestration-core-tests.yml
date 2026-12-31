@@ -21,6 +21,7 @@ on:
       - "migrations/0028_durable_agent_identity_registry.sql"
       - "migrations/0029_agent_delegation_handoff_journal.sql"
       - "migrations/0030_agent_runtime_bindings.sql"
+      - "migrations/0031_agent_runtime_binding_lifecycle_events.sql"
       - "tests/agent-orchestration-*.test.mjs"
       - "tests/agent-mission-routing-contract.test.mjs"
       - "tests/agent-mission-scope-admission.test.mjs"

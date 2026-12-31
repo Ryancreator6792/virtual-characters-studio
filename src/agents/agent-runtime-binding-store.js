@@ -24,23 +24,69 @@ function project(row) {
  * Reads the immutable runtime binding table and validates it against a verified
  * identity registry snapshot. The result is evidence, not execution authority.
  */
+function requiredEventText(value, label, maxLength = 128) {
+  if (typeof value !== "string" || !value || value.trim() !== value ||
+      value.length > maxLength ||
+      [...value].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) {
+    throw new Error("Stored runtime binding " + label + " is invalid.");
+  }
+  return value;
+}
+function projectLifecycle(binding, events) {
+  let status = binding.status;
+  let expectedSequence = 1;
+  for (const event of events) {
+    if (event.agent_id !== binding.agent_id || event.event_sequence !== expectedSequence ||
+        event.event_type !== "status_changed" ||
+        !["active", "disabled", "retired"].includes(event.status)) {
+      throw new Error("Stored runtime binding lifecycle sequence is invalid.");
+    }
+    expectedSequence += 1;
+    requiredEventText(event.actor, "event actor");
+    requiredEventText(event.reason_code, "event reason");
+    requiredEventText(event.created_at, "event timestamp", 40);
+    if (event.status === status || status === "retired" ||
+        (event.status === "active" && status !== "disabled")) {
+      throw new Error("Stored runtime binding lifecycle transition is invalid.");
+    }
+    status = event.status;
+  }
+  return { ...binding, status };
+}
+
+/**
+ * Reads immutable bindings and their append-only lifecycle events.
+ * This validated read-only projection is not cryptographic proof or execution authority.
+ */
 export async function readVcsAgentRuntimeBindingSnapshot({
   db, identityRegistryReadback
 } = {}) {
   requiredDatabase(db);
-  const result = await db.prepare(`
-    SELECT agent_id, runtime_agent_id, role_id, identity_role_binding_version,
-      status, created_at
-    FROM agent_runtime_bindings
-    ORDER BY agent_id ASC
-  `).all();
-  const records = rows(result).map(project);
+  const [bindingResult, eventResult] = await Promise.all([
+    db.prepare(`
+      SELECT agent_id, runtime_agent_id, role_id, identity_role_binding_version,
+        status, created_at
+      FROM agent_runtime_bindings ORDER BY agent_id ASC
+    `).all(),
+    db.prepare(`
+      SELECT event_id, agent_id, event_sequence, event_type, status,
+        actor, reason_code, created_at
+      FROM agent_runtime_binding_events
+      ORDER BY agent_id ASC, event_sequence ASC
+    `).all()
+  ]);
+  const storedBindings = rows(bindingResult);
+  const events = rows(eventResult);
+  const knownIds = new Set(storedBindings.map(row => row.agent_id));
+  if (events.some(event => !knownIds.has(event.agent_id))) {
+    throw new Error("Runtime binding lifecycle event references an unknown binding.");
+  }
+  const records = storedBindings.map(row => project(projectLifecycle(
+    row, events.filter(event => event.agent_id === row.agent_id)
+  )));
   const validation = validateVcsAgentRuntimeBindings({
     identityRegistryReadback,
-    bindingReadback: {
-      records,
-      integrity: { verified: true, readOnly: true }
-    }
+    bindingReadback: { records, integrity: { verified: true, readOnly: true } }
   });
   if (!validation.ok) {
     throw new Error("Stored agent runtime binding registry is invalid: " + validation.reason);
@@ -49,11 +95,8 @@ export async function readVcsAgentRuntimeBindingSnapshot({
     records: validation.bindings,
     integrity: Object.freeze({ verified: true, readOnly: true }),
     safety: Object.freeze({
-      persisted: true,
-      mutated: false,
-      tasksAssigned: false,
-      tasksDispatched: false,
-      executionAuthorized: false
+      persisted: true, mutated: false, lifecycleEventsProjected: true,
+      tasksAssigned: false, tasksDispatched: false, executionAuthorized: false
     })
   });
 }
