@@ -12,12 +12,12 @@ export function evaluateVcsStableAgentAssignmentAdmission({
   readinessReadback,
   taskId,
   targetAgentId,
-  delegatorRoleId
+  delegatorAgentId
 } = {}) {
   const deny = reason => Object.freeze({ ok: false, reason });
   if (typeof taskId !== "string" || !taskId.trim() ||
       typeof targetAgentId !== "string" || !/^vcs-agent-[a-z0-9][a-z0-9-]{0,79}$/.test(targetAgentId) ||
-      typeof delegatorRoleId !== "string" || !delegatorRoleId.trim()) {
+      typeof delegatorAgentId !== "string" || !/^vcs-agent-[a-z0-9][a-z0-9-]{0,79}$/.test(delegatorAgentId)) {
     return deny("stable_agent_assignment_input_invalid");
   }
   if (!readinessReadback || !Array.isArray(readinessReadback.decisions) ||
@@ -31,6 +31,10 @@ export function evaluateVcsStableAgentAssignmentAdmission({
   const identity = identityRegistryReadback.records.find(item => item.agentId === targetAgentId);
   if (!identity) return deny("stable_agent_identity_unknown");
   if (identity.status !== "active") return deny("stable_agent_identity_not_active");
+  const delegatorIdentity = identityRegistryReadback.records.find(item => item.agentId === delegatorAgentId);
+  if (!delegatorIdentity) return deny("stable_agent_delegator_identity_unknown");
+  if (delegatorIdentity.status !== "active") return deny("stable_agent_delegator_identity_not_active");
+  if (delegatorAgentId === targetAgentId) return deny("stable_agent_self_assignment_denied");
   const binding = bindings.bindings.find(item => item.agentId === targetAgentId);
   if (!binding) return deny("stable_agent_runtime_binding_missing");
   if (binding.status !== "active") return deny("stable_agent_runtime_binding_not_active");
@@ -47,7 +51,7 @@ export function evaluateVcsStableAgentAssignmentAdmission({
     return deny("bound_runtime_agent_not_a_task_candidate");
   }
   const delegation = evaluateVcsRoleDelegation({
-    requesterRoleId: delegatorRoleId,
+    requesterRoleId: delegatorIdentity.roleId,
     targetRoleId: binding.roleId
   });
   if (!delegation.allowed) return deny("organizational_delegation_denied:" + delegation.reason);
@@ -55,6 +59,8 @@ export function evaluateVcsStableAgentAssignmentAdmission({
     ok: true,
     taskId,
     stableAgentId: targetAgentId,
+    delegatorAgentId,
+    delegatorRoleId: delegatorIdentity.roleId,
     runtimeAgentId: binding.runtimeAgentId,
     roleId: binding.roleId,
     roleBindingVersion: binding.identityRoleBindingVersion,
