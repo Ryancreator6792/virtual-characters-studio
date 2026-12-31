@@ -78,6 +78,15 @@ test("registry rejects missing or malformed records", () => {
     "agent_identity_registry_record_invalid");
 });
 
+test("normalized registry snapshots can be validated again without losing null retirement metadata", () => {
+  const first = validateVcsAgentIdentityRegistry({ records: [activeRecord] });
+  assert.equal(first.ok, true);
+  assert.equal(first.records[0].retiredAt, null);
+  const second = validateVcsAgentIdentityRegistry({ records: first.records });
+  assert.equal(second.ok, true);
+  assert.equal(second.records[0].agentId, activeRecord.agentId);
+});
+
 test("agent IDs are unique and cannot be duplicated", () => {
   const result = validateVcsAgentIdentityRegistry({
     records: [activeRecord, { ...activeRecord, roleId: "qa_test_agent" }]
