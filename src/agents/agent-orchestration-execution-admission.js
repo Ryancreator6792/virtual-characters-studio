@@ -117,6 +117,14 @@ export function evaluateAgentOrchestrationExecutionAdmission({
     fail("the persisted agent conflicts with the immutable plan assignment.");
   }
 
+  const roleDelegation = evaluateVcsRoleDelegation({
+    requesterRoleId: assignmentReadback.delegatorRoleId,
+    targetRoleId: assignmentReadback.targetRoleId
+  });
+  if (!roleDelegation.allowed) {
+    fail("the persisted organizational role delegation is missing, mismatched, or unauthorized.");
+  }
+
   const expectedTargetRoleId = getVcsAgentOrganizationalRoleId(assignmentReadback.agentId);
   if (!expectedTargetRoleId || assignmentReadback.targetRoleId !== expectedTargetRoleId) {
     fail("the assigned agent no longer satisfies the live registry contract: organizational role binding mismatch.");
@@ -129,14 +137,6 @@ export function evaluateAgentOrchestrationExecutionAdmission({
       !agent.permissions.includes(contract.requiredPermission) ||
       agent.autonomy !== contract.autonomyClass) {
     fail("the assigned agent no longer satisfies the live registry contract.");
-  }
-
-  const roleDelegation = evaluateVcsRoleDelegation({
-    requesterRoleId: assignmentReadback.delegatorRoleId,
-    targetRoleId: assignmentReadback.targetRoleId
-  });
-  if (!roleDelegation.allowed) {
-    fail("the persisted organizational role delegation is missing, mismatched, or unauthorized.");
   }
 
   const matchingEvents = assignmentEventsReadback.events.filter(event =>
