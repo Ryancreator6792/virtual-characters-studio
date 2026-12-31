@@ -31,12 +31,15 @@ on:
       - "src/agents/agent-organizational-role-contracts.js"
       - "src/agents/agent-principal-assertion.js"
       - "src/agents/agent-identity-registry-contract.js"
+      - "src/agents/agent-identity-registry-store.js"
       - "migrations/0027_agent_orchestration_role_bindings.sql"
+      - "migrations/0028_durable_agent_identity_registry.sql"
       - "tests/agent-orchestration-*.test.mjs"
       - "tests/agent-mission-routing-contract.test.mjs"
       - "tests/agent-organizational-role-contracts.test.mjs"
       - "tests/agent-principal-assertion.test.mjs"
       - "tests/agent-identity-registry-contract.test.mjs"
+      - "tests/agent-identity-registry-store.test.mjs"
       - ".github/workflows/agent-orchestration-core-tests.yml"
   workflow_dispatch:
 
