@@ -9,7 +9,8 @@ const dbMigrations = [
   "migrations/0033_agent_mission_envelope_registry.sql",
   "migrations/0034_agent_mission_route_current_authorization.sql",
   "migrations/0035_agent_mission_route_topology.sql",
-  "migrations/0037_agent_mission_route_lineage.sql"
+  "migrations/0037_agent_mission_route_lineage.sql",
+  "migrations/0038_agent_mission_route_reviewer_independence.sql"
 ];
 const missionId = "mission-route-topology-001";
 const ids = {
@@ -245,5 +246,19 @@ test("rejects a final-result route without a parent task", () => {
     targetId: ids.central, targetRole: "central_intelligence",
     parentTaskId: null, findingId: null
   }), /topology or independent reviewer|predecessor or finding lineage/);
+  db.close();
+});
+
+test("rejects the specialist fixer as the independent QA re-verification reviewer", () => {
+  const db = setup();
+  seedFixerReturnChain(db);
+  assert.throws(() => insertRoute(db, {
+    routeSequence: 4, routeId: uuid(107), key: "lineage-reviewer-is-fixer",
+    routeType: "senior_to_qa_reverification", taskId: "task-fixer-001",
+    sourceId: ids.senior, sourceRole: "senior_engineering_agent",
+    targetId: ids.qa, targetRole: "qa_test_agent",
+    parentTaskId: "task-root-001", findingId: "finding-lineage-001",
+    reviewedAgentId: ids.fixer
+  }), /reviewer must be independent/);
   db.close();
 });
