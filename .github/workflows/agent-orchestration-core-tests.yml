@@ -31,6 +31,7 @@ on:
       - "migrations/0036_agent_delegation_handoff_current_authorization.sql"
       - "migrations/0037_agent_mission_route_lineage.sql"
       - "migrations/0038_agent_mission_route_reviewer_independence.sql"
+      - "migrations/0039_agent_mission_route_exact_finding_lineage.sql"
       - "migrations/0029_agent_delegation_handoff_journal.sql"
       - "migrations/0030_agent_runtime_bindings.sql"
       - "migrations/0031_agent_runtime_binding_lifecycle_events.sql"
