@@ -102,7 +102,7 @@ test("ignores forged caller snapshots and rejects a database duplicate", async (
       identityRegistryReadback: { integrity: { verified: true, readOnly: true }, records: [] },
       bindingReadback: { integrity: { verified: true, readOnly: true }, records: [] }
     }),
-    /Runtime binding persistence conflict/
+    /Runtime binding admission denied: agent_runtime_binding_stable_id_duplicate/
   );
 });
 
