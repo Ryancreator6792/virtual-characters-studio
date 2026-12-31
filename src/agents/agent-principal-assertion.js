@@ -4,6 +4,12 @@ const MAX_TOKEN_LENGTH = 16_384;
 const MAX_IDENTIFIER_LENGTH = 128;
 const DEFAULT_MAX_LIFETIME_SECONDS = 300;
 const DEFAULT_CLOCK_SKEW_SECONDS = 30;
+const VERIFIED_PRINCIPALS = new WeakSet();
+
+export function isVcsVerifiedAgentPrincipal(principal) {
+  return Boolean(principal && typeof principal === "object" &&
+    VERIFIED_PRINCIPALS.has(principal));
+}
 
 function deny(reason) {
   return Object.freeze({ ok: false, reason });
@@ -175,18 +181,21 @@ export async function verifyVcsAgentPrincipalAssertion({
     return deny("assertion_not_yet_valid");
   }
 
+  const principal = Object.freeze({
+    authenticated: true,
+    type: "agent",
+    id: claims.sub,
+    roleId: claims.role,
+    issuer: trustedIssuer,
+    assertionId: claims.jti,
+    issuedAt: new Date(claims.iat * 1000).toISOString(),
+    expiresAt: new Date(claims.exp * 1000).toISOString()
+  });
+  VERIFIED_PRINCIPALS.add(principal);
+
   return Object.freeze({
     ok: true,
-    principal: Object.freeze({
-      authenticated: true,
-      type: "agent",
-      id: claims.sub,
-      roleId: claims.role,
-      issuer: trustedIssuer,
-      assertionId: claims.jti,
-      issuedAt: new Date(claims.iat * 1000).toISOString(),
-      expiresAt: new Date(claims.exp * 1000).toISOString()
-    }),
+    principal,
     evidence: Object.freeze({
       verified: true,
       method: "RS256",
