@@ -109,17 +109,20 @@ export function evaluateVcsMissionRoute({
       }
       expectedTargetRole = "senior_engineering_agent";
       requiresParent = true;
+      requiresFinding = true;
       break;
     case "senior_to_qa_reverification":
       expectedSourceRole = "senior_engineering_agent";
       expectedTargetRole = "qa_test_agent";
       requiresParent = true;
+      requiresFinding = true;
       requiresIndependentReviewer = true;
       break;
     case "senior_final_result_to_central":
       expectedSourceRole = "senior_engineering_agent";
       expectedTargetRole = "central_intelligence";
       requiresParent = true;
+      requiresFinding = true;
       break;
     default:
       return denied("mission_route_type_unknown");
