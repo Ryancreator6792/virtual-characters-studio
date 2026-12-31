@@ -7,6 +7,7 @@ on:
     paths:
       - "src/agents/agent-orchestration-*.js"
       - "src/agents/agent-mission-routing-contract.js"
+      - "src/agents/agent-mission-route-journal-store.js"
       - "src/agents/agent-mission-scope-admission.js"
       - "src/agents/agent-delegation-admission.js"
       - "src/agents/agent-delegation-journal-store.js"
@@ -23,8 +24,10 @@ on:
       - "migrations/0029_agent_delegation_handoff_journal.sql"
       - "migrations/0030_agent_runtime_bindings.sql"
       - "migrations/0031_agent_runtime_binding_lifecycle_events.sql"
+      - "migrations/0032_agent_mission_route_journal.sql"
       - "tests/agent-orchestration-*.test.mjs"
       - "tests/agent-mission-routing-contract.test.mjs"
+      - "tests/agent-mission-route-journal-store.test.mjs"
       - "tests/agent-mission-scope-admission.test.mjs"
       - "tests/agent-delegation-admission.test.mjs"
       - "tests/agent-delegation-journal-store.test.mjs"
