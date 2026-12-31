@@ -26,8 +26,8 @@ async function verifiedPrincipal(id = delegatorId, role = "senior_engineering_ag
   );
   const spki = new Uint8Array(await cryptoProvider.subtle.exportKey("spki", pair.publicKey));
   const binary = Array.from(spki, byte => String.fromCharCode(byte)).join("");
-  const pem = "-----BEGIN PUBLIC KEY-----\\n" +
-    btoa(binary).match(/.{1,64}/g).join("\\n") + "\\n-----END PUBLIC KEY-----";
+  const pem = "-----BEGIN PUBLIC KEY-----\n" +
+    btoa(binary).match(/.{1,64}/g).join("\n") + "\n-----END PUBLIC KEY-----";
   const issuedAt = Math.floor(now / 1000);
   const input = jsonSegment({ alg: "RS256", typ: "JWT" }) + "." + jsonSegment({
     iss: issuer, aud: audience, sub: id, role, jti: "stable-assignment-" + id,
