@@ -23,7 +23,7 @@ export async function readVcsAgentMissionEnvelopeSnapshot({ db, missionId, now =
   requiredDatabase(db);
   if (missionId !== undefined &&
       (typeof missionId !== "string" || !missionId || missionId.trim() !== missionId ||
-       missionId.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(missionId))) {
+       missionId.length > 128 || /[\u0000-\u001f\u007f]/.test(missionId))) {
     throw new Error("Mission ID is invalid.");
   }
   if (!Number.isSafeInteger(now) || now < 0) {
