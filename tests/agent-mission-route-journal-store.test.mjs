@@ -17,7 +17,7 @@ const targetId = "vcs-agent-senior-01";
 
 function b64url(bytes) {
   return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(""))
-    .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+    .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 function segment(value) { return b64url(encoder.encode(JSON.stringify(value))); }
 
