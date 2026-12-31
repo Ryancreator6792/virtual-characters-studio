@@ -67,7 +67,7 @@ test("rejects unverified snapshots and duplicate identity or runtime agent bindi
     db, identityRegistryReadback,
     bindingReadback: { integrity: { verified: true, readOnly: true }, records: [binding] },
     binding
-  }), /already registered/);
+  }), /agent_runtime_binding_stable_id_duplicate/);
 });
 
 test("reads and validates durable bindings against the identity registry", async () => {
