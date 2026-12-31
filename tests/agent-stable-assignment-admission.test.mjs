@@ -40,7 +40,7 @@ async function verifiedPrincipal(id = delegatorId, role = "senior_engineering_ag
     token: input + "." + base64Url(new Uint8Array(signature)),
     publicKeyPem: pem, issuer, audience, now, cryptoProvider
   });
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, result.reason);
   return result.principal;
 }
 
