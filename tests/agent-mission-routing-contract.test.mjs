@@ -214,3 +214,40 @@ test("rejects self-review and missing parent task links", async () => {
     parentTaskId: null
   }).reason, "mission_route_parent_task_required");
 });
+
+test("requires verified registry evidence and active role-matched stable targets", async () => {
+  const sourcePrincipal = await principal("vcs-agent-senior-01", "senior_engineering_agent");
+  const baseRoute = {
+    ...base,
+    routeType: "senior_to_specialist_fixer",
+    sourcePrincipal,
+    targetAgentId: "vcs-agent-fixer-01",
+    targetRoleId: "specialist_fixer_agent",
+    parentTaskId: "task-001"
+  };
+  assert.equal(evaluateVcsMissionRoute({
+    ...baseRoute, identityRegistryReadback: null
+  }).reason, "verified_read_only_identity_registry_required");
+  assert.equal(evaluateVcsMissionRoute({
+    ...baseRoute,
+    identityRegistryReadback: { ...identityRegistryReadback,
+      integrity: { verified: false, readOnly: true } }
+  }).reason, "verified_read_only_identity_registry_required");
+  assert.equal(evaluateVcsMissionRoute({
+    ...baseRoute, targetAgentId: "vcs-agent-unknown-01"
+  }).reason, "mission_route_target_identity_unknown");
+  assert.equal(evaluateVcsMissionRoute({
+    ...baseRoute,
+    identityRegistryReadback: { ...identityRegistryReadback,
+      records: identityRegistryReadback.records.map(record =>
+        record.agentId === "vcs-agent-fixer-01" ? { ...record, status: "disabled" } : record
+      ) }
+  }).reason, "mission_route_target_identity_not_active");
+  assert.equal(evaluateVcsMissionRoute({
+    ...baseRoute,
+    identityRegistryReadback: { ...identityRegistryReadback,
+      records: identityRegistryReadback.records.map(record =>
+        record.agentId === "vcs-agent-fixer-01" ? { ...record, roleId: "debugging_agent" } : record
+      ) }
+  }).reason, "mission_route_target_identity_role_mismatch");
+});
