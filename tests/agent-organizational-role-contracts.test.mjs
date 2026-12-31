@@ -10,10 +10,10 @@ import {
 } from "../src/agents/agent-organizational-role-contracts.js";
 
 test("publishes a versioned role hierarchy with the Founder above Central Intelligence", () => {
-  assert.equal(VCS_ROLE_CONTRACT_VERSION, "1.0.0");
+  assert.equal(VCS_ROLE_CONTRACT_VERSION, "1.1.0");
   assert.equal(getVcsOrganizationalRole("central_intelligence").reportsTo, "founder_owner");
   assert.equal(getVcsOrganizationalRole("senior_engineering_agent").reportsTo, "central_intelligence");
-  assert.ok(listVcsOrganizationalRoles().length >= 12);
+  assert.ok(listVcsOrganizationalRoles().length >= 13);
 });
 
 test("Central Intelligence may delegate to Senior Engineering and domain leads only", () => {
@@ -27,11 +27,13 @@ test("Central Intelligence may delegate to Senior Engineering and domain leads o
   }).reason, "delegation_not_in_role_contract");
 });
 
-test("Senior Engineering may delegate only to its registered specialist execution roles", () => {
-  assert.equal(evaluateVcsRoleDelegation({
-    requesterRoleId: "senior_engineering_agent",
-    targetRoleId: "repository_engineering_agent"
-  }).allowed, true);
+test("Senior Engineering may delegate to specialist fixer and specialist execution roles", () => {
+  for (const targetRoleId of ["repository_engineering_agent", "specialist_fixer_agent"]) {
+    assert.equal(evaluateVcsRoleDelegation({
+      requesterRoleId: "senior_engineering_agent",
+      targetRoleId
+    }).allowed, true);
+  }
   assert.equal(evaluateVcsRoleDelegation({
     requesterRoleId: "senior_engineering_agent",
     targetRoleId: "central_intelligence"
