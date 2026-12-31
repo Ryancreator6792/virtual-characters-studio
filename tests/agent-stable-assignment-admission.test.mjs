@@ -29,7 +29,7 @@ function input(overrides = {}) {
   return {
     identityRegistryReadback, bindingReadback, readinessReadback,
     taskId: "diagnose", targetAgentId: identity.agentId,
-    delegatorRoleId: "senior_engineering_agent", ...overrides
+    delegatorAgentId: delegatorIdentity.agentId, ...overrides
   };
 }
 
@@ -67,7 +67,7 @@ test("rejects role-version mismatch and non-candidate runtime bindings", () => {
 
 test("rejects unauthorized delegation and unverified readbacks", () => {
   assert.match(evaluateVcsStableAgentAssignmentAdmission(input({
-    delegatorRoleId: "qa_independent_verification_lead"
+    delegatorAgentId: "vcs-agent-qa-lead-001"
   })).reason, /^organizational_delegation_denied:/);
   assert.equal(evaluateVcsStableAgentAssignmentAdmission(input({
     bindingReadback: { ...bindingReadback, integrity: { verified: false, readOnly: true } }
