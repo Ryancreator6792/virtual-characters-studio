@@ -3,6 +3,7 @@ import {
   getVcsOrganizationalRole,
   isVcsRuntimeRole
 } from "./agent-organizational-role-contracts.js";
+import { isVcsVerifiedAgentPrincipal } from "./agent-principal-assertion.js";
 
 const ROUTE_TYPES = new Set([
   "qa_finding_to_senior",
@@ -55,7 +56,8 @@ export function evaluateVcsMissionRoute({
       !validId(targetAgentId) || !validId(targetRoleId)) {
     return denied("mission_route_identity_invalid");
   }
-  if (!sourcePrincipal || sourcePrincipal.authenticated !== true ||
+  if (!isVcsVerifiedAgentPrincipal(sourcePrincipal) ||
+      sourcePrincipal.authenticated !== true ||
       sourcePrincipal.type !== "agent" || !validId(sourcePrincipal.id) ||
       !validId(sourcePrincipal.roleId) ||
       !isVcsRuntimeRole(sourcePrincipal.roleId)) {
