@@ -112,7 +112,7 @@ test("rejects issuer, audience, role, expiry, and future-issued assertions", asy
   assert.equal((await verify({ iss: "https://attacker.invalid" })).reason, "assertion_issuer_mismatch");
   assert.equal((await verify({ aud: "other-runtime" })).reason, "assertion_audience_mismatch");
   assert.equal((await verify({ role: "founder_owner" })).reason, "assertion_runtime_role_invalid");
-  assert.equal((await verify({ exp: Math.floor(now / 1000) - 60 })).reason, "assertion_expired");
+  assert.equal((await verify({ iat: Math.floor(now / 1000) - 200, exp: Math.floor(now / 1000) - 60 })).reason, "assertion_expired");
   assert.equal((await verify({ iat: Math.floor(now / 1000) + 300 })).reason, "assertion_issued_in_future");
 });
 
