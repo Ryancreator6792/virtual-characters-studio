@@ -5,9 +5,11 @@ on:
     paths:
       - "src/agents/agent-orchestration-*.js"
       - "src/agents/agent-organizational-role-contracts.js"
+      - "src/agents/agent-principal-assertion.js"
       - "migrations/0027_agent_orchestration_role_bindings.sql"
       - "tests/agent-orchestration-*.test.mjs"
       - "tests/agent-organizational-role-contracts.test.mjs"
+      - "tests/agent-principal-assertion.test.mjs"
       - ".github/workflows/agent-orchestration-core-tests.yml"
   push:
     branches:
@@ -45,4 +47,4 @@ jobs:
         with:
           node-version: "24"
       - name: Run orchestration and role contract tests
-        run: node --test tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs tests/agent-orchestration-attempt-lifecycle.test.mjs tests/agent-orchestration-event-journal.test.mjs tests/agent-orchestration-progress-projection.test.mjs tests/agent-orchestration-progress-readback.test.mjs tests/agent-orchestration-plan-readback.test.mjs tests/agent-orchestration-assignment-readiness.test.mjs tests/agent-orchestration-assignment-store.test.mjs tests/agent-orchestration-assignment-events.test.mjs tests/agent-orchestration-execution-admission.test.mjs tests/agent-organizational-role-contracts.test.mjs
+        run: node --test tests/agent-orchestration-review-gate.test.mjs tests/agent-orchestration-independent-review.test.mjs tests/agent-orchestration-attempt-lifecycle.test.mjs tests/agent-orchestration-event-journal.test.mjs tests/agent-orchestration-progress-projection.test.mjs tests/agent-orchestration-progress-readback.test.mjs tests/agent-orchestration-plan-readback.test.mjs tests/agent-orchestration-assignment-readiness.test.mjs tests/agent-orchestration-assignment-store.test.mjs tests/agent-orchestration-assignment-events.test.mjs tests/agent-orchestration-execution-admission.test.mjs tests/agent-organizational-role-contracts.test.mjs tests/agent-principal-assertion.test.mjs
