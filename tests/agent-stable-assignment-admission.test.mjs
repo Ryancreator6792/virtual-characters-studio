@@ -7,8 +7,13 @@ const identity = {
   createdAt: "2026-12-31T00:00:00Z", roleBindingVersion: 1,
   credentialKeyIds: ["key-debugger-1"], scopes: ["mission:accept_delegation"]
 };
+const delegatorIdentity = {
+  agentId: "vcs-agent-senior-engineer-001", roleId: "senior_engineering_agent", status: "active",
+  createdAt: "2026-12-31T00:00:00Z", roleBindingVersion: 1,
+  credentialKeyIds: ["key-senior-1"], scopes: ["mission:delegate"]
+};
 const identityRegistryReadback = {
-  records: [identity], integrity: { verified: true, readOnly: true }
+  records: [identity, delegatorIdentity], integrity: { verified: true, readOnly: true }
 };
 const binding = {
   agentId: identity.agentId, runtimeAgentId: "technology_operator",
@@ -66,8 +71,14 @@ test("rejects role-version mismatch and non-candidate runtime bindings", () => {
 });
 
 test("rejects unauthorized delegation and unverified readbacks", () => {
+  const qaIdentity = {
+    agentId: "vcs-agent-qa-lead-001", roleId: "qa_independent_verification_lead", status: "active",
+    createdAt: "2026-12-31T00:00:00Z", roleBindingVersion: 1,
+    credentialKeyIds: ["key-qa-1"], scopes: ["mission:delegate"]
+  };
   assert.match(evaluateVcsStableAgentAssignmentAdmission(input({
-    delegatorAgentId: "vcs-agent-qa-lead-001"
+    identityRegistryReadback: { ...identityRegistryReadback, records: [...identityRegistryReadback.records, qaIdentity] },
+    delegatorAgentId: qaIdentity.agentId
   })).reason, /^organizational_delegation_denied:/);
   assert.equal(evaluateVcsStableAgentAssignmentAdmission(input({
     bindingReadback: { ...bindingReadback, integrity: { verified: false, readOnly: true } }
