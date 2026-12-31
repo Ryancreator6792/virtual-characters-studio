@@ -21,9 +21,11 @@ on:
     paths:
       - "src/agents/agent-orchestration-*.js"
       - "src/agents/agent-organizational-role-contracts.js"
+      - "src/agents/agent-principal-assertion.js"
       - "migrations/0027_agent_orchestration_role_bindings.sql"
       - "tests/agent-orchestration-*.test.mjs"
       - "tests/agent-organizational-role-contracts.test.mjs"
+      - "tests/agent-principal-assertion.test.mjs"
       - ".github/workflows/agent-orchestration-core-tests.yml"
   workflow_dispatch:
 
