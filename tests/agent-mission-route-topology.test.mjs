@@ -10,7 +10,8 @@ const dbMigrations = [
   "migrations/0034_agent_mission_route_current_authorization.sql",
   "migrations/0035_agent_mission_route_topology.sql",
   "migrations/0037_agent_mission_route_lineage.sql",
-  "migrations/0038_agent_mission_route_reviewer_independence.sql"
+  "migrations/0038_agent_mission_route_reviewer_independence.sql",
+  "migrations/0039_agent_mission_route_exact_finding_lineage.sql"
 ];
 const missionId = "mission-route-topology-001";
 const ids = {
@@ -103,7 +104,7 @@ test("accepts a valid QA finding route to Senior Engineering", () => {
 
 test("rejects a QA finding route with a mismatched source role", () => {
   const db = setup();
-  assert.throws(() => insertRoute(db, { sourceRole: "senior_engineering_agent" }), /topology or independent reviewer|predecessor or finding lineage/);
+  assert.throws(() => insertRoute(db, { sourceRole: "senior_engineering_agent" }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
@@ -114,7 +115,7 @@ test("rejects senior delegation to a role outside the approved fixer set", () =>
     sourceId: ids.senior, sourceRole: "senior_engineering_agent",
     targetId: ids.central, targetRole: "central_intelligence",
     parentTaskId: "task-parent-001", findingId: "finding-topology-001"
-  }), /topology or independent reviewer|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
@@ -125,7 +126,7 @@ test("rejects fixer result routes from a non-fixer role", () => {
     sourceId: ids.qa, sourceRole: "qa_test_agent",
     targetId: ids.senior, targetRole: "senior_engineering_agent",
     parentTaskId: "task-parent-001", findingId: null
-  }), /topology or independent reviewer|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
@@ -172,7 +173,7 @@ test("rejects fixer dispatch without its QA finding predecessor", () => {
     sourceId: ids.senior, sourceRole: "senior_engineering_agent",
     targetId: ids.fixer, targetRole: "specialist_fixer_agent",
     findingId: "finding-lineage-001"
-  }), /predecessor or finding lineage/);
+  }), /exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
@@ -199,7 +200,7 @@ test("requires independent QA re-verification before the final Central Intellige
     sourceId: ids.senior, sourceRole: "senior_engineering_agent",
     targetId: ids.central, targetRole: "central_intelligence",
     parentTaskId: "task-root-001", findingId: "finding-lineage-001"
-  }), /predecessor or finding lineage/);
+  }), /exact finding lineage|predecessor or finding lineage/);
   insertRoute(db, {
     routeSequence: 4, routeId: uuid(105), key: "lineage-qa-before-final",
     routeType: "senior_to_qa_reverification", taskId: "task-fixer-001",
@@ -226,7 +227,7 @@ test("rejects re-verification when reviewer is the target or is not a registered
     targetId: ids.qa, targetRole: "qa_test_agent",
     parentTaskId: "task-parent-001", findingId: null,
     reviewedAgentId: ids.qa
-  }), /topology or independent reviewer|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
   assert.throws(() => insertRoute(db, {
     routeType: "senior_to_qa_reverification",
     sourceId: ids.senior, sourceRole: "senior_engineering_agent",
@@ -234,7 +235,7 @@ test("rejects re-verification when reviewer is the target or is not a registered
     parentTaskId: "task-parent-001", findingId: null,
     reviewedAgentId: "vcs-agent-qa-missing-01",
     key: "route-topology-002"
-  }), /topology or independent reviewer|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
@@ -245,7 +246,7 @@ test("rejects a final-result route without a parent task", () => {
     sourceId: ids.senior, sourceRole: "senior_engineering_agent",
     targetId: ids.central, targetRole: "central_intelligence",
     parentTaskId: null, findingId: null
-  }), /topology or independent reviewer|predecessor or finding lineage/);
+  }), /topology or independent reviewer|exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
 
@@ -260,5 +261,40 @@ test("rejects the specialist fixer as the independent QA re-verification reviewe
     parentTaskId: "task-root-001", findingId: "finding-lineage-001",
     reviewedAgentId: ids.fixer
   }), /reviewer must be independent/);
+  db.close();
+});
+
+test("rejects QA re-verification when its finding ID differs from the fixer chain", () => {
+  const db = setup();
+  seedFixerReturnChain(db);
+  assert.throws(() => insertRoute(db, {
+    routeSequence: 4, routeId: uuid(108), key: "lineage-qa-wrong-finding",
+    routeType: "senior_to_qa_reverification", taskId: "task-fixer-001",
+    sourceId: ids.senior, sourceRole: "senior_engineering_agent",
+    targetId: ids.qa, targetRole: "qa_test_agent",
+    parentTaskId: "task-root-001", findingId: "finding-unrelated-999",
+    reviewedAgentId: ids.reviewer
+  }), /exact finding lineage|predecessor or finding lineage/);
+  db.close();
+});
+
+test("rejects final reporting when its finding ID differs from the verified QA finding", () => {
+  const db = setup();
+  seedFixerReturnChain(db);
+  insertRoute(db, {
+    routeSequence: 4, routeId: uuid(109), key: "lineage-qa-for-final",
+    routeType: "senior_to_qa_reverification", taskId: "task-fixer-001",
+    sourceId: ids.senior, sourceRole: "senior_engineering_agent",
+    targetId: ids.qa, targetRole: "qa_test_agent",
+    parentTaskId: "task-root-001", findingId: "finding-lineage-001",
+    reviewedAgentId: ids.reviewer
+  });
+  assert.throws(() => insertRoute(db, {
+    routeSequence: 5, routeId: uuid(110), key: "lineage-final-wrong-finding",
+    routeType: "senior_final_result_to_central", taskId: "task-fixer-001",
+    sourceId: ids.senior, sourceRole: "senior_engineering_agent",
+    targetId: ids.central, targetRole: "central_intelligence",
+    parentTaskId: "task-root-001", findingId: "finding-unrelated-999"
+  }), /exact finding lineage|predecessor or finding lineage/);
   db.close();
 });
