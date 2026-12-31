@@ -1,0 +1,130 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+const migrationPaths = [
+  "migrations/0028_durable_agent_identity_registry.sql",
+  "migrations/0032_agent_mission_route_journal.sql",
+  "migrations/0033_agent_mission_envelope_registry.sql",
+  "migrations/0034_agent_mission_route_current_authorization.sql"
+];
+const sourceId = "vcs-agent-qa-01";
+const targetId = "vcs-agent-senior-01";
+const missionId = "mission-route-sql-001";
+
+function setup({ expiresAt = Date.now() + 60_000 } = {}) {
+  const db = new DatabaseSync(":memory:");
+  for (const path of migrationPaths) db.exec(readFileSync(path, "utf8"));
+  const insertIdentity = db.prepare(
+    "INSERT INTO agent_identity_registry (agent_id, initial_role_id, created_at, created_by) VALUES (?, ?, ?, ?)"
+  );
+  const insertCredential = db.prepare(
+    "INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES (?, ?, 'RS256', ?, ?, ?)"
+  );
+  const insertIdentityEvent = db.prepare(
+    "INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, scope, actor, reason_code, created_at) VALUES (?, ?, ?, ?, ?, 'test-fixture', 'test-fixture', '2026-12-31T00:00:00Z')"
+  );
+  insertIdentity.run(sourceId, "qa_test_agent", "2026-12-31T00:00:00Z", "test");
+  insertIdentity.run(targetId, "senior_engineering_agent", "2026-12-31T00:00:00Z", "test");
+  insertCredential.run("qa-key", sourceId, "a".repeat(64), "2026-12-31T00:00:00Z", "test");
+  insertCredential.run("senior-key", targetId, "b".repeat(64), "2026-12-31T00:00:00Z", "test");
+  insertIdentityEvent.run("00000000-0000-4000-8000-000000000001", sourceId, 1, "scope_granted", "mission:route");
+  insertIdentityEvent.run("00000000-0000-4000-8000-000000000002", targetId, 1, "scope_granted", "mission:route");
+
+  db.prepare(
+    "INSERT INTO agent_mission_envelopes (mission_id, root_mission_id, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, ?)"
+  ).run(missionId, "root-" + missionId, expiresAt, "2026-12-31T00:00:00Z", "test");
+  const insertMissionEvent = db.prepare(
+    "INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, agent_id, scope, actor, reason_code, created_at) VALUES (?, ?, ?, ?, ?, ?, 'test-fixture', 'test-fixture', '2026-12-31T00:00:00Z')"
+  );
+  insertMissionEvent.run("00000000-0000-4000-8000-000000000011", missionId, 1, "mission_activated", null, null);
+  insertMissionEvent.run("00000000-0000-4000-8000-000000000012", missionId, 2, "agent_authorized", sourceId, null);
+  insertMissionEvent.run("00000000-0000-4000-8000-000000000013", missionId, 3, "agent_authorized", targetId, null);
+  insertMissionEvent.run("00000000-0000-4000-8000-000000000014", missionId, 4, "scope_granted", null, "mission:route");
+  return db;
+}
+
+function insertRoute(db, overrides = {}) {
+  const values = {
+    routeId: "00000000-0000-4000-8000-000000000099",
+    missionId,
+    rootMissionId: "root-" + missionId,
+    routeSequence: 1,
+    routeType: "qa_finding_to_senior",
+    taskId: "task-sql-001",
+    sourceId,
+    sourceRole: "qa_test_agent",
+    sourceVersion: 1,
+    targetId,
+    targetRole: "senior_engineering_agent",
+    targetVersion: 1,
+    findingId: "finding-sql-001",
+    key: "route-sql-001",
+    ...overrides
+  };
+  db.prepare(`
+    INSERT INTO agent_mission_route_journal (
+      route_id, mission_id, root_mission_id, route_sequence, route_type,
+      task_id, source_agent_id, source_role_id, source_role_binding_version,
+      target_agent_id, target_role_id, target_role_binding_version,
+      finding_id, idempotency_key
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(values.routeId, values.missionId, values.rootMissionId,
+    values.routeSequence, values.routeType, values.taskId, values.sourceId,
+    values.sourceRole, values.sourceVersion, values.targetId, values.targetRole,
+    values.targetVersion, values.findingId, values.key);
+}
+
+test("SQL boundary permits a route when mission and both identities are currently authorized", () => {
+  const db = setup();
+  assert.doesNotThrow(() => insertRoute(db));
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 1);
+  db.close();
+});
+
+test("SQL boundary rejects revoked mission authorization", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, actor, reason_code, created_at) VALUES (?, ?, 5, 'mission_revoked', 'test', 'revoked', '2026-12-31T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000015", missionId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects an identity role-binding change after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, role_id, role_binding_version, actor, reason_code, created_at) VALUES (?, ?, 2, 'role_bound', 'security_analysis_agent', 2, 'test', 'role-change', '2026-12-31T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000021", sourceId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects an identity scope revoked after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, scope, actor, reason_code, created_at) VALUES (?, ?, 2, 'scope_revoked', 'mission:route', 'test', 'scope-revoked', '2026-12-31T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000022", targetId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects an agent disabled after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'test', 'disabled', '2026-12-31T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000023", sourceId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects an agent removed from the mission after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, agent_id, actor, reason_code, created_at) VALUES (?, ?, 5, 'agent_unauthorized', ?, 'test', 'removed', '2026-12-31T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000024", missionId, targetId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects expired mission envelopes", () => {
+  const db = setup({ expiresAt: Date.now() - 1 });
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
