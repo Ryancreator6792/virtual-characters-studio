@@ -71,13 +71,14 @@ function createDb() {
       for (const statement of statements) {
         const [handoffId, missionId, rootMissionId, parentTaskId,
           delegatorAgentId, delegatorRoleId, roleVersion, targetAgentId,
-          targetRoleId, delegatorScope, targetScope, key, reason] = statement._values();
+          targetRoleId, targetRoleVersion, delegatorScope, targetScope, key, reason] = statement._values();
         if (rows.some(row => row.mission_id === missionId && row.idempotency_key === key)) continue;
         rows.push({
           handoff_id: handoffId, mission_id: missionId, root_mission_id: rootMissionId,
           parent_task_id: parentTaskId, delegator_agent_id: delegatorAgentId,
           delegator_role_id: delegatorRoleId, delegator_role_binding_version: roleVersion,
           target_agent_id: targetAgentId, target_role_id: targetRoleId,
+          target_role_binding_version: targetRoleVersion,
           delegator_scope: delegatorScope, target_scope: targetScope,
           idempotency_key: key, reason_code: reason, state: "admitted",
           created_at: "2026-12-31 00:00:00"
@@ -121,6 +122,7 @@ test("persists an admitted delegation handoff without dispatch or execution", as
   assert.equal(result.handoff.rootMissionId, "root-001");
   assert.equal(result.handoff.delegatorAgentId, delegatorId);
   assert.equal(result.handoff.targetAgentId, targetId);
+  assert.equal(result.handoff.targetRoleBindingVersion, 1);
   assert.equal(result.handoff.state, "admitted");
   assert.deepEqual(result.safety, {
     admitted: true, dispatched: false, assigned: false,
