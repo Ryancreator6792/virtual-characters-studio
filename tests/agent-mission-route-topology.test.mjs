@@ -186,7 +186,7 @@ test("rejects QA re-verification by the original QA finding author", () => {
     targetId: ids.qa, targetRole: "qa_test_agent",
     parentTaskId: "task-root-001", findingId: "finding-lineage-001",
     reviewedAgentId: ids.qa
-  }), /predecessor or finding lineage/);
+  }), /reviewer must be independent/);
   db.close();
 });
 
