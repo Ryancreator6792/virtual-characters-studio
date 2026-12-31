@@ -5,7 +5,7 @@
  * These contracts do not provision identities, grant tools, or activate agents.
  */
 
-export const VCS_ROLE_CONTRACT_VERSION = "1.0.0";
+export const VCS_ROLE_CONTRACT_VERSION = "1.1.0";
 
 const OWNER_RESERVED_ACTIONS = new Set([
   "production_deploy",
@@ -30,7 +30,8 @@ const SPECIALIST_EXECUTION_ROLES = Object.freeze([
   "qa_test_agent",
   "database_integrity_agent",
   "release_readiness_agent",
-  "product_research_agent"
+  "product_research_agent",
+  "specialist_fixer_agent"
 ]);
 
 const ROLES = Object.freeze([
@@ -225,7 +226,6 @@ export function isVcsRuntimeRole(roleId) {
   const role = ROLE_MAP.get(roleId);
   return Boolean(role && role.roleKind === "target_runtime_role");
 }
-
 
 // Explicit mapping from existing runtime agent IDs to organizational roles.
 // Unmapped agents cannot receive a role-bound orchestration assignment.

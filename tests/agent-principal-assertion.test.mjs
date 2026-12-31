@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 
 import {
+  isVcsVerifiedAgentPrincipal,
   verifyVcsAgentPrincipalAssertion
 } from "../src/agents/agent-principal-assertion.js";
 
@@ -77,6 +78,8 @@ test("verifies a signed agent principal and returns no implicit execution author
   assert.equal(result.ok, true);
   assert.equal(result.principal.id, "agent:senior-engineering-01");
   assert.equal(result.principal.roleId, "senior_engineering_agent");
+  assert.equal(isVcsVerifiedAgentPrincipal(result.principal), true);
+  assert.equal(isVcsVerifiedAgentPrincipal({ ...result.principal }), false);
   assert.equal(result.evidence.verified, true);
   assert.equal(result.authorization.missionGranted, false);
   assert.equal(result.authorization.executionGranted, false);
