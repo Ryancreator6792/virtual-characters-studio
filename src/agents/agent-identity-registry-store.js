@@ -94,10 +94,11 @@ function projectIdentity(identity, credentialRows, eventRows) {
   return {
     agentId, roleId, status,
     createdAt: requiredRowText(identity.created_at, "creation timestamp", 40),
-    retiredAt: status === "retired" ? (
+    ...(status === "retired" ? { retiredAt: requiredRowText(
       [...eventRows].reverse().find(event =>
-        event.event_type === "status_changed" && event.status === "retired")?.created_at
-    ) : null,
+        event.event_type === "status_changed" && event.status === "retired")?.created_at,
+      "retirement timestamp", 40
+    ) } : {}),
     roleBindingVersion,
     credentialKeyIds: activeCredentialKeyIds,
     scopes: [...scopes].sort()
