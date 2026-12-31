@@ -1,4 +1,5 @@
 import { validateVcsAgentRuntimeBindings } from "./agent-runtime-binding-contract.js";
+import { readVcsAgentIdentityRegistrySnapshot } from "./agent-identity-registry-store.js";
 
 function requiredDatabase(db) {
   if (!db || typeof db.prepare !== "function") throw new Error("A D1 database is required.");
@@ -102,54 +103,97 @@ export async function readVcsAgentRuntimeBindingSnapshot({
 }
 
 /**
- * Inserts one immutable binding after validating the full proposed snapshot.
- * Existing identities/runtime IDs cannot be rebound or recycled.
+ * Registers one immutable runtime binding using fresh database-authoritative
+ * identity and binding snapshots. Caller-supplied snapshots are never trusted.
+ * The conditional INSERT rechecks identity role/version/status and uniqueness
+ * at the persistence boundary to fail closed on stale readbacks and races.
  */
 export async function registerVcsAgentRuntimeBinding({
-  db, identityRegistryReadback, bindingReadback, binding
+  db, binding, now = new Date().toISOString()
 } = {}) {
   requiredDatabase(db);
-  if (!binding || typeof binding !== "object") {
+  if (!binding || typeof binding !== "object" || Array.isArray(binding)) {
     throw new Error("A runtime binding record is required.");
   }
-  const existing = bindingReadback?.records;
-  if (!Array.isArray(existing)) {
-    throw new Error("A verified runtime binding snapshot is required.");
+  if (typeof now !== "string" || !Number.isFinite(Date.parse(now))) {
+    throw new Error("A valid runtime binding registration timestamp is required.");
   }
-  const proposed = {
-    ...binding,
-    status: binding.status ?? "active"
-  };
+
+  const proposed = { ...binding, status: binding.status ?? "active", createdAt: binding.createdAt ?? now };
+  const identityRegistryReadback = await readVcsAgentIdentityRegistrySnapshot({ db });
+  const bindingReadback = await readVcsAgentRuntimeBindingSnapshot({
+    db, identityRegistryReadback
+  });
   const validation = validateVcsAgentRuntimeBindings({
     identityRegistryReadback,
     bindingReadback: {
       integrity: bindingReadback.integrity,
-      records: [...existing, proposed]
+      records: [...bindingReadback.records, proposed]
     }
   });
   if (!validation.ok) {
     throw new Error("Runtime binding admission denied: " + validation.reason);
   }
-  const alreadyExists = existing.some(item =>
-    item.agentId === proposed.agentId || item.runtimeAgentId === proposed.runtimeAgentId
-  );
-  if (alreadyExists) throw new Error("Runtime binding identity or runtime agent is already registered.");
 
-  await db.prepare(`
+  const insertResult = await db.prepare(`
     INSERT INTO agent_runtime_bindings (
       agent_id, runtime_agent_id, role_id, identity_role_binding_version,
       status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?)
+    )
+    SELECT ?, ?, ?, ?, ?, ?
+    WHERE EXISTS (
+      SELECT 1 FROM agent_identity_registry identity
+      WHERE identity.agent_id = ?
+        AND COALESCE((
+          SELECT role_id FROM agent_identity_events
+          WHERE agent_id = identity.agent_id AND event_type = 'role_bound'
+          ORDER BY event_sequence DESC LIMIT 1
+        ), identity.initial_role_id) = ?
+        AND COALESCE((
+          SELECT role_binding_version FROM agent_identity_events
+          WHERE agent_id = identity.agent_id AND event_type = 'role_bound'
+          ORDER BY event_sequence DESC LIMIT 1
+        ), 1) = ?
+        AND COALESCE((
+          SELECT status FROM agent_identity_events
+          WHERE agent_id = identity.agent_id AND event_type = 'status_changed'
+          ORDER BY event_sequence DESC LIMIT 1
+        ), 'active') = 'active'
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM agent_runtime_bindings
+      WHERE agent_id = ? OR runtime_agent_id = ?
+    )
   `).bind(
     proposed.agentId, proposed.runtimeAgentId, proposed.roleId,
-    proposed.identityRoleBindingVersion, proposed.status, proposed.createdAt
+    proposed.identityRoleBindingVersion, proposed.status, proposed.createdAt,
+    proposed.agentId, proposed.roleId, proposed.identityRoleBindingVersion,
+    proposed.agentId, proposed.runtimeAgentId
   ).run();
+
+  if (!insertResult || insertResult.success === false ||
+      (Number.isSafeInteger(insertResult.meta?.changes) && insertResult.meta.changes !== 1)) {
+    throw new Error("Runtime binding persistence conflict: identity changed or binding is already registered.");
+  }
+
+  const refreshedRegistry = await readVcsAgentIdentityRegistrySnapshot({ db });
+  const refreshedBindings = await readVcsAgentRuntimeBindingSnapshot({
+    db, identityRegistryReadback: refreshedRegistry
+  });
+  const persisted = refreshedBindings.records.find(item => item.agentId === proposed.agentId);
+  if (!persisted || persisted.runtimeAgentId !== proposed.runtimeAgentId ||
+      persisted.roleId !== proposed.roleId ||
+      persisted.identityRoleBindingVersion !== proposed.identityRoleBindingVersion) {
+    throw new Error("Persisted runtime binding does not match the validated registration.");
+  }
 
   return Object.freeze({
     created: true,
-    binding: validation.bindings.find(item => item.agentId === proposed.agentId),
+    binding: persisted,
     safety: Object.freeze({
       persisted: true,
+      databaseAuthoritativeReadback: true,
+      staleCallerSnapshotsIgnored: true,
       identityCreated: false,
       runtimeAgentCreated: false,
       credentialIssued: false,

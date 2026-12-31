@@ -43,8 +43,9 @@ function normalizeRecord(record) {
   }
   if (record.status === "active" && record.credentialKeyIds.length === 0) return null;
   if (record.status === "retired" && record.retiredAt !== undefined &&
-      !validTimestamp(record.retiredAt)) return null;
-  if (record.status !== "retired" && record.retiredAt !== undefined) return null;
+      record.retiredAt !== null && !validTimestamp(record.retiredAt)) return null;
+  if (record.status !== "retired" &&
+      record.retiredAt !== undefined && record.retiredAt !== null) return null;
 
   return Object.freeze({
     agentId: record.agentId,
