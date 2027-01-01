@@ -1028,8 +1028,8 @@ test("SQL mission envelope registry rejects blank mission and root mission refer
       ).run(invalidMissionId, rootMissionId, Date.now() + 60_000);
     }, /mission envelope reference fields must be nonblank/);
     assert.equal(
-      db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelopes WHERE mission_id != ?").get(missionId).count,
-      0
+      db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelopes").get().count,
+      1
     );
     db.close();
   }
