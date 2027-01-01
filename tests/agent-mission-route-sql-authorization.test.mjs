@@ -10,7 +10,8 @@ const migrationPaths = [
   "migrations/0034_agent_mission_route_current_authorization.sql",
   "migrations/0041_agent_identity_credentials_terminal_status.sql",
   "migrations/0042_agent_identity_credential_fingerprint_uniqueness.sql",
-  "migrations/0043_agent_identity_credential_revocation_once.sql"
+  "migrations/0043_agent_identity_credential_revocation_once.sql",
+  "migrations/0044_agent_identity_status_transition_changes_state.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -373,5 +374,31 @@ test("SQL identity registry rejects repeated revocation of the same credential k
   }, /already been revoked/);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND event_type = 'credential_key_revoked' AND credential_key_id = 'qa-key'").get(sourceId).count, 1);
   assert.equal(db.prepare("SELECT MAX(event_sequence) AS sequence FROM agent_identity_events WHERE agent_id = ?").get(sourceId).sequence, 2);
+  db.close();
+});
+
+
+test("SQL identity registry rejects duplicate lifecycle status events without changing current status", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'test', 'first-disable', '2027-01-01T00:00:13Z')")
+    .run("00000000-0000-4000-8000-000000000048", sourceId);
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 3, 'status_changed', 'disabled', 'test', 'duplicate-disable', '2027-01-01T00:00:14Z')")
+      .run("00000000-0000-4000-8000-000000000049", sourceId);
+  }, /does not change current status/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND event_type = 'status_changed'").get(sourceId).count, 1);
+  assert.equal(db.prepare("SELECT MAX(event_sequence) AS sequence FROM agent_identity_events WHERE agent_id = ?").get(sourceId).sequence, 2);
+  db.close();
+});
+
+test("SQL identity registry permits a real lifecycle transition from disabled back to active", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'test', 'disable', '2027-01-01T00:00:15Z')")
+    .run("00000000-0000-4000-8000-000000000050", sourceId);
+  assert.doesNotThrow(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 3, 'status_changed', 'active', 'test', 'reactivate', '2027-01-01T00:00:16Z')")
+      .run("00000000-0000-4000-8000-000000000051", sourceId);
+  });
+  assert.equal(db.prepare("SELECT status FROM agent_identity_events WHERE agent_id = ? AND event_type = 'status_changed' ORDER BY event_sequence DESC LIMIT 1").get(sourceId).status, "active");
   db.close();
 });
