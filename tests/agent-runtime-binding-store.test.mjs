@@ -31,7 +31,8 @@ function createDb(initial = [], lifecycle = [], identityEvents = []) {
   }];
   const credentials = [{
     credential_key_id: "key-technology-operator-01", agent_id: stableId,
-    algorithm: "RS256", public_key_fingerprint: "a".repeat(64)
+    algorithm: "RS256", public_key_fingerprint: "a".repeat(64),
+    registered_at: "2026-12-30T00:00:30Z", registered_by: "central_intelligence"
   }];
   return {
     stored,
