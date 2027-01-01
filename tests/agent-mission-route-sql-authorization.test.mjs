@@ -166,3 +166,16 @@ test("SQL boundary permits routing when a replacement credential remains active 
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 1);
   db.close();
 });
+
+test("SQL boundary permits routing when the source credential is replaced before its prior key is revoked", () => {
+  const db = setup();
+  db.prepare(
+    "INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES ('qa-key-rotated', ?, 'RS256', ?, '2027-01-01T00:00:00Z', 'test')"
+  ).run(sourceId, "d".repeat(64));
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 2, 'credential_key_revoked', 'qa-key', 'test', 'credential-rotation', '2027-01-01T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000029", sourceId);
+
+  assert.doesNotThrow(() => insertRoute(db));
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 1);
+  db.close();
+});
