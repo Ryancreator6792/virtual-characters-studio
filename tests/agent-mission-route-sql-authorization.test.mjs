@@ -770,7 +770,7 @@ test("SQL mission envelope registry rejects malformed creation timestamps", () =
 
 test("SQL mission envelope registry rejects whitespace-only creators", () => {
   const db = setup();
-  for (const [index, createdBy] of ["", "   ", "\\t\\n"].entries()) {
+  for (const [index, createdBy] of ["", "   ", "\t\n"].entries()) {
     assert.throws(() => {
       db.prepare(
         "INSERT INTO agent_mission_envelopes (mission_id, root_mission_id, expires_at, created_at, created_by) VALUES (?, ?, ?, '2027-01-01T00:00:00Z', ?)"
