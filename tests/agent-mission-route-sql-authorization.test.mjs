@@ -28,7 +28,8 @@ const migrationPaths = [
   "migrations/0062_agent_mission_route_canonical_id.sql",
   "migrations/0063_agent_mission_route_creation_timestamp_provenance.sql",
   "migrations/0064_agent_mission_route_reference_nonblank.sql",
-  "migrations/0065_agent_mission_envelope_reference_nonblank.sql"
+  "migrations/0065_agent_mission_envelope_reference_nonblank.sql",
+  "migrations/0066_agent_mission_route_optional_reference_nonblank.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -74,6 +75,7 @@ function insertRoute(db, overrides = {}) {
     routeSequence: 1,
     routeType: "qa_finding_to_senior",
     taskId: "task-sql-001",
+    parentTaskId: null,
     sourceId,
     sourceRole: "qa_test_agent",
     sourceVersion: 1,
@@ -81,6 +83,7 @@ function insertRoute(db, overrides = {}) {
     targetRole: "senior_engineering_agent",
     targetVersion: 1,
     findingId: "finding-sql-001",
+    reviewedAgentId: null,
     key: "route-sql-001",
     createdAt: "2027-01-01T00:00:00Z",
     ...overrides
@@ -88,14 +91,14 @@ function insertRoute(db, overrides = {}) {
   db.prepare(`
     INSERT INTO agent_mission_route_journal (
       route_id, mission_id, root_mission_id, route_sequence, route_type,
-      task_id, source_agent_id, source_role_id, source_role_binding_version,
+      task_id, parent_task_id, source_agent_id, source_role_id, source_role_binding_version,
       target_agent_id, target_role_id, target_role_binding_version,
-      finding_id, idempotency_key, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      finding_id, reviewed_agent_id, idempotency_key, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(values.routeId, values.missionId, values.rootMissionId,
-    values.routeSequence, values.routeType, values.taskId, values.sourceId,
+    values.routeSequence, values.routeType, values.taskId, values.parentTaskId, values.sourceId,
     values.sourceRole, values.sourceVersion, values.targetId, values.targetRole,
-    values.targetVersion, values.findingId, values.key, values.createdAt);
+    values.targetVersion, values.findingId, values.reviewedAgentId, values.key, values.createdAt);
 }
 
 test("SQL boundary permits a route when mission and both identities are currently authorized", () => {
@@ -1033,4 +1036,37 @@ test("SQL mission envelope registry rejects blank mission and root mission refer
     );
     db.close();
   }
+});
+
+
+test("SQL mission route journal rejects blank optional parent and reviewer references", () => {
+  const invalidReferences = [
+    { parentTaskId: " \t\n", reviewedAgentId: null },
+    { parentTaskId: null, reviewedAgentId: " \t\n" }
+  ];
+  for (const references of invalidReferences) {
+    const db = setup();
+    assert.throws(
+      () => insertRoute(db, references),
+      /mission route optional reference fields must be nonblank/
+    );
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count,
+      0
+    );
+    db.close();
+  }
+});
+
+test("SQL mission route journal permits NULL optional parent and reviewer references", () => {
+  const db = setup();
+  assert.doesNotThrow(() => insertRoute(db, {
+    parentTaskId: null,
+    reviewedAgentId: null
+  }));
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count,
+    1
+  );
+  db.close();
 });
