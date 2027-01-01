@@ -19,7 +19,8 @@ const migrationPaths = [
   "migrations/0053_agent_identity_creation_provenance.sql",
   "migrations/0054_agent_identity_event_timestamp_provenance.sql",
   "migrations/0055_agent_mission_envelope_event_timestamp_provenance.sql",
-  "migrations/0056_agent_mission_envelope_creation_provenance.sql"
+  "migrations/0056_agent_mission_envelope_creation_provenance.sql",
+  "migrations/0057_agent_mission_envelope_event_attribution_nonblank.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -802,6 +803,43 @@ test("SQL mission envelope registry permits canonical creation provenance", () =
   assert.equal(
     db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelopes WHERE mission_id LIKE 'mission-valid-created-at-%'").get().count,
     4
+  );
+  db.close();
+});
+
+
+test("SQL mission envelope registry rejects whitespace-only event attribution", () => {
+  const db = setup();
+  const invalidValues = ["", "   ", "\\t\\n"];
+  for (const [index, value] of invalidValues.entries()) {
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, actor, reason_code, created_at) VALUES (?, ?, 5, 'mission_completed', ?, 'valid-reason', '2027-01-01T00:00:01Z')"
+      ).run("00000000-0000-4000-8000-" + String(index + 500).padStart(12, "0"), missionId, value);
+    }, /mission envelope event actor and reason code must be nonblank/);
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, actor, reason_code, created_at) VALUES (?, ?, 5, 'mission_completed', 'central_intelligence', ?, '2027-01-01T00:00:01Z')"
+      ).run("00000000-0000-4000-8000-" + String(index + 510).padStart(12, "0"), missionId, value);
+    }, /mission envelope event actor and reason code must be nonblank/);
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelope_events WHERE mission_id = ?").get(missionId).count,
+    4
+  );
+  db.close();
+});
+
+test("SQL mission envelope registry permits meaningful event attribution", () => {
+  const db = setup();
+  assert.doesNotThrow(() => {
+    db.prepare(
+      "INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, actor, reason_code, created_at) VALUES (?, ?, 5, 'mission_completed', 'central_intelligence', 'mission-finished', '2027-01-01T00:00:01Z')"
+    ).run("00000000-0000-4000-8000-000000000520", missionId);
+  });
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelope_events WHERE mission_id = ?").get(missionId).count,
+    5
   );
   db.close();
 });
