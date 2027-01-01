@@ -20,7 +20,8 @@ const migrationPaths = [
   "migrations/0054_agent_identity_event_timestamp_provenance.sql",
   "migrations/0055_agent_mission_envelope_event_timestamp_provenance.sql",
   "migrations/0056_agent_mission_envelope_creation_provenance.sql",
-  "migrations/0057_agent_mission_envelope_event_attribution_nonblank.sql"
+  "migrations/0057_agent_mission_envelope_event_attribution_nonblank.sql",
+  "migrations/0058_agent_mission_envelope_event_canonical_id.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -196,8 +197,7 @@ test("SQL boundary permits routing when the source credential is replaced before
 
 test("SQL boundary rejects a source credential revoked after admission readback", () => {
   const db = setup();
-  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 2, 'credential_key_revoked', 'qa-key', 'test', 'credential-revoked', '2027-01-01T00:00:01Z')")
-    .run("00000000-0000-4000-8000-000000000030", sourceId);
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 2, 'credential_key_revoked', 'qa-key', 'test', 'credential-revoked', '2027-01-01T00:00:01Z')")    .run("00000000-0000-4000-8000-000000000030", sourceId);
   assert.throws(() => insertRoute(db), /current authorization/);
   db.close();
 });
@@ -396,8 +396,7 @@ test("SQL identity registry rejects duplicate lifecycle status events without ch
       .run("00000000-0000-4000-8000-000000000049", sourceId);
   }, /does not change current status/);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND event_type = 'status_changed'").get(sourceId).count, 1);
-  assert.equal(db.prepare("SELECT MAX(event_sequence) AS sequence FROM agent_identity_events WHERE agent_id = ?").get(sourceId).sequence, 2);
-  db.close();
+  assert.equal(db.prepare("SELECT MAX(event_sequence) AS sequence FROM agent_identity_events WHERE agent_id = ?").get(sourceId).sequence, 2);  db.close();
 });
 
 test("SQL identity registry permits a real lifecycle transition from disabled back to active", () => {
@@ -596,8 +595,7 @@ test("SQL identity registry rejects malformed identity creation timestamps", () 
     assert.throws(() => {
       db.prepare(
         "INSERT INTO agent_identity_registry (agent_id, initial_role_id, created_at, created_by) VALUES (?, 'qa_test_agent', ?, 'test')"
-      ).run("vcs-agent-invalid-created-at-" + index, createdAt);
-    }, /agent identity creation provenance is invalid/);
+      ).run("vcs-agent-invalid-created-at-" + index, createdAt);    }, /agent identity creation provenance is invalid/);
   }
   assert.equal(
     db.prepare("SELECT COUNT(*) AS count FROM agent_identity_registry WHERE agent_id LIKE 'vcs-agent-invalid-created-at-%'").get().count,
@@ -836,6 +834,46 @@ test("SQL mission envelope registry permits meaningful event attribution", () =>
     db.prepare(
       "INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, actor, reason_code, created_at) VALUES (?, ?, 5, 'mission_completed', 'central_intelligence', 'mission-finished', '2027-01-01T00:00:01Z')"
     ).run("00000000-0000-4000-8000-000000000520", missionId);
+  });
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelope_events WHERE mission_id = ?").get(missionId).count,
+    5
+  );
+  db.close();
+});
+
+
+test("SQL mission envelope registry rejects noncanonical event identifiers", () => {
+  const db = setup();
+  const invalidIds = [
+    "not-a-uuid",
+    "00000000-0000-0000-8000-000000000501",
+    "00000000-0000-4000-7000-000000000502",
+    "00000000-0000-4000-8000-00000000050G",
+    "00000000-0000-4000-8000-00000000050A",
+    "00000000-0000-4000-8000-000000000503-extra",
+    "a0000000-0000-4000-8000-000000000504".toUpperCase()
+  ];
+  for (const [index, eventId] of invalidIds.entries()) {
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, actor, reason_code, created_at) VALUES (?, ?, 5, 'mission_completed', 'central_intelligence', 'invalid-event-id', '2027-01-01T00:00:01Z')"
+      ).run(eventId, missionId);
+    }, /mission envelope event ID is not a canonical UUID/);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelope_events WHERE mission_id = ?").get(missionId).count,
+      4
+    );
+  }
+  db.close();
+});
+
+test("SQL mission envelope registry permits canonical event identifiers", () => {
+  const db = setup();
+  assert.doesNotThrow(() => {
+    db.prepare(
+      "INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, actor, reason_code, created_at) VALUES (?, ?, 5, 'mission_completed', 'central_intelligence', 'valid-event-id', '2027-01-01T00:00:01Z')"
+    ).run("00000000-0000-4000-8000-000000000599", missionId);
   });
   assert.equal(
     db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelope_events WHERE mission_id = ?").get(missionId).count,
