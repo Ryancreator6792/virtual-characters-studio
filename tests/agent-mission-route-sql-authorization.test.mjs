@@ -28,7 +28,8 @@ const migrationPaths = [
   "migrations/0062_agent_mission_route_canonical_id.sql",
   "migrations/0063_agent_mission_route_creation_timestamp_provenance.sql",
   "migrations/0064_agent_mission_route_reference_nonblank.sql",
-  "migrations/0065_agent_mission_envelope_reference_nonblank.sql"
+  "migrations/0065_agent_mission_envelope_reference_nonblank.sql",
+  "migrations/0066_agent_mission_route_optional_reference_nonblank.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -1033,4 +1034,37 @@ test("SQL mission envelope registry rejects blank mission and root mission refer
     );
     db.close();
   }
+});
+
+
+test("SQL mission route journal rejects blank optional parent and reviewer references", () => {
+  const invalidReferences = [
+    { parentTaskId: " \\t\\n", reviewedAgentId: null },
+    { parentTaskId: null, reviewedAgentId: " \\t\\n" }
+  ];
+  for (const references of invalidReferences) {
+    const db = setup();
+    assert.throws(
+      () => insertRoute(db, references),
+      /mission route optional reference fields must be nonblank/
+    );
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count,
+      0
+    );
+    db.close();
+  }
+});
+
+test("SQL mission route journal permits NULL optional parent and reviewer references", () => {
+  const db = setup();
+  assert.doesNotThrow(() => insertRoute(db, {
+    parentTaskId: null,
+    reviewedAgentId: null
+  }));
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count,
+    1
+  );
+  db.close();
 });
