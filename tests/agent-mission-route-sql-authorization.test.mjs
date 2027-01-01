@@ -15,7 +15,8 @@ const migrationPaths = [
   "migrations/0045_agent_identity_event_metadata_json_object.sql",
   "migrations/0046_agent_identity_event_attribution_nonblank.sql",
   "migrations/0047_agent_identity_scope_transition_changes_state.sql",
-  "migrations/0052_agent_credential_registration_provenance.sql"
+  "migrations/0052_agent_credential_registration_provenance.sql",
+  "migrations/0053_agent_identity_creation_provenance.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -570,6 +571,71 @@ test("SQL identity registry permits canonical credential registration timestamps
   assert.equal(
     db.prepare("SELECT COUNT(*) AS count FROM agent_identity_credentials WHERE agent_id = ?").get(sourceId).count,
     5
+  );
+  db.close();
+});
+
+
+test("SQL identity registry rejects malformed identity creation timestamps", () => {
+  const db = setup();
+  const invalidTimestamps = [
+    "2027-02-30T10:00:00Z",
+    "2027-04-31T10:00:00Z",
+    "2027-13-01T10:00:00Z",
+    "2027-01-01T25:01:00Z",
+    "2027-01-01T10:61:00Z",
+    "2027-01-01T10:00:60Z",
+    "2027-01-01T10:00:00.1234Z",
+    "not-a-timestamp"
+  ];
+  for (const [index, createdAt] of invalidTimestamps.entries()) {
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_identity_registry (agent_id, initial_role_id, created_at, created_by) VALUES (?, 'qa_test_agent', ?, 'test')"
+      ).run("vcs-agent-invalid-created-at-" + index, createdAt);
+    }, /agent identity creation provenance is invalid/);
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_identity_registry WHERE agent_id LIKE 'vcs-agent-invalid-created-at-%'").get().count,
+    0
+  );
+  db.close();
+});
+
+test("SQL identity registry rejects whitespace-only identity creators", () => {
+  const db = setup();
+  for (const [index, createdBy] of ["", "   ", "\\t\\n"].entries()) {
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_identity_registry (agent_id, initial_role_id, created_at, created_by) VALUES (?, 'qa_test_agent', '2027-01-01T00:00:00Z', ?)"
+      ).run("vcs-agent-invalid-created-by-" + index, createdBy);
+    }, /agent identity creation provenance is invalid|CHECK constraint failed/);
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_identity_registry WHERE agent_id LIKE 'vcs-agent-invalid-created-by-%'").get().count,
+    0
+  );
+  db.close();
+});
+
+test("SQL identity registry permits canonical identity creation provenance", () => {
+  const db = setup();
+  const validTimestamps = [
+    "2027-01-01T00:00:00Z",
+    "2028-02-29T10:01:00.1Z",
+    "2028-02-29T10:01:00.12Z",
+    "2028-02-29T10:01:00.123Z"
+  ];
+  for (const [index, createdAt] of validTimestamps.entries()) {
+    assert.doesNotThrow(() => {
+      db.prepare(
+        "INSERT INTO agent_identity_registry (agent_id, initial_role_id, created_at, created_by) VALUES (?, 'qa_test_agent', ?, 'central_intelligence')"
+      ).run("vcs-agent-valid-created-at-" + index, createdAt);
+    });
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_identity_registry WHERE agent_id LIKE 'vcs-agent-valid-created-at-%'").get().count,
+    4
   );
   db.close();
 });
