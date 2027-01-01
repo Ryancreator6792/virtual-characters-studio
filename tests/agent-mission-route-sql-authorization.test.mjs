@@ -402,3 +402,40 @@ test("SQL identity registry permits a real lifecycle transition from disabled ba
   assert.equal(db.prepare("SELECT status FROM agent_identity_events WHERE agent_id = ? AND event_type = 'status_changed' ORDER BY event_sequence DESC LIMIT 1").get(sourceId).status, "active");
   db.close();
 });
+
+
+test("SQL identity registry rejects malformed agent identity event metadata JSON", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, metadata_json, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'test', 'malformed-metadata', ?, '2027-01-01T00:00:17Z')")
+      .run("00000000-0000-4000-8000-000000000052", sourceId, '{"source":');
+  }, /metadata must be a valid JSON object/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count, 1);
+  db.close();
+});
+
+test("SQL identity registry rejects valid non-object agent identity event metadata JSON", () => {
+  const db = setup();
+  for (const [metadata, eventId] of [
+    ['[]', "00000000-0000-4000-8000-000000000053"],
+    ['"text"', "00000000-0000-4000-8000-000000000054"],
+    ['null', "00000000-0000-4000-8000-000000000055"]
+  ]) {
+    assert.throws(() => {
+      db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, metadata_json, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'test', 'non-object-metadata', ?, '2027-01-01T00:00:18Z')")
+        .run(eventId, sourceId, metadata);
+    }, /metadata must be a valid JSON object/);
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count, 1);
+  db.close();
+});
+
+test("SQL identity registry permits valid object metadata in append-only audit events", () => {
+  const db = setup();
+  assert.doesNotThrow(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, metadata_json, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'test', 'valid-metadata', ?, '2027-01-01T00:00:19Z')")
+      .run("00000000-0000-4000-8000-000000000056", sourceId, '{"source":"qa","evidenceVersion":1}');
+  });
+  assert.equal(db.prepare("SELECT json_type(metadata_json) AS metadata_type FROM agent_identity_events WHERE event_id = ?").get("00000000-0000-4000-8000-000000000056").metadata_type, "object");
+  db.close();
+});
