@@ -26,7 +26,8 @@ const migrationPaths = [
   "migrations/0060_agent_mission_envelope_id_not_null.sql",
   "migrations/0061_agent_mission_route_id_not_null.sql",
   "migrations/0062_agent_mission_route_canonical_id.sql",
-  "migrations/0063_agent_mission_route_creation_timestamp_provenance.sql"
+  "migrations/0063_agent_mission_route_creation_timestamp_provenance.sql",
+  "migrations/0064_agent_mission_route_reference_nonblank.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -987,6 +988,27 @@ test("SQL mission route journal permits canonical UTC creation timestamps", () =
     const db = setup();
     assert.doesNotThrow(() => insertRoute(db, { createdAt }));
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 1);
+    db.close();
+  }
+});
+
+
+test("SQL mission route journal rejects blank task, finding, and idempotency references", () => {
+  const invalidReferences = [
+    { field: "taskId", value: "   " },
+    { field: "findingId", value: "\t\n" },
+    { field: "key", value: " \t " }
+  ];
+  for (const { field, value } of invalidReferences) {
+    const db = setup();
+    assert.throws(
+      () => insertRoute(db, { [field]: value }),
+      /mission route reference fields must be nonblank/
+    );
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count,
+      0
+    );
     db.close();
   }
 });
