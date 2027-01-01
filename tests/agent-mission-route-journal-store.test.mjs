@@ -305,3 +305,46 @@ test("rejects idempotent replay after the source agent is disabled", async () =>
     ...input, registryReadback: changedRegistry
   }), /Mission route source admission denied/);
 });
+
+
+test("rejects idempotent replay after the mission envelope expires", async () => {
+  const db = createDb();
+  const input = await request(db);
+  await appendVcsAgentMissionRoute(input);
+  const expiredMission = {
+    ...missionReadback,
+    mission: { ...missionReadback.mission, expiresAt: now }
+  };
+  await assert.rejects(appendVcsAgentMissionRoute({
+    ...input, missionReadback: expiredMission
+  }), /mission_envelope_invalid_or_expired/);
+});
+
+test("rejects idempotent replay after the mission route scope is revoked", async () => {
+  const db = createDb();
+  const input = await request(db);
+  await appendVcsAgentMissionRoute(input);
+  const revokedScopeMission = {
+    ...missionReadback,
+    mission: { ...missionReadback.mission, allowedScopes: [] }
+  };
+  await assert.rejects(appendVcsAgentMissionRoute({
+    ...input, missionReadback: revokedScopeMission
+  }), /mission_scope_not_granted/);
+});
+
+test("rejects idempotent replay after the target is removed from the mission", async () => {
+  const db = createDb();
+  const input = await request(db);
+  await appendVcsAgentMissionRoute(input);
+  const targetRevokedMission = {
+    ...missionReadback,
+    mission: {
+      ...missionReadback.mission,
+      authorizedAgentIds: [sourceId]
+    }
+  };
+  await assert.rejects(appendVcsAgentMissionRoute({
+    ...input, missionReadback: targetRevokedMission
+  }), /Mission route target admission denied/);
+});
