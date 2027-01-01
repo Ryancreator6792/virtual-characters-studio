@@ -75,6 +75,9 @@ function projectIdentity(identity, credentialRows, eventRows) {
     requiredRowText(event.actor, "event actor");
     requiredRowText(event.reason_code, "event reason");
     requiredTimestamp(event.created_at, "event timestamp");
+    if (status === "revoked" || status === "retired") {
+      throw new Error("Stored agent identity event follows a terminal lifecycle state.");
+    }
 
     switch (event.event_type) {
       case "role_bound":

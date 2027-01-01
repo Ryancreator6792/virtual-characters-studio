@@ -122,7 +122,7 @@ test("rejects role version jumps and terminal identity reactivation", async () =
         event(2, "status_changed", { status: "active" })
       ] })
     }),
-    /lifecycle transition is invalid/
+    /follows a terminal lifecycle state/
   );
 });
 
@@ -186,6 +186,30 @@ test("rejects malformed initial role and event timestamps during historical repl
     }),
     /event timestamp is invalid/
   );
+});
+
+test("rejects every event type after a terminal lifecycle state", async () => {
+  for (const terminalStatus of ["revoked", "retired"]) {
+    for (const laterEvent of [
+      event(2, "role_bound", {
+        role_id: "specialist_fixer_agent", role_binding_version: 2
+      }),
+      event(2, "scope_granted", { scope: "task:fix" }),
+      event(2, "credential_key_revoked", {
+        credential_key_id: "key-debugger-01"
+      })
+    ]) {
+      await assert.rejects(
+        readVcsAgentIdentityRegistrySnapshot({
+          db: fakeDb({ events: [
+            event(1, "status_changed", { status: terminalStatus }),
+            laterEvent
+          ] })
+        }),
+        /event follows a terminal lifecycle state/
+      );
+    }
+  }
 });
 
 console.log("Durable agent identity registry snapshot tests passed.");
