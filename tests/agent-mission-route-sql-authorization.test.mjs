@@ -12,7 +12,8 @@ const migrationPaths = [
   "migrations/0042_agent_identity_credential_fingerprint_uniqueness.sql",
   "migrations/0043_agent_identity_credential_revocation_once.sql",
   "migrations/0044_agent_identity_status_transition_changes_state.sql",
-  "migrations/0045_agent_identity_event_metadata_json_object.sql"
+  "migrations/0045_agent_identity_event_metadata_json_object.sql",
+  "migrations/0046_agent_identity_event_attribution_nonblank.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -438,5 +439,36 @@ test("SQL identity registry permits valid object metadata in append-only audit e
       .run("00000000-0000-4000-8000-000000000056", sourceId, '{"source":"qa","evidenceVersion":1}');
   });
   assert.equal(db.prepare("SELECT json_type(metadata_json) AS metadata_type FROM agent_identity_events WHERE event_id = ?").get("00000000-0000-4000-8000-000000000056").metadata_type, "object");
+  db.close();
+});
+
+
+test("SQL identity registry rejects whitespace-only audit actors", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', ?, 'valid-reason', '2027-01-01T00:00:20Z')")
+      .run("00000000-0000-4000-8000-000000000057", sourceId, "   ");
+  }, /actor and reason code must be nonblank/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count, 1);
+  db.close();
+});
+
+test("SQL identity registry rejects whitespace-only audit reason codes", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'valid-actor', ?, '2027-01-01T00:00:21Z')")
+      .run("00000000-0000-4000-8000-000000000058", sourceId, " \t ");
+  }, /actor and reason code must be nonblank/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count, 1);
+  db.close();
+});
+
+test("SQL identity registry permits nonblank audit attribution", () => {
+  const db = setup();
+  assert.doesNotThrow(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', ?, ?, '2027-01-01T00:00:22Z')")
+      .run("00000000-0000-4000-8000-000000000059", sourceId, "senior-engineering-agent", "approved-lifecycle-transition");
+  });
+  assert.equal(db.prepare("SELECT actor FROM agent_identity_events WHERE event_id = ?").get("00000000-0000-4000-8000-000000000059").actor, "senior-engineering-agent");
   db.close();
 });
