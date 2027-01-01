@@ -153,3 +153,16 @@ test("SQL boundary rejects a target credential revoked after admission readback"
   assert.throws(() => insertRoute(db), /current authorization/);
   db.close();
 });
+
+test("SQL boundary permits routing when a replacement credential remains active after key rotation", () => {
+  const db = setup();
+  db.prepare(
+    "INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES ('senior-key-rotated', ?, 'RS256', ?, '2027-01-01T00:00:00Z', 'test')"
+  ).run(targetId, "c".repeat(64));
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 2, 'credential_key_revoked', 'senior-key', 'test', 'credential-rotation', '2027-01-01T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000028", targetId);
+
+  assert.doesNotThrow(() => insertRoute(db));
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 1);
+  db.close();
+});
