@@ -197,8 +197,7 @@ test("SQL boundary permits routing when the source credential is replaced before
 
 test("SQL boundary rejects a source credential revoked after admission readback", () => {
   const db = setup();
-  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 2, 'credential_key_revoked', 'qa-key', 'test', 'credential-revoked', '2027-01-01T00:00:01Z')")
-    .run("00000000-0000-4000-8000-000000000030", sourceId);
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 2, 'credential_key_revoked', 'qa-key', 'test', 'credential-revoked', '2027-01-01T00:00:01Z')")    .run("00000000-0000-4000-8000-000000000030", sourceId);
   assert.throws(() => insertRoute(db), /current authorization/);
   db.close();
 });
@@ -397,8 +396,7 @@ test("SQL identity registry rejects duplicate lifecycle status events without ch
       .run("00000000-0000-4000-8000-000000000049", sourceId);
   }, /does not change current status/);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND event_type = 'status_changed'").get(sourceId).count, 1);
-  assert.equal(db.prepare("SELECT MAX(event_sequence) AS sequence FROM agent_identity_events WHERE agent_id = ?").get(sourceId).sequence, 2);
-  db.close();
+  assert.equal(db.prepare("SELECT MAX(event_sequence) AS sequence FROM agent_identity_events WHERE agent_id = ?").get(sourceId).sequence, 2);  db.close();
 });
 
 test("SQL identity registry permits a real lifecycle transition from disabled back to active", () => {
@@ -597,8 +595,7 @@ test("SQL identity registry rejects malformed identity creation timestamps", () 
     assert.throws(() => {
       db.prepare(
         "INSERT INTO agent_identity_registry (agent_id, initial_role_id, created_at, created_by) VALUES (?, 'qa_test_agent', ?, 'test')"
-      ).run("vcs-agent-invalid-created-at-" + index, createdAt);
-    }, /agent identity creation provenance is invalid/);
+      ).run("vcs-agent-invalid-created-at-" + index, createdAt);    }, /agent identity creation provenance is invalid/);
   }
   assert.equal(
     db.prepare("SELECT COUNT(*) AS count FROM agent_identity_registry WHERE agent_id LIKE 'vcs-agent-invalid-created-at-%'").get().count,
@@ -855,7 +852,7 @@ test("SQL mission envelope registry rejects noncanonical event identifiers", () 
     "00000000-0000-4000-8000-00000000050G",
     "00000000-0000-4000-8000-00000000050A",
     "00000000-0000-4000-8000-000000000503-extra",
-    "00000000-0000-4000-8000-000000000504".toUpperCase()
+    "a0000000-0000-4000-8000-000000000504".toUpperCase()
   ];
   for (const [index, eventId] of invalidIds.entries()) {
     assert.throws(() => {
