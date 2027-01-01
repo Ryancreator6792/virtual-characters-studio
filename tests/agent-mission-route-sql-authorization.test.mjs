@@ -128,3 +128,28 @@ test("SQL boundary rejects expired mission envelopes", () => {
   assert.throws(() => insertRoute(db), /current authorization/);
   db.close();
 });
+
+
+test("SQL boundary rejects a revoked mission route scope after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, scope, actor, reason_code, created_at) VALUES (?, ?, 5, 'scope_revoked', 'mission:route', 'test', 'scope-revoked', '2026-12-31T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000025", missionId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects a source agent removed from the mission after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, agent_id, actor, reason_code, created_at) VALUES (?, ?, 5, 'agent_unauthorized', ?, 'test', 'removed', '2026-12-31T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000026", missionId, sourceId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects a target credential revoked after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 2, 'credential_key_revoked', 'senior-key', 'test', 'credential-revoked', '2026-12-31T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000027", targetId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
