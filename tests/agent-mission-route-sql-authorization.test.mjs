@@ -7,7 +7,8 @@ const migrationPaths = [
   "migrations/0028_durable_agent_identity_registry.sql",
   "migrations/0032_agent_mission_route_journal.sql",
   "migrations/0033_agent_mission_envelope_registry.sql",
-  "migrations/0034_agent_mission_route_current_authorization.sql"
+  "migrations/0034_agent_mission_route_current_authorization.sql",
+  "migrations/0041_agent_identity_credentials_terminal_status.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -272,7 +273,6 @@ test("SQL identity registry rejects credential registration after terminal retir
     ["revoked", "00000000-0000-4000-8000-000000000042", "qa-key-after-revocation"]
   ]) {
     const db = setup();
-    db.exec(readFileSync("migrations/0041_agent_identity_credentials_terminal_status.sql", "utf8"));
     db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', ?, 'test', 'terminal-status', '2027-01-01T00:00:05Z')")
       .run(eventId, sourceId, status);
     assert.throws(() => {
@@ -282,4 +282,53 @@ test("SQL identity registry rejects credential registration after terminal retir
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_credentials WHERE agent_id = ?").get(sourceId).count, 1);
     db.close();
   }
+});
+
+
+test("SQL identity registry preserves permanent identity tombstones", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare("UPDATE agent_identity_registry SET initial_role_id = 'other_role' WHERE agent_id = ?").run(sourceId);
+  }, /permanent and immutable/);
+  assert.throws(() => {
+    db.prepare("DELETE FROM agent_identity_registry WHERE agent_id = ?").run(sourceId);
+  }, /cannot be deleted or recycled/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_registry WHERE agent_id = ?").get(sourceId).count, 1);
+  db.close();
+});
+
+test("SQL identity registry keeps credential references immutable and non-deletable", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare("UPDATE agent_identity_credentials SET credential_key_id = 'qa-key-replaced' WHERE credential_key_id = 'qa-key'").run();
+  }, /credential references are immutable/);
+  assert.throws(() => {
+    db.prepare("DELETE FROM agent_identity_credentials WHERE credential_key_id = 'qa-key'").run();
+  }, /credential references cannot be deleted/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_credentials WHERE credential_key_id = 'qa-key'").get().count, 1);
+  db.close();
+});
+
+test("SQL identity registry keeps lifecycle and credential audit events append-only", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'test', 'test-disable', '2027-01-01T00:00:07Z')")
+    .run("00000000-0000-4000-8000-000000000043", sourceId);
+  assert.throws(() => {
+    db.prepare("UPDATE agent_identity_events SET status = 'active' WHERE event_id = ?").run("00000000-0000-4000-8000-000000000043");
+  }, /events are append-only/);
+  assert.throws(() => {
+    db.prepare("DELETE FROM agent_identity_events WHERE event_id = ?").run("00000000-0000-4000-8000-000000000043");
+  }, /events are append-only/);
+  assert.equal(db.prepare("SELECT status FROM agent_identity_events WHERE event_id = ?").get("00000000-0000-4000-8000-000000000043").status, "disabled");
+  db.close();
+});
+
+test("SQL identity registry rejects non-contiguous audit event sequence numbers", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 3, 'status_changed', 'disabled', 'test', 'sequence-gap', '2027-01-01T00:00:08Z')")
+      .run("00000000-0000-4000-8000-000000000044", sourceId);
+  }, /sequence is not contiguous/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count, 1);
+  db.close();
 });
