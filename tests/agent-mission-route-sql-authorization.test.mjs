@@ -810,7 +810,7 @@ test("SQL mission envelope registry permits canonical creation provenance", () =
 
 test("SQL mission envelope registry rejects whitespace-only event attribution", () => {
   const db = setup();
-  const invalidValues = ["", "   ", "\\t\\n"];
+  const invalidValues = ["", "   ", "\t\n"];
   for (const [index, value] of invalidValues.entries()) {
     assert.throws(() => {
       db.prepare(
