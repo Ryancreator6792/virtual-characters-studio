@@ -679,8 +679,8 @@ test("SQL identity registry permits canonical identity event timestamps", () => 
   for (const [index, createdAt] of validTimestamps.entries()) {
     assert.doesNotThrow(() => {
       db.prepare(
-        "INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, ?, 'status_changed', 'disabled', 'central_intelligence', 'verified-event-time', ?)"
-      ).run("00000000-0000-4000-8000-" + String(index + 200).padStart(12, "0"), sourceId, index + 2, createdAt);
+        "INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, ?, 'status_changed', ?, 'central_intelligence', 'verified-event-time', ?)"
+      ).run("00000000-0000-4000-8000-" + String(index + 200).padStart(12, "0"), sourceId, index + 2, index % 2 === 0 ? "disabled" : "active", createdAt);
     });
   }
   assert.equal(
