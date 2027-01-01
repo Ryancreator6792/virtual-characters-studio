@@ -87,6 +87,25 @@ test("normalized registry snapshots can be validated again without losing null r
   assert.equal(second.records[0].agentId, activeRecord.agentId);
 });
 
+test("registry accepts canonical scope identifiers at the contract length boundary", () => {
+  const result = validateVcsAgentIdentityRegistry({
+    records: [{ ...activeRecord, scopes: ["mission:inspect", "team_qa-01", "a" + "b".repeat(127)] }]
+  });
+  assert.equal(result.ok, true);
+});
+
+test("registry rejects malformed scope identifiers", () => {
+  const invalidScopes = ["", "Mission:inspect", ":mission", "mission name",
+    "mission/name", "mission.", "a".repeat(129)];
+  for (const scope of invalidScopes) {
+    const result = validateVcsAgentIdentityRegistry({
+      records: [{ ...activeRecord, scopes: [scope] }]
+    });
+    assert.equal(result.ok, false, "expected invalid scope to be rejected: " + scope);
+    assert.equal(result.reason, "agent_identity_registry_record_invalid");
+  }
+});
+
 test("agent IDs are unique and cannot be duplicated", () => {
   const result = validateVcsAgentIdentityRegistry({
     records: [activeRecord, { ...activeRecord, roleId: "qa_test_agent" }]
