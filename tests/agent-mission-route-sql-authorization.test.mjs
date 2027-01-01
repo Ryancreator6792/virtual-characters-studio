@@ -22,7 +22,8 @@ const migrationPaths = [
   "migrations/0056_agent_mission_envelope_creation_provenance.sql",
   "migrations/0057_agent_mission_envelope_event_attribution_nonblank.sql",
   "migrations/0058_agent_mission_envelope_event_canonical_id.sql",
-  "migrations/0059_agent_mission_envelope_event_id_not_null.sql"
+  "migrations/0059_agent_mission_envelope_event_id_not_null.sql",
+  "migrations/0060_agent_mission_envelope_id_not_null.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -894,5 +895,16 @@ test("SQL mission envelope registry permits canonical event identifiers", () => 
     db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelope_events WHERE mission_id = ?").get(missionId).count,
     5
   );
+  db.close();
+});
+
+test("SQL mission envelope registry rejects NULL mission identifiers", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare(
+      "INSERT INTO agent_mission_envelopes (mission_id, root_mission_id, expires_at, created_at, created_by) VALUES (NULL, ?, ?, ?, ?)"
+    ).run("root-null-mission-id", Date.now() + 60_000, "2027-01-01T00:00:00Z", "test");
+  }, /mission envelope ID is required/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelopes").get().count, 1);
   db.close();
 });
