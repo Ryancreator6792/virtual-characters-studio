@@ -124,7 +124,10 @@ export async function appendVcsAgentMissionRoute({
     if (route.rootMissionId !== rootMissionId || route.routeType !== routeType ||
         route.taskId !== taskId || route.parentTaskId !== parentTaskId ||
         route.sourceAgentId !== sourceAdmission.agentId ||
+        route.sourceRoleId !== sourceAdmission.roleId ||
+        route.sourceRoleBindingVersion !== sourceAdmission.roleBindingVersion ||
         route.targetAgentId !== targetAgentId || route.targetRoleId !== targetRoleId ||
+        route.targetRoleBindingVersion !== targetRecord.roleBindingVersion ||
         route.findingId !== findingId || route.reviewedAgentId !== reviewedAgentId) {
       throw new Error("Idempotency key conflict: mission route does not match.");
     }
