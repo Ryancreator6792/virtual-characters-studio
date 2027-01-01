@@ -14,7 +14,8 @@ const migrationPaths = [
   "migrations/0044_agent_identity_status_transition_changes_state.sql",
   "migrations/0045_agent_identity_event_metadata_json_object.sql",
   "migrations/0046_agent_identity_event_attribution_nonblank.sql",
-  "migrations/0047_agent_identity_scope_transition_changes_state.sql"
+  "migrations/0047_agent_identity_scope_transition_changes_state.sql",
+  "migrations/0052_agent_credential_registration_provenance.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -505,5 +506,70 @@ test("SQL identity registry permits genuine scope grant and revocation transitio
     .run("00000000-0000-4000-8000-000000000063", sourceId, "00000000-0000-4000-8000-000000000064", sourceId);
   assert.equal(db.prepare("SELECT event_type FROM agent_identity_events WHERE agent_id = ? AND scope = 'mission:route' ORDER BY event_sequence DESC LIMIT 1").get(sourceId).event_type, "scope_granted");
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND scope = 'mission:route'").get(sourceId).count, 3);
+  db.close();
+});
+
+
+test("SQL identity registry rejects malformed credential registration timestamps", () => {
+  const db = setup();
+  const invalidTimestamps = [
+    "2027-02-30T10:00:00Z",
+    "2027-04-31T10:00:00Z",
+    "2027-13-01T10:00:00Z",
+    "2027-01-01T25:01:00Z",
+    "2027-01-01T10:61:00Z",
+    "2027-01-01T10:00:60Z",
+    "2027-01-01T10:00:00.1234Z",
+    "not-a-timestamp"
+  ];
+  for (const [index, registeredAt] of invalidTimestamps.entries()) {
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES (?, ?, 'RS256', ?, ?, 'test')"
+      ).run("qa-key-invalid-time-" + index, sourceId, String(index + 1).repeat(64), registeredAt);
+    }, /credential registration provenance is invalid/);
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_identity_credentials WHERE agent_id = ?").get(sourceId).count,
+    1
+  );
+  db.close();
+});
+
+test("SQL identity registry rejects whitespace-only credential registrars", () => {
+  const db = setup();
+  for (const [index, registeredBy] of ["", "   ", "\\t\\n"].entries()) {
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES (?, ?, 'RS256', ?, '2027-01-01T00:00:00Z', ?)"
+      ).run("qa-key-invalid-registrar-" + index, sourceId, String(index + 1).repeat(64), registeredBy);
+    }, /credential registration provenance is invalid|CHECK constraint failed/);
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_identity_credentials WHERE agent_id = ?").get(sourceId).count,
+    1
+  );
+  db.close();
+});
+
+test("SQL identity registry permits canonical credential registration timestamps", () => {
+  const db = setup();
+  const validTimestamps = [
+    "2027-01-01T00:00:00Z",
+    "2028-02-29T10:01:00.1Z",
+    "2028-02-29T10:01:00.12Z",
+    "2028-02-29T10:01:00.123Z"
+  ];
+  for (const [index, registeredAt] of validTimestamps.entries()) {
+    assert.doesNotThrow(() => {
+      db.prepare(
+        "INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES (?, ?, 'RS256', ?, ?, 'central_intelligence')"
+      ).run("qa-key-valid-time-" + index, sourceId, String(index + 1).repeat(64), registeredAt);
+    });
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_identity_credentials WHERE agent_id = ?").get(sourceId).count,
+    5
+  );
   db.close();
 });
