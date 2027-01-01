@@ -264,3 +264,22 @@ test("SQL identity registry rejects reactivation after terminal retirement", () 
   assert.equal(db.prepare("SELECT status FROM agent_identity_events WHERE agent_id = ? AND event_type = 'status_changed' ORDER BY event_sequence DESC LIMIT 1").get(sourceId).status, "retired");
   db.close();
 });
+
+
+test("SQL identity registry rejects credential registration after terminal retirement or revocation", () => {
+  for (const [status, eventId, credentialKey] of [
+    ["retired", "00000000-0000-4000-8000-000000000041", "qa-key-after-retirement"],
+    ["revoked", "00000000-0000-4000-8000-000000000042", "qa-key-after-revocation"]
+  ]) {
+    const db = setup();
+    db.exec(readFileSync("migrations/0041_agent_identity_credentials_terminal_status.sql", "utf8"));
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', ?, 'test', 'terminal-status', '2027-01-01T00:00:05Z')")
+      .run(eventId, sourceId, status);
+    assert.throws(() => {
+      db.prepare("INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES (?, ?, 'RS256', ?, '2027-01-01T00:00:06Z', 'test')")
+        .run(credentialKey, sourceId, "9".repeat(64));
+    }, /terminal/);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_credentials WHERE agent_id = ?").get(sourceId).count, 1);
+    db.close();
+  }
+});
