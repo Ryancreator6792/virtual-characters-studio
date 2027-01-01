@@ -21,7 +21,8 @@ const migrationPaths = [
   "migrations/0055_agent_mission_envelope_event_timestamp_provenance.sql",
   "migrations/0056_agent_mission_envelope_creation_provenance.sql",
   "migrations/0057_agent_mission_envelope_event_attribution_nonblank.sql",
-  "migrations/0058_agent_mission_envelope_event_canonical_id.sql"
+  "migrations/0058_agent_mission_envelope_event_canonical_id.sql",
+  "migrations/0059_agent_mission_envelope_event_id_not_null.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -842,6 +843,20 @@ test("SQL mission envelope registry permits meaningful event attribution", () =>
   db.close();
 });
 
+
+test("SQL mission envelope registry rejects NULL event identifiers", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare(
+      "INSERT INTO agent_mission_envelope_events (event_id, mission_id, event_sequence, event_type, actor, reason_code, created_at) VALUES (?, ?, 5, 'mission_completed', 'central_intelligence', 'missing-event-id', '2027-01-01T00:00:01Z')"
+    ).run(null, missionId);
+  }, /mission envelope event ID is required/);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelope_events WHERE mission_id = ?").get(missionId).count,
+    4
+  );
+  db.close();
+});
 
 test("SQL mission envelope registry rejects noncanonical event identifiers", () => {
   const db = setup();
