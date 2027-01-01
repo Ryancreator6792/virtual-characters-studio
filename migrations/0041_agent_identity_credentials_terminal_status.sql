@@ -12,5 +12,5 @@ WHEN EXISTS (
     AND status IN ('revoked', 'retired')
 )
 BEGIN
-  SELECT RAISE(ABORT, 'revoked or retired agent identity cannot register credentials');
+  SELECT RAISE(ABORT, 'terminal revoked or retired agent identity cannot register credentials');
 END;
