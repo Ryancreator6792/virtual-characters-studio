@@ -75,6 +75,7 @@ function insertRoute(db, overrides = {}) {
     routeSequence: 1,
     routeType: "qa_finding_to_senior",
     taskId: "task-sql-001",
+    parentTaskId: null,
     sourceId,
     sourceRole: "qa_test_agent",
     sourceVersion: 1,
@@ -82,6 +83,7 @@ function insertRoute(db, overrides = {}) {
     targetRole: "senior_engineering_agent",
     targetVersion: 1,
     findingId: "finding-sql-001",
+    reviewedAgentId: null,
     key: "route-sql-001",
     createdAt: "2027-01-01T00:00:00Z",
     ...overrides
@@ -89,14 +91,14 @@ function insertRoute(db, overrides = {}) {
   db.prepare(`
     INSERT INTO agent_mission_route_journal (
       route_id, mission_id, root_mission_id, route_sequence, route_type,
-      task_id, source_agent_id, source_role_id, source_role_binding_version,
+      task_id, parent_task_id, source_agent_id, source_role_id, source_role_binding_version,
       target_agent_id, target_role_id, target_role_binding_version,
-      finding_id, idempotency_key, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      finding_id, reviewed_agent_id, idempotency_key, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(values.routeId, values.missionId, values.rootMissionId,
-    values.routeSequence, values.routeType, values.taskId, values.sourceId,
+    values.routeSequence, values.routeType, values.taskId, values.parentTaskId, values.sourceId,
     values.sourceRole, values.sourceVersion, values.targetId, values.targetRole,
-    values.targetVersion, values.findingId, values.key, values.createdAt);
+    values.targetVersion, values.findingId, values.reviewedAgentId, values.key, values.createdAt);
 }
 
 test("SQL boundary permits a route when mission and both identities are currently authorized", () => {
