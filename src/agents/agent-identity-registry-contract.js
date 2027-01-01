@@ -2,6 +2,7 @@ import { isVcsVerifiedAgentPrincipal } from "./agent-principal-assertion.js";
 
 const ID_PATTERN = /^vcs-agent-[a-z0-9][a-z0-9-]{0,79}$/;
 const ROLE_PATTERN = /^[a-z][a-z0-9_]{1,95}$/;
+const SCOPE_PATTERN = /^[a-z][a-z0-9:_-]{0,127}$/;
 const STATUSES = new Set(["active", "disabled", "revoked", "retired"]);
 
 function denied(reason) {
@@ -37,7 +38,7 @@ function normalizeRecord(record) {
     return null;
   }
   if (!Array.isArray(record.scopes) ||
-      record.scopes.some(scope => !validText(scope, 128)) ||
+      record.scopes.some(scope => !validText(scope, 128) || !SCOPE_PATTERN.test(scope)) ||
       new Set(record.scopes).size !== record.scopes.length) {
     return null;
   }
