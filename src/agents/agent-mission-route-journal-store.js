@@ -137,35 +137,54 @@ export async function appendVcsAgentMissionRoute({
     };
   }
 
-  const sequenceRow = await db.prepare(`
-    SELECT COALESCE(MAX(route_sequence), 0) AS last_sequence
-    FROM agent_mission_route_journal WHERE mission_id = ?
-  `).bind(missionId).first();
-  const lastSequence = sequenceRow?.last_sequence ?? 0;
-  if (!Number.isSafeInteger(lastSequence) || lastSequence < 0) {
-    throw new Error("Mission route journal sequence readback is invalid.");
+  // SQLite serializes writes, but two callers can both read the same MAX(sequence)
+  // before either INSERT commits. The database trigger rejects the stale sequence;
+  // retry only that specific conflict, with a fresh read, and keep the retry bounded.
+  let routeId;
+  let expectedSequence;
+  let persisted = false;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const sequenceRow = await db.prepare(`
+      SELECT COALESCE(MAX(route_sequence), 0) AS last_sequence
+      FROM agent_mission_route_journal WHERE mission_id = ?
+    `).bind(missionId).first();
+    const lastSequence = sequenceRow?.last_sequence ?? 0;
+    if (!Number.isSafeInteger(lastSequence) || lastSequence < 0) {
+      throw new Error("Mission route journal sequence readback is invalid.");
+    }
+    routeId = cryptoProvider.randomUUID();
+    if (typeof routeId !== "string" || !/^[0-9a-f-]{36}$/i.test(routeId)) {
+      throw new Error("Secure route identity generation failed.");
+    }
+    expectedSequence = lastSequence + 1;
+    const statement = db.prepare(`
+      INSERT INTO agent_mission_route_journal (
+        route_id, mission_id, root_mission_id, route_sequence, route_type,
+        task_id, parent_task_id, source_agent_id, source_role_id,
+        source_role_binding_version, target_agent_id, target_role_id,
+        target_role_binding_version, finding_id, reviewed_agent_id, idempotency_key
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      routeId, missionId, rootMissionId, expectedSequence, routeType,
+      taskId, parentTaskId, sourceAdmission.agentId, sourceAdmission.roleId,
+      sourceAdmission.roleBindingVersion, targetAgentId, targetRoleId,
+      targetRecord.roleBindingVersion, findingId, reviewedAgentId, key
+    );
+    try {
+      await db.batch([statement]);
+      persisted = true;
+      break;
+    } catch (error) {
+      const message = String(error?.message ?? error);
+      if (!message.includes("mission route sequence is not contiguous") || attempt === 2) {
+        throw error;
+      }
+    }
   }
-  const routeId = cryptoProvider.randomUUID();
-  if (typeof routeId !== "string" || !/^[0-9a-f-]{36}$/i.test(routeId)) {
-    throw new Error("Secure route identity generation failed.");
-  }
+  if (!persisted) throw new Error("Mission route persistence retry limit exceeded.");
   const sourceRecord = registryReadback.records.find(record =>
     record.agentId === sourceAdmission.agentId
   );
-  const statements = [db.prepare(`
-    INSERT INTO agent_mission_route_journal (
-      route_id, mission_id, root_mission_id, route_sequence, route_type,
-      task_id, parent_task_id, source_agent_id, source_role_id,
-      source_role_binding_version, target_agent_id, target_role_id,
-      target_role_binding_version, finding_id, reviewed_agent_id, idempotency_key
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).bind(
-    routeId, missionId, rootMissionId, lastSequence + 1, routeType,
-    taskId, parentTaskId, sourceAdmission.agentId, sourceAdmission.roleId,
-    sourceAdmission.roleBindingVersion, targetAgentId, targetRoleId,
-    targetRecord.roleBindingVersion, findingId, reviewedAgentId, key
-  )];
-  await db.batch(statements);
 
   const stored = await db.prepare(`
     SELECT ${COLUMNS} FROM agent_mission_route_journal
@@ -174,7 +193,7 @@ export async function appendVcsAgentMissionRoute({
   if (!stored) throw new Error("Mission route persistence was not accepted.");
   const route = normalizeRoute(stored);
   if (route.routeId !== routeId || route.sourceAgentId !== sourceRecord.agentId ||
-      route.targetAgentId !== targetAgentId || route.routeSequence !== lastSequence + 1) {
+      route.targetAgentId !== targetAgentId || route.routeSequence !== expectedSequence) {
     throw new Error("Persisted mission route does not match the admitted request.");
   }
   return {
