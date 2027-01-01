@@ -23,7 +23,8 @@ const migrationPaths = [
   "migrations/0057_agent_mission_envelope_event_attribution_nonblank.sql",
   "migrations/0058_agent_mission_envelope_event_canonical_id.sql",
   "migrations/0059_agent_mission_envelope_event_id_not_null.sql",
-  "migrations/0060_agent_mission_envelope_id_not_null.sql"
+  "migrations/0060_agent_mission_envelope_id_not_null.sql",
+  "migrations/0061_agent_mission_route_id_not_null.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -906,5 +907,13 @@ test("SQL mission envelope registry rejects NULL mission identifiers", () => {
     ).run("root-null-mission-id", Date.now() + 60_000, "2027-01-01T00:00:00Z", "test");
   }, /mission envelope ID is required/);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelopes").get().count, 1);
+  db.close();
+});
+
+
+test("SQL mission route journal rejects NULL route identifiers", () => {
+  const db = setup();
+  assert.throws(() => insertRoute(db, { routeId: null }), /mission route ID is required/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 0);
   db.close();
 });
