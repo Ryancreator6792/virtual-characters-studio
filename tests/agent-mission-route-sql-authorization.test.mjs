@@ -9,7 +9,8 @@ const migrationPaths = [
   "migrations/0033_agent_mission_envelope_registry.sql",
   "migrations/0034_agent_mission_route_current_authorization.sql",
   "migrations/0041_agent_identity_credentials_terminal_status.sql",
-  "migrations/0042_agent_identity_credential_fingerprint_uniqueness.sql"
+  "migrations/0042_agent_identity_credential_fingerprint_uniqueness.sql",
+  "migrations/0043_agent_identity_credential_revocation_once.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -358,5 +359,19 @@ test("SQL identity registry rejects credential revocation events issued against 
   }, /does not belong to agent identity/);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count, 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND event_type = 'credential_key_revoked'").get(sourceId).count, 0);
+  db.close();
+});
+
+
+test("SQL identity registry rejects repeated revocation of the same credential key", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 2, 'credential_key_revoked', 'qa-key', 'test', 'first-revocation', '2027-01-01T00:00:11Z')")
+    .run("00000000-0000-4000-8000-000000000046", sourceId);
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 3, 'credential_key_revoked', 'qa-key', 'test', 'duplicate-revocation', '2027-01-01T00:00:12Z')")
+      .run("00000000-0000-4000-8000-000000000047", sourceId);
+  }, /already been revoked/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND event_type = 'credential_key_revoked' AND credential_key_id = 'qa-key'").get(sourceId).count, 1);
+  assert.equal(db.prepare("SELECT MAX(event_sequence) AS sequence FROM agent_identity_events WHERE agent_id = ?").get(sourceId).sequence, 2);
   db.close();
 });
