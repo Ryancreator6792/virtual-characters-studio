@@ -12,7 +12,9 @@ const credential = {
   credential_key_id: "key-debugger-01",
   agent_id: "vcs-agent-0001",
   algorithm: "RS256",
-  public_key_fingerprint: "a".repeat(64)
+  public_key_fingerprint: "a".repeat(64),
+  registered_at: "2026-12-31T10:00:30Z",
+  registered_by: "central_intelligence"
 };
 const event = (event_sequence, event_type, extra = {}) => ({
   agent_id: "vcs-agent-0001",
@@ -239,4 +241,19 @@ test("rejects impossible calendar and clock values in event timestamps", async (
     ] })
   });
   assert.deepEqual(valid.records[0].scopes, ["task:fix"]);
+});
+
+test("rejects invalid credential registration provenance during readback", async () => {
+  await assert.rejects(
+    readVcsAgentIdentityRegistrySnapshot({
+      db: fakeDb({ credentials: [{ ...credential, registered_at: "2027-02-30T10:00:00Z" }] })
+    }),
+    /credential registration timestamp is invalid/
+  );
+  await assert.rejects(
+    readVcsAgentIdentityRegistrySnapshot({
+      db: fakeDb({ credentials: [{ ...credential, registered_by: " " }] })
+    }),
+    /credential registrar is invalid/
+  );
 });
