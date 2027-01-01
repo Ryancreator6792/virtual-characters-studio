@@ -47,7 +47,8 @@ async function createPrincipal() {
   return verified.principal;
 }
 
-function createDb({ simulateSequenceConflict = false, simulateIdempotencyConflict = false } = {}) {
+function createDb({ simulateSequenceConflict = false, simulateIdempotencyConflict = false,
+  simulateConflictingIdempotencyPayload = false } = {}) {
   const rows = [];
   let sequenceConflictInjected = false;
   let idempotencyConflictInjected = false;
@@ -84,7 +85,8 @@ function createDb({ simulateSequenceConflict = false, simulateIdempotencyConflic
         rows.push({
           route_id: "00000000-0000-4000-8000-000000000998",
           mission_id: missionId, root_mission_id: rootMissionId,
-          route_sequence: sequence, route_type: routeType, task_id: taskId,
+          route_sequence: sequence, route_type: routeType,
+          task_id: simulateConflictingIdempotencyPayload ? "concurrent-different-task" : taskId,
           parent_task_id: parentTaskId, source_agent_id: sourceAgentId,
           source_role_id: sourceRoleId, source_role_binding_version: sourceVersion,
           target_agent_id: targetAgentId, target_role_id: targetRoleId,
@@ -260,4 +262,18 @@ test("fails closed for missing route scopes and forged principals", async () => 
       records: registryReadback.records.map(record => record.agentId === targetId
         ? { ...record, scopes: [] } : record) }
   }), /Mission route target admission denied/);
+});
+
+test("rejects a concurrent idempotency winner with a different payload", async () => {
+  const db = createDb({
+    simulateIdempotencyConflict: true,
+    simulateConflictingIdempotencyPayload: true
+  });
+  await assert.rejects(
+    appendVcsAgentMissionRoute(await request(db)),
+    /Idempotency key conflict/
+  );
+  const readback = await listVcsAgentMissionRoutes({ db, missionId: "mission-route-001" });
+  assert.equal(readback.routeCount, 1);
+  assert.equal(readback.routes[0].taskId, "concurrent-different-task");
 });
