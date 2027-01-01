@@ -152,6 +152,20 @@ test("reuses an identical route idempotently and rejects conflicting reuse", asy
   }), /Idempotency key conflict/);
 });
 
+test("rejects idempotent replay after the target role-binding version changes", async () => {
+  const db = createDb();
+  const input = await request(db);
+  await appendVcsAgentMissionRoute(input);
+  const changedRegistry = {
+    ...registryReadback,
+    records: registryReadback.records.map(record => record.agentId === targetId
+      ? { ...record, roleBindingVersion: 2 } : record)
+  };
+  await assert.rejects(appendVcsAgentMissionRoute({
+    ...input, registryReadback: changedRegistry
+  }), /Idempotency key conflict/);
+});
+
 test("fails closed when the mission or target is not authorized", async () => {
   const input = await request();
   await assert.rejects(appendVcsAgentMissionRoute({
