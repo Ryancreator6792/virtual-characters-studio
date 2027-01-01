@@ -16,7 +16,8 @@ const migrationPaths = [
   "migrations/0046_agent_identity_event_attribution_nonblank.sql",
   "migrations/0047_agent_identity_scope_transition_changes_state.sql",
   "migrations/0052_agent_credential_registration_provenance.sql",
-  "migrations/0053_agent_identity_creation_provenance.sql"
+  "migrations/0053_agent_identity_creation_provenance.sql",
+  "migrations/0054_agent_identity_event_timestamp_provenance.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -636,6 +637,55 @@ test("SQL identity registry permits canonical identity creation provenance", () 
   assert.equal(
     db.prepare("SELECT COUNT(*) AS count FROM agent_identity_registry WHERE agent_id LIKE 'vcs-agent-valid-created-at-%'").get().count,
     4
+  );
+  db.close();
+});
+
+
+test("SQL identity registry rejects malformed identity event timestamps", () => {
+  const db = setup();
+  const invalidTimestamps = [
+    "2027-02-30T10:00:00Z",
+    "2027-04-31T10:00:00Z",
+    "2027-13-01T10:00:00Z",
+    "2027-01-01T25:01:00Z",
+    "2027-01-01T10:61:00Z",
+    "2027-01-01T10:00:60Z",
+    "2027-01-01T10:00:00.1234Z",
+    "not-a-timestamp"
+  ];
+  for (const [index, createdAt] of invalidTimestamps.entries()) {
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'test', 'invalid-event-time', ?)"
+      ).run("00000000-0000-4000-8000-" + String(index + 100).padStart(12, "0"), sourceId, createdAt);
+    }, /agent identity event timestamp is invalid/);
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count,
+    1
+  );
+  db.close();
+});
+
+test("SQL identity registry permits canonical identity event timestamps", () => {
+  const db = setup();
+  const validTimestamps = [
+    "2027-01-01T00:00:00Z",
+    "2028-02-29T10:01:00.1Z",
+    "2028-02-29T10:01:00.12Z",
+    "2028-02-29T10:01:00.123Z"
+  ];
+  for (const [index, createdAt] of validTimestamps.entries()) {
+    assert.doesNotThrow(() => {
+      db.prepare(
+        "INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, ?, 'status_changed', ?, 'central_intelligence', 'verified-event-time', ?)"
+      ).run("00000000-0000-4000-8000-" + String(index + 200).padStart(12, "0"), sourceId, index + 2, index % 2 === 0 ? "disabled" : "active", createdAt);
+    });
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count,
+    5
   );
   db.close();
 });
