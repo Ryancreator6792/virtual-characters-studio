@@ -597,7 +597,7 @@ test("SQL identity registry rejects malformed identity creation timestamps", () 
     "2027-01-01T10:00:00.1234Z",
     "not-a-timestamp"
   ];
-  for (const [index, createdAt] of invalidTimestamps.entries()) {
+  for (const createdAt of invalidTimestamps) {
     assert.throws(() => {
       db.prepare(
         "INSERT INTO agent_identity_registry (agent_id, initial_role_id, created_at, created_by) VALUES (?, 'qa_test_agent', ?, 'test')"
@@ -634,7 +634,7 @@ test("SQL identity registry permits canonical identity creation provenance", () 
     "2028-02-29T10:01:00.12Z",
     "2028-02-29T10:01:00.123Z"
   ];
-  for (const [index, createdAt] of validTimestamps.entries()) {
+  for (const createdAt of validTimestamps) {
     assert.doesNotThrow(() => {
       db.prepare(
         "INSERT INTO agent_identity_registry (agent_id, initial_role_id, created_at, created_by) VALUES (?, 'qa_test_agent', ?, 'central_intelligence')"
