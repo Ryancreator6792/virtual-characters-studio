@@ -27,7 +27,8 @@ const migrationPaths = [
   "migrations/0061_agent_mission_route_id_not_null.sql",
   "migrations/0062_agent_mission_route_canonical_id.sql",
   "migrations/0063_agent_mission_route_creation_timestamp_provenance.sql",
-  "migrations/0064_agent_mission_route_reference_nonblank.sql"
+  "migrations/0064_agent_mission_route_reference_nonblank.sql",
+  "migrations/0065_agent_mission_envelope_reference_nonblank.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -1008,6 +1009,27 @@ test("SQL mission route journal rejects blank task, finding, and idempotency ref
     assert.equal(
       db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count,
       0
+    );
+    db.close();
+  }
+});
+
+
+test("SQL mission envelope registry rejects blank mission and root mission references", () => {
+  const invalidReferences = [
+    { missionId: "   ", rootMissionId: "root-valid-reference" },
+    { missionId: "mission-valid-reference", rootMissionId: "\t\n" }
+  ];
+  for (const { missionId: invalidMissionId, rootMissionId } of invalidReferences) {
+    const db = setup();
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_mission_envelopes (mission_id, root_mission_id, expires_at, created_at, created_by) VALUES (?, ?, ?, '2027-01-01T00:00:00Z', 'central_intelligence')"
+      ).run(invalidMissionId, rootMissionId, Date.now() + 60_000);
+    }, /mission envelope reference fields must be nonblank/);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelopes").get().count,
+      1
     );
     db.close();
   }
