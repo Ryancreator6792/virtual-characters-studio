@@ -8,7 +8,8 @@ const migrationPaths = [
   "migrations/0032_agent_mission_route_journal.sql",
   "migrations/0033_agent_mission_envelope_registry.sql",
   "migrations/0034_agent_mission_route_current_authorization.sql",
-  "migrations/0041_agent_identity_credentials_terminal_status.sql"
+  "migrations/0041_agent_identity_credentials_terminal_status.sql",
+  "migrations/0042_agent_identity_credential_fingerprint_uniqueness.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -330,5 +331,20 @@ test("SQL identity registry rejects non-contiguous audit event sequence numbers"
       .run("00000000-0000-4000-8000-000000000044", sourceId);
   }, /sequence is not contiguous/);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count, 1);
+  db.close();
+});
+
+
+test("SQL identity registry rejects public-key fingerprint reuse across credential references", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES ('qa-key-duplicate-material', ?, 'RS256', ?, '2027-01-01T00:00:09Z', 'test')")
+      .run(sourceId, "a".repeat(64));
+  }, /fingerprint is already registered/);
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES ('senior-key-duplicate-material', ?, 'RS256', ?, '2027-01-01T00:00:09Z', 'test')")
+      .run(targetId, "a".repeat(64));
+  }, /fingerprint is already registered/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_credentials WHERE public_key_fingerprint = ?").get("a".repeat(64)).count, 1);
   db.close();
 });
