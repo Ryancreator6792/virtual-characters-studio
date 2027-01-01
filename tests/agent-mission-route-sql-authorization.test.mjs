@@ -18,7 +18,8 @@ const migrationPaths = [
   "migrations/0052_agent_credential_registration_provenance.sql",
   "migrations/0053_agent_identity_creation_provenance.sql",
   "migrations/0054_agent_identity_event_timestamp_provenance.sql",
-  "migrations/0055_agent_mission_envelope_event_timestamp_provenance.sql"
+  "migrations/0055_agent_mission_envelope_event_timestamp_provenance.sql",
+  "migrations/0056_agent_mission_envelope_creation_provenance.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -738,5 +739,69 @@ test("SQL mission envelope registry permits canonical mission event timestamps",
     );
     if (index !== 0) isolatedDb.close();
   }
+  db.close();
+});
+
+test("SQL mission envelope registry rejects malformed creation timestamps", () => {
+  const invalidTimestamps = [
+    "2027-02-30T10:00:00Z",
+    "2027-04-31T10:00:00Z",
+    "2027-13-01T10:00:00Z",
+    "2027-01-01T25:01:00Z",
+    "2027-01-01T10:61:00Z",
+    "2027-01-01T10:00:60Z",
+    "2027-01-01T10:00:00.1234Z",
+    "not-a-timestamp"
+  ];
+  for (const [index, createdAt] of invalidTimestamps.entries()) {
+    const db = setup();
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_mission_envelopes (mission_id, root_mission_id, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, 'central_intelligence')"
+      ).run("mission-invalid-created-at-" + index, "root-invalid-" + index, Date.now() + 60_000, createdAt);
+    }, /mission envelope creation provenance is invalid/);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelopes WHERE mission_id LIKE 'mission-invalid-created-at-%'").get().count,
+      0
+    );
+    db.close();
+  }
+});
+
+test("SQL mission envelope registry rejects whitespace-only creators", () => {
+  const db = setup();
+  for (const [index, createdBy] of ["", "   ", "\t\n"].entries()) {
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO agent_mission_envelopes (mission_id, root_mission_id, expires_at, created_at, created_by) VALUES (?, ?, ?, '2027-01-01T00:00:00Z', ?)"
+      ).run("mission-invalid-created-by-" + index, "root-invalid-by-" + index, Date.now() + 60_000, createdBy);
+    }, /mission envelope creation provenance is invalid|CHECK constraint failed/);
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelopes WHERE mission_id LIKE 'mission-invalid-created-by-%'").get().count,
+    0
+  );
+  db.close();
+});
+
+test("SQL mission envelope registry permits canonical creation provenance", () => {
+  const db = setup();
+  const validTimestamps = [
+    "2027-01-01T00:00:00Z",
+    "2028-02-29T10:01:00.1Z",
+    "2028-02-29T10:01:00.12Z",
+    "2028-02-29T10:01:00.123Z"
+  ];
+  for (const [index, createdAt] of validTimestamps.entries()) {
+    assert.doesNotThrow(() => {
+      db.prepare(
+        "INSERT INTO agent_mission_envelopes (mission_id, root_mission_id, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, 'central_intelligence')"
+      ).run("mission-valid-created-at-" + index, "root-valid-" + index, Date.now() + 60_000, createdAt);
+    });
+  }
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_mission_envelopes WHERE mission_id LIKE 'mission-valid-created-at-%'").get().count,
+    4
+  );
   db.close();
 });
