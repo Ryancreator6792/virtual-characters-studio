@@ -67,6 +67,8 @@ function projectIdentity(identity, credentialRows, eventRows) {
         !/^[0-9a-f]{64}$/.test(row.public_key_fingerprint)) {
       throw new Error("Stored credential public-key metadata is invalid.");
     }
+    requiredTimestamp(row.registered_at, "credential registration timestamp");
+    requiredRowText(row.registered_by, "credential registrar");
     return requiredRowText(row.credential_key_id, "credential key ID", 128);
   });
   const scopes = new Set();
@@ -149,7 +151,8 @@ export async function readVcsAgentIdentityRegistrySnapshot({ db } = {}) {
     FROM agent_identity_registry ORDER BY agent_id ASC
   `).all();
   const credentialResult = await db.prepare(`
-    SELECT credential_key_id, agent_id, algorithm, public_key_fingerprint
+    SELECT credential_key_id, agent_id, algorithm, public_key_fingerprint,
+      registered_at, registered_by
     FROM agent_identity_credentials ORDER BY agent_id ASC, credential_key_id ASC
   `).all();
   const eventResult = await db.prepare(`
