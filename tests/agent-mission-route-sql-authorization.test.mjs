@@ -219,3 +219,28 @@ test("SQL boundary rejects a retired identity after admission readback", () => {
   assert.throws(() => insertRoute(db), /current authorization/);
   db.close();
 });
+
+
+test("SQL boundary rejects a disabled target identity after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'disabled', 'test', 'disabled', '2027-01-01T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000035", targetId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects a revoked target identity after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'revoked', 'test', 'identity-revoked', '2027-01-01T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000036", targetId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects a retired source identity after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'retired', 'test', 'identity-retired', '2027-01-01T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000037", sourceId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
