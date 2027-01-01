@@ -7,7 +7,8 @@ const migrations = [
   "migrations/0028_durable_agent_identity_registry.sql",
   "migrations/0029_agent_delegation_handoff_journal.sql",
   "migrations/0033_agent_mission_envelope_registry.sql",
-  "migrations/0036_agent_delegation_handoff_current_authorization.sql"
+  "migrations/0036_agent_delegation_handoff_current_authorization.sql",
+  "migrations/0067_agent_delegation_handoff_parent_reference_nonblank.sql"
 ];
 const missionId = "mission-delegation-sql-001";
 const sourceId = "vcs-agent-senior-engineering-01";
@@ -150,4 +151,30 @@ test("rejects expired missions and caller-selected scope substitutions", () => {
     key: "delegation-wrong-scope"
   }), /current authorization/);
   wrongScope.close();
+});
+
+
+test("rejects whitespace-only optional delegation parent task references", () => {
+  for (const parentTaskId of [" ", "\t\n", "\r\n\t"]) {
+    const db = setup();
+    assert.throws(
+      () => insertHandoff(db, { parentTaskId }),
+      /delegation handoff parent task reference must be nonblank/
+    );
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM agent_delegation_handoff_journal").get().count,
+      0
+    );
+    db.close();
+  }
+});
+
+test("permits NULL optional delegation parent task references", () => {
+  const db = setup();
+  assert.doesNotThrow(() => insertHandoff(db, { parentTaskId: null }));
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_delegation_handoff_journal").get().count,
+    1
+  );
+  db.close();
 });
