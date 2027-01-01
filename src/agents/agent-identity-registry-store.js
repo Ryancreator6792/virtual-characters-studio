@@ -26,8 +26,13 @@ function requiredRowText(value, label, maxLength = 128) {
 
 function requiredTimestamp(value, label) {
   const timestamp = requiredRowText(value, label, 40);
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(timestamp) ||
-      !Number.isFinite(Date.parse(timestamp))) {
+  const match = timestamp.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z$/);
+  const parsed = new Date(timestamp);
+  const canonicalTimestamp = match
+    ? match[1] + "." + (match[2] ?? "").padEnd(3, "0") + "Z"
+    : null;
+  if (!match || !Number.isFinite(parsed.getTime()) ||
+      parsed.toISOString() !== canonicalTimestamp) {
     throw new Error("Stored agent identity " + label + " is invalid.");
   }
   return timestamp;

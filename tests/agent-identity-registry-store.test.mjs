@@ -213,3 +213,30 @@ test("rejects every event type after a terminal lifecycle state", async () => {
 });
 
 console.log("Durable agent identity registry snapshot tests passed.");
+
+test("rejects impossible calendar and clock values in event timestamps", async () => {
+  for (const createdAt of [
+    "2027-02-30T10:01:00Z",
+    "2027-04-31T10:01:00Z",
+    "2027-13-01T10:01:00Z",
+    "2027-01-01T25:01:00Z",
+    "2027-01-01T10:61:00Z"
+  ]) {
+    await assert.rejects(
+      readVcsAgentIdentityRegistrySnapshot({
+        db: fakeDb({ events: [event(1, "scope_granted", {
+          scope: "task:fix", created_at: createdAt
+        })] })
+      }),
+      /event timestamp is invalid/
+    );
+  }
+  const valid = await readVcsAgentIdentityRegistrySnapshot({
+    db: fakeDb({ events: [
+      event(1, "scope_granted", {
+        scope: "task:fix", created_at: "2028-02-29T10:01:00.12Z"
+      })
+    ] })
+  });
+  assert.deepEqual(valid.records[0].scopes, ["task:fix"]);
+});
