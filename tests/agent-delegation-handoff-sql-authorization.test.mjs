@@ -8,7 +8,8 @@ const migrations = [
   "migrations/0029_agent_delegation_handoff_journal.sql",
   "migrations/0033_agent_mission_envelope_registry.sql",
   "migrations/0036_agent_delegation_handoff_current_authorization.sql",
-  "migrations/0067_agent_delegation_handoff_parent_reference_nonblank.sql"
+  "migrations/0067_agent_delegation_handoff_parent_reference_nonblank.sql",
+  "migrations/0068_agent_delegation_handoff_attribution_nonblank.sql"
 ];
 const missionId = "mission-delegation-sql-001";
 const sourceId = "vcs-agent-senior-engineering-01";
@@ -172,6 +173,37 @@ test("rejects whitespace-only optional delegation parent task references", () =>
 test("permits NULL optional delegation parent task references", () => {
   const db = setup();
   assert.doesNotThrow(() => insertHandoff(db, { parentTaskId: null }));
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_delegation_handoff_journal").get().count,
+    1
+  );
+  db.close();
+});
+
+
+test("rejects whitespace-only delegation idempotency keys and reason codes", () => {
+  for (const value of [" ", "\t\n", "\r\n\t"]) {
+    for (const overrides of [{ key: value }, { reason: value }]) {
+      const db = setup();
+      assert.throws(
+        () => insertHandoff(db, overrides),
+        /delegation handoff attribution fields must be nonblank/
+      );
+      assert.equal(
+        db.prepare("SELECT COUNT(*) AS count FROM agent_delegation_handoff_journal").get().count,
+        0
+      );
+      db.close();
+    }
+  }
+});
+
+test("accepts nonblank delegation idempotency keys and reason codes", () => {
+  const db = setup();
+  assert.doesNotThrow(() => insertHandoff(db, {
+    key: "delegation-valid-idempotency-key",
+    reason: "bounded_internal_fix"
+  }));
   assert.equal(
     db.prepare("SELECT COUNT(*) AS count FROM agent_delegation_handoff_journal").get().count,
     1
