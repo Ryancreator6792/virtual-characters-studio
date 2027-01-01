@@ -11,7 +11,8 @@ const migrationPaths = [
   "migrations/0041_agent_identity_credentials_terminal_status.sql",
   "migrations/0042_agent_identity_credential_fingerprint_uniqueness.sql",
   "migrations/0043_agent_identity_credential_revocation_once.sql",
-  "migrations/0044_agent_identity_status_transition_changes_state.sql"
+  "migrations/0044_agent_identity_status_transition_changes_state.sql",
+  "migrations/0045_agent_identity_event_metadata_json_object.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
