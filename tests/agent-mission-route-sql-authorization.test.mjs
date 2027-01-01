@@ -604,7 +604,7 @@ test("SQL identity registry rejects malformed identity creation timestamps", () 
 
 test("SQL identity registry rejects whitespace-only identity creators", () => {
   const db = setup();
-  for (const [index, createdBy] of ["", "   ", "\\t\\n"].entries()) {
+  for (const [index, createdBy] of ["", "   ", "\t\n"].entries()) {
     assert.throws(() => {
       db.prepare(
         "INSERT INTO agent_identity_registry (agent_id, initial_role_id, created_at, created_by) VALUES (?, 'qa_test_agent', '2027-01-01T00:00:00Z', ?)"
