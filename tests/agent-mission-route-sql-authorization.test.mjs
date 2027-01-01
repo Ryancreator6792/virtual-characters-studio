@@ -13,7 +13,8 @@ const migrationPaths = [
   "migrations/0043_agent_identity_credential_revocation_once.sql",
   "migrations/0044_agent_identity_status_transition_changes_state.sql",
   "migrations/0045_agent_identity_event_metadata_json_object.sql",
-  "migrations/0046_agent_identity_event_attribution_nonblank.sql"
+  "migrations/0046_agent_identity_event_attribution_nonblank.sql",
+  "migrations/0047_agent_identity_scope_transition_changes_state.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -470,5 +471,39 @@ test("SQL identity registry permits nonblank audit attribution", () => {
       .run("00000000-0000-4000-8000-000000000059", sourceId, "senior-engineering-agent", "approved-lifecycle-transition");
   });
   assert.equal(db.prepare("SELECT actor FROM agent_identity_events WHERE event_id = ?").get("00000000-0000-4000-8000-000000000059").actor, "senior-engineering-agent");
+  db.close();
+});
+
+
+test("SQL identity registry rejects duplicate scope grants without changing scope history", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, scope, actor, reason_code, created_at) VALUES (?, ?, 2, 'scope_granted', 'mission:route', 'test', 'duplicate-grant', '2027-01-01T00:00:23Z')")
+      .run("00000000-0000-4000-8000-000000000060", sourceId);
+  }, /scope transition does not change current state/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND scope = 'mission:route'").get(sourceId).count, 1);
+  assert.equal(db.prepare("SELECT MAX(event_sequence) AS sequence FROM agent_identity_events WHERE agent_id = ?").get(sourceId).sequence, 1);
+  db.close();
+});
+
+test("SQL identity registry rejects duplicate scope revocations without changing scope history", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, scope, actor, reason_code, created_at) VALUES (?, ?, 2, 'scope_revoked', 'mission:route', 'test', 'first-revocation', '2027-01-01T00:00:24Z')")
+    .run("00000000-0000-4000-8000-000000000061", sourceId);
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, scope, actor, reason_code, created_at) VALUES (?, ?, 3, 'scope_revoked', 'mission:route', 'test', 'duplicate-revocation', '2027-01-01T00:00:25Z')")
+      .run("00000000-0000-4000-8000-000000000062", sourceId);
+  }, /scope transition does not change current state/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND scope = 'mission:route'").get(sourceId).count, 2);
+  assert.equal(db.prepare("SELECT MAX(event_sequence) AS sequence FROM agent_identity_events WHERE agent_id = ?").get(sourceId).sequence, 2);
+  db.close();
+});
+
+test("SQL identity registry permits genuine scope grant and revocation transitions", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, scope, actor, reason_code, created_at) VALUES (?, ?, 2, 'scope_revoked', 'mission:route', 'test', 'revoke-scope', '2027-01-01T00:00:26Z'), (?, ?, 3, 'scope_granted', 'mission:route', 'test', 'restore-scope', '2027-01-01T00:00:27Z')")
+    .run("00000000-0000-4000-8000-000000000063", sourceId, "00000000-0000-4000-8000-000000000064", sourceId);
+  assert.equal(db.prepare("SELECT event_type FROM agent_identity_events WHERE agent_id = ? AND scope = 'mission:route' ORDER BY event_sequence DESC LIMIT 1").get(sourceId).event_type, "scope_granted");
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND scope = 'mission:route'").get(sourceId).count, 3);
   db.close();
 });
