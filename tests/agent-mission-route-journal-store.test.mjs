@@ -277,3 +277,31 @@ test("rejects a concurrent idempotency winner with a different payload", async (
   assert.equal(readback.routeCount, 1);
   assert.equal(readback.routes[0].taskId, "concurrent-different-task");
 });
+
+test("rejects idempotent replay after the target agent is disabled", async () => {
+  const db = createDb();
+  const input = await request(db);
+  await appendVcsAgentMissionRoute(input);
+  const changedRegistry = {
+    ...registryReadback,
+    records: registryReadback.records.map(record => record.agentId === targetId
+      ? { ...record, status: "disabled" } : record)
+  };
+  await assert.rejects(appendVcsAgentMissionRoute({
+    ...input, registryReadback: changedRegistry
+  }), /Mission route target admission denied/);
+});
+
+test("rejects idempotent replay after the source agent is disabled", async () => {
+  const db = createDb();
+  const input = await request(db);
+  await appendVcsAgentMissionRoute(input);
+  const changedRegistry = {
+    ...registryReadback,
+    records: registryReadback.records.map(record => record.agentId === sourceId
+      ? { ...record, status: "disabled" } : record)
+  };
+  await assert.rejects(appendVcsAgentMissionRoute({
+    ...input, registryReadback: changedRegistry
+  }), /Mission route source admission denied/);
+});
