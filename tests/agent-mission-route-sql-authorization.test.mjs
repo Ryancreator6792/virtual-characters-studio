@@ -202,3 +202,20 @@ test("SQL boundary permits routing when both source and target credentials are r
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 1);
   db.close();
 });
+
+
+test("SQL boundary rejects a revoked identity after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'revoked', 'test', 'identity-revoked', '2027-01-01T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000033", sourceId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
+
+test("SQL boundary rejects a retired identity after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'retired', 'test', 'identity-retired', '2027-01-01T00:00:01Z')")
+    .run("00000000-0000-4000-8000-000000000034", targetId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
