@@ -996,8 +996,8 @@ test("SQL mission route journal permits canonical UTC creation timestamps", () =
 test("SQL mission route journal rejects blank task, finding, and idempotency references", () => {
   const invalidReferences = [
     { field: "taskId", value: "   " },
-    { field: "findingId", value: "\\t\\n" },
-    { field: "key", value: " \\t " }
+    { field: "findingId", value: "\t\n" },
+    { field: "key", value: " \t " }
   ];
   for (const { field, value } of invalidReferences) {
     const db = setup();
