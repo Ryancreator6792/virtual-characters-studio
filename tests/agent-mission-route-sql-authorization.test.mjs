@@ -25,7 +25,8 @@ const migrationPaths = [
   "migrations/0059_agent_mission_envelope_event_id_not_null.sql",
   "migrations/0060_agent_mission_envelope_id_not_null.sql",
   "migrations/0061_agent_mission_route_id_not_null.sql",
-  "migrations/0062_agent_mission_route_canonical_id.sql"
+  "migrations/0062_agent_mission_route_canonical_id.sql",
+  "migrations/0063_agent_mission_route_creation_timestamp_provenance.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -79,6 +80,7 @@ function insertRoute(db, overrides = {}) {
     targetVersion: 1,
     findingId: "finding-sql-001",
     key: "route-sql-001",
+    createdAt: "2027-01-01T00:00:00Z",
     ...overrides
   };
   db.prepare(`
@@ -86,12 +88,12 @@ function insertRoute(db, overrides = {}) {
       route_id, mission_id, root_mission_id, route_sequence, route_type,
       task_id, source_agent_id, source_role_id, source_role_binding_version,
       target_agent_id, target_role_id, target_role_binding_version,
-      finding_id, idempotency_key
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      finding_id, idempotency_key, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(values.routeId, values.missionId, values.rootMissionId,
     values.routeSequence, values.routeType, values.taskId, values.sourceId,
     values.sourceRole, values.sourceVersion, values.targetId, values.targetRole,
-    values.targetVersion, values.findingId, values.key);
+    values.targetVersion, values.findingId, values.key, values.createdAt);
 }
 
 test("SQL boundary permits a route when mission and both identities are currently authorized", () => {
@@ -951,4 +953,40 @@ test("SQL mission route journal permits canonical route identifiers", () => {
     1
   );
   db.close();
+});
+
+
+test("SQL mission route journal rejects malformed creation timestamps", () => {
+  const invalidTimestamps = [
+    "2027-02-30T10:00:00Z",
+    "2027-04-31T10:00:00Z",
+    "2027-13-01T10:00:00Z",
+    "2027-01-01T25:01:00Z",
+    "2027-01-01T10:61:00Z",
+    "2027-01-01T10:00:60Z",
+    "2027-01-01T10:00:00.1234Z",
+    "2027-01-01T00:00:00+00:00",
+    "not-a-timestamp"
+  ];
+  for (const [index, createdAt] of invalidTimestamps.entries()) {
+    const db = setup();
+    assert.throws(() => insertRoute(db, { createdAt }), /mission route creation timestamp is invalid/);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 0);
+    db.close();
+  }
+});
+
+test("SQL mission route journal permits canonical UTC creation timestamps", () => {
+  const validTimestamps = [
+    "2027-01-01T00:00:00Z",
+    "2028-02-29T10:01:00.1Z",
+    "2028-02-29T10:01:00.12Z",
+    "2028-02-29T10:01:00.123Z"
+  ];
+  for (const [index, createdAt] of validTimestamps.entries()) {
+    const db = setup();
+    assert.doesNotThrow(() => insertRoute(db, { createdAt }));
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 1);
+    db.close();
+  }
 });
