@@ -538,7 +538,7 @@ test("SQL identity registry rejects malformed credential registration timestamps
 
 test("SQL identity registry rejects whitespace-only credential registrars", () => {
   const db = setup();
-  for (const [index, registeredBy] of ["", "   ", "\\t\\n"].entries()) {
+  for (const [index, registeredBy] of ["", "   ", "\t\n"].entries()) {
     assert.throws(() => {
       db.prepare(
         "INSERT INTO agent_identity_credentials (credential_key_id, agent_id, algorithm, public_key_fingerprint, registered_at, registered_by) VALUES (?, ?, 'RS256', ?, '2027-01-01T00:00:00Z', ?)"
