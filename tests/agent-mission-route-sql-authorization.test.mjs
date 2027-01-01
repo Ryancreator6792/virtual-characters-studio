@@ -252,3 +252,15 @@ test("SQL boundary rejects a target identity role-binding change after admission
   assert.throws(() => insertRoute(db), /current authorization/);
   db.close();
 });
+
+test("SQL identity registry rejects reactivation after terminal retirement", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 2, 'status_changed', 'retired', 'test', 'terminal-retirement', '2027-01-01T00:00:03Z')")
+    .run("00000000-0000-4000-8000-000000000039", sourceId);
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, status, actor, reason_code, created_at) VALUES (?, ?, 3, 'status_changed', 'active', 'test', 'reactivation-attempt', '2027-01-01T00:00:04Z')")
+      .run("00000000-0000-4000-8000-000000000040", sourceId);
+  }, /terminal/);
+  assert.equal(db.prepare("SELECT status FROM agent_identity_events WHERE agent_id = ? AND event_type = 'status_changed' ORDER BY event_sequence DESC LIMIT 1").get(sourceId).status, "retired");
+  db.close();
+});
