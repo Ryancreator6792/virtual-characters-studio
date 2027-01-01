@@ -244,3 +244,11 @@ test("SQL boundary rejects a retired source identity after admission readback", 
   assert.throws(() => insertRoute(db), /current authorization/);
   db.close();
 });
+
+test("SQL boundary rejects a target identity role-binding change after admission readback", () => {
+  const db = setup();
+  db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, role_id, role_binding_version, actor, reason_code, created_at) VALUES (?, ?, 2, 'role_bound', 'security_analysis_agent', 2, 'test', 'role-change', '2027-01-01T00:00:02Z')")
+    .run("00000000-0000-4000-8000-000000000038", targetId);
+  assert.throws(() => insertRoute(db), /current authorization/);
+  db.close();
+});
