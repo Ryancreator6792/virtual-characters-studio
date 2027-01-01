@@ -182,7 +182,7 @@ test("permits NULL optional delegation parent task references", () => {
 
 
 test("rejects whitespace-only delegation idempotency keys and reason codes", () => {
-  for (const value of [" ", "\\t\\n", "\\r\\n\\t"]) {
+  for (const value of [" ", "\t\n", "\r\n\t"]) {
     for (const overrides of [{ key: value }, { reason: value }]) {
       const db = setup();
       assert.throws(
