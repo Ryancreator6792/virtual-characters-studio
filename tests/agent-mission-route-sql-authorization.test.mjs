@@ -1041,8 +1041,8 @@ test("SQL mission envelope registry rejects blank mission and root mission refer
 
 test("SQL mission route journal rejects blank optional parent and reviewer references", () => {
   const invalidReferences = [
-    { parentTaskId: " \\t\\n", reviewedAgentId: null },
-    { parentTaskId: null, reviewedAgentId: " \\t\\n" }
+    { parentTaskId: " \t\n", reviewedAgentId: null },
+    { parentTaskId: null, reviewedAgentId: " \t\n" }
   ];
   for (const references of invalidReferences) {
     const db = setup();
