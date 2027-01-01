@@ -26,14 +26,14 @@ function insertRoleEvent(db, roleId, eventId = "00000000-0000-4000-8000-00000000
 }
 
 test("SQL identity registry accepts contract-compliant role identifiers", () => {
-  const db = setup();
   for (const [index, roleId] of ["senior_engineering_agent", "qa_agent_v2", "a1"].entries()) {
+    const db = setup();
     assert.doesNotThrow(() => insertRoleEvent(
       db, roleId, `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`
     ));
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events").get().count, 1);
+    db.close();
   }
-  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events").get().count, 3);
-  db.close();
 });
 
 test("SQL identity registry rejects malformed or unsupported role identifiers", () => {
