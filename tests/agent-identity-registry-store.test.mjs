@@ -145,4 +145,47 @@ test("rejects malformed storage and unknown references", async () => {
   );
 });
 
+test("rejects malformed historical role and scope events even when later reversed", async () => {
+  await assert.rejects(
+    readVcsAgentIdentityRegistrySnapshot({
+      db: fakeDb({ events: [
+        event(1, "role_bound", { role_id: "Invalid_Role", role_binding_version: 2 }),
+        event(2, "role_bound", { role_id: "specialist_fixer_agent", role_binding_version: 3 })
+      ] })
+    }),
+    /identity role is invalid/
+  );
+  await assert.rejects(
+    readVcsAgentIdentityRegistrySnapshot({
+      db: fakeDb({ events: [
+        event(1, "scope_granted", { scope: "task:fix/unsafe" }),
+        event(2, "scope_revoked", { scope: "task:fix/unsafe" })
+      ] })
+    }),
+    /identity scope is invalid/
+  );
+});
+
+test("rejects malformed initial role and event timestamps during historical replay", async () => {
+  await assert.rejects(
+    readVcsAgentIdentityRegistrySnapshot({
+      db: fakeDb({
+        identities: [{ ...identity, initial_role_id: "Invalid_Role" }],
+        events: [event(1, "role_bound", {
+          role_id: "specialist_fixer_agent", role_binding_version: 2
+        })]
+      })
+    }),
+    /initial role is invalid/
+  );
+  await assert.rejects(
+    readVcsAgentIdentityRegistrySnapshot({
+      db: fakeDb({ events: [event(1, "scope_granted", {
+        scope: "task:fix", created_at: "not-a-timestamp"
+      })] })
+    }),
+    /event timestamp is invalid/
+  );
+});
+
 console.log("Durable agent identity registry snapshot tests passed.");
