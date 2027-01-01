@@ -24,7 +24,8 @@ const migrationPaths = [
   "migrations/0058_agent_mission_envelope_event_canonical_id.sql",
   "migrations/0059_agent_mission_envelope_event_id_not_null.sql",
   "migrations/0060_agent_mission_envelope_id_not_null.sql",
-  "migrations/0061_agent_mission_route_id_not_null.sql"
+  "migrations/0061_agent_mission_route_id_not_null.sql",
+  "migrations/0062_agent_mission_route_canonical_id.sql"
 ];
 const sourceId = "vcs-agent-qa-01";
 const targetId = "vcs-agent-senior-01";
@@ -915,5 +916,39 @@ test("SQL mission route journal rejects NULL route identifiers", () => {
   const db = setup();
   assert.throws(() => insertRoute(db, { routeId: null }), /mission route ID is required/);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count, 0);
+  db.close();
+});
+
+
+test("SQL mission route journal rejects noncanonical route identifiers", () => {
+  const db = setup();
+  const invalidIds = [
+    "not-a-uuid",
+    "00000000-0000-0000-8000-000000000601",
+    "00000000-0000-4000-7000-000000000602",
+    "00000000-0000-4000-8000-00000000060G",
+    "00000000-0000-4000-8000-00000000060A",
+    "00000000-0000-4000-8000-000000000603-extra",
+    "a0000000-0000-4000-8000-000000000604".toUpperCase()
+  ];
+  for (const routeId of invalidIds) {
+    assert.throws(() => insertRoute(db, { routeId }), /mission route ID is not a canonical UUID/);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count,
+      0
+    );
+  }
+  db.close();
+});
+
+test("SQL mission route journal permits canonical route identifiers", () => {
+  const db = setup();
+  assert.doesNotThrow(() => insertRoute(db, {
+    routeId: "a0000000-0000-4000-8000-000000000605"
+  }));
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM agent_mission_route_journal").get().count,
+    1
+  );
   db.close();
 });
