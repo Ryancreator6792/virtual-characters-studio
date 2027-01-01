@@ -122,7 +122,7 @@ test("rejects role version jumps and terminal identity reactivation", async () =
         event(2, "status_changed", { status: "active" })
       ] })
     }),
-    /lifecycle transition is invalid/
+    /follows a terminal lifecycle state/
   );
 });
 
