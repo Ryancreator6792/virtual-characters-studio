@@ -1,5 +1,8 @@
 import { validateVcsAgentIdentityRegistry } from "./agent-identity-registry-contract.js";
 
+const ROLE_PATTERN = /^[a-z][a-z0-9_]{1,95}$/;
+const SCOPE_PATTERN = /^[a-z][a-z0-9:_-]{0,127}$/;
+
 function requiredDatabase(db) {
   if (!db || typeof db.prepare !== "function") {
     throw new Error("A D1 database is required.");
@@ -15,16 +18,41 @@ function rows(result, label) {
 
 function requiredRowText(value, label, maxLength = 128) {
   if (typeof value !== "string" || !value || value.length > maxLength ||
-      value.trim() !== value || /[\u0000-\u001f\u007f]/.test(value)) {
+      value.trim() !== value || /[\\u0000-\\u001f\\u007f]/.test(value)) {
     throw new Error("Stored agent identity " + label + " is invalid.");
   }
   return value;
 }
 
+function requiredTimestamp(value, label) {
+  const timestamp = requiredRowText(value, label, 40);
+  if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(timestamp) ||
+      !Number.isFinite(Date.parse(timestamp))) {
+    throw new Error("Stored agent identity " + label + " is invalid.");
+  }
+  return timestamp;
+}
+
+function requiredRoleId(value, label) {
+  const roleId = requiredRowText(value, label, 96);
+  if (!ROLE_PATTERN.test(roleId)) {
+    throw new Error("Stored agent identity " + label + " is invalid.");
+  }
+  return roleId;
+}
+
+function requiredScope(value, label) {
+  const scope = requiredRowText(value, label, 128);
+  if (!SCOPE_PATTERN.test(scope)) {
+    throw new Error("Stored agent identity " + label + " is invalid.");
+  }
+  return scope;
+}
+
 function projectIdentity(identity, credentialRows, eventRows) {
   const agentId = requiredRowText(identity.agent_id, "id", 96);
   requiredRowText(identity.created_by, "creator");
-  let roleId = requiredRowText(identity.initial_role_id, "initial role", 96);
+  let roleId = requiredRoleId(identity.initial_role_id, "initial role");
   let roleBindingVersion = 1;
   let status = "active";
   const revokedKeys = new Set();
@@ -46,6 +74,7 @@ function projectIdentity(identity, credentialRows, eventRows) {
     expectedSequence += 1;
     requiredRowText(event.actor, "event actor");
     requiredRowText(event.reason_code, "event reason");
+    requiredTimestamp(event.created_at, "event timestamp");
 
     switch (event.event_type) {
       case "role_bound":
@@ -53,7 +82,7 @@ function projectIdentity(identity, credentialRows, eventRows) {
             event.role_binding_version !== roleBindingVersion + 1) {
           throw new Error("Stored agent role binding history is invalid.");
         }
-        roleId = requiredRowText(event.role_id, "role", 96);
+        roleId = requiredRoleId(event.role_id, "role");
         roleBindingVersion = event.role_binding_version;
         break;
       case "status_changed":
@@ -75,13 +104,13 @@ function projectIdentity(identity, credentialRows, eventRows) {
         break;
       }
       case "scope_granted": {
-        const scope = requiredRowText(event.scope, "scope");
+        const scope = requiredScope(event.scope, "scope");
         if (scopes.has(scope)) throw new Error("Agent scope was granted more than once.");
         scopes.add(scope);
         break;
       }
       case "scope_revoked": {
-        const scope = requiredRowText(event.scope, "revoked scope");
+        const scope = requiredScope(event.scope, "revoked scope");
         if (!scopes.delete(scope)) throw new Error("Agent scope revocation has no matching grant.");
         break;
       }
@@ -93,11 +122,11 @@ function projectIdentity(identity, credentialRows, eventRows) {
   const activeCredentialKeyIds = credentialKeyIds.filter(keyId => !revokedKeys.has(keyId));
   return {
     agentId, roleId, status,
-    createdAt: requiredRowText(identity.created_at, "creation timestamp", 40),
-    ...(status === "retired" ? { retiredAt: requiredRowText(
+    createdAt: requiredTimestamp(identity.created_at, "creation timestamp"),
+    ...(status === "retired" ? { retiredAt: requiredTimestamp(
       [...eventRows].reverse().find(event =>
         event.event_type === "status_changed" && event.status === "retired")?.created_at,
-      "retirement timestamp", 40
+      "retirement timestamp"
     ) } : {}),
     roleBindingVersion,
     credentialKeyIds: activeCredentialKeyIds,
