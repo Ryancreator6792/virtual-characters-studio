@@ -18,7 +18,7 @@ function rows(result, label) {
 
 function requiredRowText(value, label, maxLength = 128) {
   if (typeof value !== "string" || !value || value.length > maxLength ||
-      value.trim() !== value || /[\\u0000-\\u001f\\u007f]/.test(value)) {
+      value.trim() !== value || /[\u0000-\u001f\u007f]/.test(value)) {
     throw new Error("Stored agent identity " + label + " is invalid.");
   }
   return value;
@@ -26,7 +26,7 @@ function requiredRowText(value, label, maxLength = 128) {
 
 function requiredTimestamp(value, label) {
   const timestamp = requiredRowText(value, label, 40);
-  if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(timestamp) ||
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(timestamp) ||
       !Number.isFinite(Date.parse(timestamp))) {
     throw new Error("Stored agent identity " + label + " is invalid.");
   }
