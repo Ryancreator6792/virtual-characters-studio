@@ -348,3 +348,15 @@ test("SQL identity registry rejects public-key fingerprint reuse across credenti
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_credentials WHERE public_key_fingerprint = ?").get("a".repeat(64)).count, 1);
   db.close();
 });
+
+
+test("SQL identity registry rejects credential revocation events issued against another agent's key", () => {
+  const db = setup();
+  assert.throws(() => {
+    db.prepare("INSERT INTO agent_identity_events (event_id, agent_id, event_sequence, event_type, credential_key_id, actor, reason_code, created_at) VALUES (?, ?, 2, 'credential_key_revoked', 'senior-key', 'test', 'cross-agent-revocation', '2027-01-01T00:00:10Z')")
+      .run("00000000-0000-4000-8000-000000000045", sourceId);
+  }, /does not belong to agent identity/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ?").get(sourceId).count, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_identity_events WHERE agent_id = ? AND event_type = 'credential_key_revoked'").get(sourceId).count, 0);
+  db.close();
+});
