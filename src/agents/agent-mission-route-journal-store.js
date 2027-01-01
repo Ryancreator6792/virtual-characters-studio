@@ -175,6 +175,30 @@ export async function appendVcsAgentMissionRoute({
       persisted = true;
       break;
     } catch (error) {
+      // A concurrent request may have committed the same idempotency key after
+      // our initial read. Resolve that race by reading the winner and comparing
+      // every admitted field; never treat a different payload as a replay.
+      const raced = await db.prepare(`
+        SELECT ${COLUMNS} FROM agent_mission_route_journal
+        WHERE mission_id = ? AND idempotency_key = ? LIMIT 1
+      `).bind(missionId, key).first();
+      if (raced) {
+        const route = normalizeRoute(raced);
+        if (route.rootMissionId !== rootMissionId || route.routeType !== routeType ||
+            route.taskId !== taskId || route.parentTaskId !== parentTaskId ||
+            route.sourceAgentId !== sourceAdmission.agentId ||
+            route.sourceRoleId !== sourceAdmission.roleId ||
+            route.sourceRoleBindingVersion !== sourceAdmission.roleBindingVersion ||
+            route.targetAgentId !== targetAgentId || route.targetRoleId !== targetRoleId ||
+            route.targetRoleBindingVersion !== targetRecord.roleBindingVersion ||
+            route.findingId !== findingId || route.reviewedAgentId !== reviewedAgentId) {
+          throw new Error("Idempotency key conflict: mission route does not match.");
+        }
+        return {
+          created: false, reused: true, route,
+          safety: { admitted: true, persisted: true, dispatched: false, assigned: false, executed: false }
+        };
+      }
       const message = String(error?.message ?? error);
       if (!message.includes("mission route sequence is not contiguous") || attempt === 2) {
         throw error;

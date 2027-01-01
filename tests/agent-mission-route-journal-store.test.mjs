@@ -47,9 +47,10 @@ async function createPrincipal() {
   return verified.principal;
 }
 
-function createDb({ simulateSequenceConflict = false } = {}) {
+function createDb({ simulateSequenceConflict = false, simulateIdempotencyConflict = false } = {}) {
   const rows = [];
   let sequenceConflictInjected = false;
+  let idempotencyConflictInjected = false;
   return {
     prepare(sql) {
       let args = [];
@@ -75,6 +76,24 @@ function createDb({ simulateSequenceConflict = false } = {}) {
       };
     },
     async batch(statements) {
+      if (simulateIdempotencyConflict && !idempotencyConflictInjected) {
+        idempotencyConflictInjected = true;
+        const [, missionId, rootMissionId, sequence, routeType, taskId,
+          parentTaskId, sourceAgentId, sourceRoleId, sourceVersion, targetAgentId,
+          targetRoleId, targetVersion, findingId, reviewedAgentId, key] = statements[0].values();
+        rows.push({
+          route_id: "00000000-0000-4000-8000-000000000998",
+          mission_id: missionId, root_mission_id: rootMissionId,
+          route_sequence: sequence, route_type: routeType, task_id: taskId,
+          parent_task_id: parentTaskId, source_agent_id: sourceAgentId,
+          source_role_id: sourceRoleId, source_role_binding_version: sourceVersion,
+          target_agent_id: targetAgentId, target_role_id: targetRoleId,
+          target_role_binding_version: targetVersion, finding_id: findingId,
+          reviewed_agent_id: reviewedAgentId, idempotency_key: key,
+          created_at: "2026-12-31 18:00:00"
+        });
+        throw new Error("UNIQUE constraint failed: agent_mission_route_journal.mission_id, agent_mission_route_journal.idempotency_key");
+      }
       if (simulateSequenceConflict && !sequenceConflictInjected) {
         sequenceConflictInjected = true;
         const [routeId, missionId, rootMissionId, , routeType, taskId,
@@ -207,6 +226,16 @@ test("retries a stale route sequence after a concurrent append", async () => {
   const readback = await listVcsAgentMissionRoutes({ db, missionId: "mission-route-001" });
   assert.equal(readback.routeCount, 2);
   assert.equal(readback.routes[1].routeId, result.route.routeId);
+});
+
+test("reuses an identical route committed by a concurrent request", async () => {
+  const db = createDb({ simulateIdempotencyConflict: true });
+  const result = await appendVcsAgentMissionRoute(await request(db));
+  assert.equal(result.created, false);
+  assert.equal(result.reused, true);
+  assert.equal(result.route.routeId, "00000000-0000-4000-8000-000000000998");
+  const readback = await listVcsAgentMissionRoutes({ db, missionId: "mission-route-001" });
+  assert.equal(readback.routeCount, 1);
 });
 
 test("fails closed when the mission or target is not authorized", async () => {
