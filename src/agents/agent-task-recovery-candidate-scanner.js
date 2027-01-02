@@ -32,8 +32,9 @@ function validCandidate(row) {
   return Boolean(row &&
     Number.isSafeInteger(row.task_id) && row.task_id > 0 &&
     typeof row.agent_id === "string" && row.agent_id.length > 0 &&
+    Number.isSafeInteger(row.lease_generation) && row.lease_generation >= 0 &&
     row.agent_id.length <= 128 && row.agent_id.trim() === row.agent_id &&
-    ((row.status === "processing" && row.recovery_state === "ready" && row.candidate_reason === "expired_lease") ||
+    ((row.status === "processing" && row.recovery_state === "ready" && row.candidate_reason === "expired_lease" && row.lease_generation > 0) ||
       (row.status === "queued" && row.recovery_state === "retry_wait" && row.candidate_reason === "retry_due")) &&
     Number.isSafeInteger(row.priority) && row.priority >= 1 && row.priority <= 10 &&
     typeof row.created_at === "string" && row.created_at.length > 0 && row.created_at.length <= 64 &&
@@ -60,6 +61,7 @@ export async function scanDurableTaskRecoveryCandidates({
       agent_id,
       status,
       recovery_state,
+      lease_generation,
       candidate_reason,
       priority,
       created_at,
@@ -70,6 +72,7 @@ export async function scanDurableTaskRecoveryCandidates({
         agent_role AS agent_id,
         status,
         recovery_state,
+        lease_generation,
         'expired_lease' AS candidate_reason,
         priority,
         created_at,
@@ -90,6 +93,7 @@ export async function scanDurableTaskRecoveryCandidates({
         agent_role AS agent_id,
         status,
         recovery_state,
+        lease_generation,
         'retry_due' AS candidate_reason,
         priority,
         created_at,
@@ -122,6 +126,7 @@ export async function scanDurableTaskRecoveryCandidates({
       agentId: row.agent_id,
       status: row.status,
       recoveryState: row.recovery_state,
+      leaseGeneration: row.lease_generation,
       reason: row.candidate_reason,
       priority: row.priority,
       createdAt: row.created_at,
