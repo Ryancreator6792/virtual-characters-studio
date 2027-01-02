@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 
 import {
+  getAgentTaskSummary,
   getStaleAgentTaskDetails
 } from "../src/agents/agent-task-store.js";
 
@@ -106,6 +107,42 @@ test("real SQLite returns zero coverage metadata when no stale tasks exist", asy
     hasMore: false,
     limit: 50
   });
+
+  sqlite.close();
+});
+
+
+test("real SQLite task summary uses lease health instead of old task start time", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  const insert = sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, created_at, started_at, lease_expires_at, heartbeat_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insert.run(1, "scriptwriter", "expired_recent_start", "processing",
+    "2027-01-01 00:00:00", "2099-01-01 00:00:00", "2000-01-01 00:00:00", "2000-01-01 00:00:00");
+  insert.run(2, "scriptwriter", "stale_heartbeat", "processing",
+    "2027-01-01 00:00:00", "2099-01-01 00:00:00", "2099-01-02 00:00:00", "2000-01-01 00:00:00");
+  insert.run(3, "scriptwriter", "missing_heartbeat", "processing",
+    "2027-01-01 00:00:00", "2099-01-01 00:00:00", "2099-01-02 00:00:00", null);
+  insert.run(4, "scriptwriter", "active_old_start", "processing",
+    "2020-01-01 00:00:00", "2000-01-01 00:00:00", "2099-01-02 00:00:00", "2099-01-02 00:00:00");
+  insert.run(5, "scriptwriter", "old_queued", "queued",
+    "2000-01-01 00:00:00", null, null, null);
+
+  const summary = await getAgentTaskSummary({ db });
+
+  assert.equal(summary.totalTasks, 5);
+  assert.equal(summary.staleTasks, 4);
+  assert.equal(summary.expiredLeaseTasks, 1);
+  assert.equal(summary.missingLeaseMetadataTasks, 1);
+  assert.equal(summary.staleHeartbeatTasks, 1);
+  const processing = summary.statuses.find(item => item.status === "processing");
+  assert.equal(processing.staleTasks, 3);
+  assert.equal(processing.expiredLeaseTasks, 1);
+  assert.equal(processing.missingLeaseMetadataTasks, 1);
+  assert.equal(processing.staleHeartbeatTasks, 1);
 
   sqlite.close();
 });
