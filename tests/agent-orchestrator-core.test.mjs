@@ -108,6 +108,38 @@ test("rejects plans exceeding budget and deadlines outside the bounded window", 
   }), /within the next 7 days/);
 });
 
+test("reports deterministic budget allocation, utilization, and remaining capacity without reserving funds", () => {
+  const plan = createAgentOrchestrationPlan({
+    ...BASE,
+    budgetUnits: 20,
+    tasks: [
+      { id: "diagnose", capability: "error_detection", estimatedCostUnits: 3 },
+      { id: "review", capability: "content_review", estimatedCostUnits: 2 }
+    ]
+  });
+  assert.equal(plan.budget.limitUnits, 20);
+  assert.equal(plan.budget.estimatedAllocationUnits, 5);
+  assert.equal(plan.budget.remainingUnits, 15);
+  assert.equal(plan.budget.utilizationBasisPoints, 2500);
+  assert.deepEqual(plan.budget.taskAllocations, [
+    { taskId: "diagnose", estimatedCostUnits: 3, allocationShareBasisPoints: 6000 },
+    { taskId: "review", estimatedCostUnits: 2, allocationShareBasisPoints: 4000 }
+  ]);
+  assert.equal(plan.budget.reservationApplied, false);
+  assert.equal(plan.policy.budgetAccountingOnly, true);
+});
+
+test("handles zero-budget plans without division errors", () => {
+  const plan = createAgentOrchestrationPlan({
+    ...BASE,
+    budgetUnits: 0,
+    tasks: [{ id: "free", capability: "error_detection", estimatedCostUnits: 0 }]
+  });
+  assert.equal(plan.budget.utilizationBasisPoints, 0);
+  assert.equal(plan.budget.remainingUnits, 0);
+  assert.equal(plan.budget.taskAllocations[0].allocationShareBasisPoints, 0);
+});
+
 test("blocks unsupported capabilities and owner-gates restricted actions", () => {
   const plan = createAgentOrchestrationPlan({
     ...BASE,
