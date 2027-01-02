@@ -125,6 +125,10 @@ test("retrieves only safe stale task fields", async () => {
     status: "queued",
     createdAt: "2026-12-01 10:00:00",
     startedAt: null,
+    attempts: 0,
+    recoveryState: "",
+    nextAttemptAt: null,
+    leaseGeneration: 0,
     leaseExpiresAt: null,
     heartbeatAt: null,
     staleReason: "queued_age",
@@ -138,7 +142,11 @@ test("retrieves only safe stale task fields", async () => {
   assert.match(queries[0], /agent_role AS agent_id/);
   assert.match(queries[0], /task_type/);
   assert.match(queries[0], /stale_since/);
+  assert.match(queries[0], /recovery_state/);
+  assert.match(queries[0], /next_attempt_at/);
+  assert.match(queries[0], /lease_generation/);
 
+  assert.doesNotMatch(queries[0], /lease_token/);
   assert.doesNotMatch(queries[0], /input_data/);
   assert.doesNotMatch(queries[0], /output_data/);
   assert.doesNotMatch(queries[0], /error_message/);
@@ -354,6 +362,10 @@ test("observer retrieves and reports safe stale task details", async () => {
       status: "queued",
       createdAt: "2026-12-01 10:00:00",
       startedAt: null,
+      attempts: 0,
+      recoveryState: "",
+      nextAttemptAt: null,
+      leaseGeneration: 0,
       leaseExpiresAt: null,
       heartbeatAt: null,
       staleReason: "queued_age",

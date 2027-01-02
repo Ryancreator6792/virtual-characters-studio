@@ -16,6 +16,9 @@ function createD1CompatibleDatabase() {
       task_type TEXT NOT NULL,
       status TEXT NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 1,
+      recovery_state TEXT,
+      next_attempt_at TEXT,
+      lease_generation INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       started_at TEXT,
       completed_at TEXT,
@@ -145,6 +148,37 @@ test("real SQLite task summary uses lease health instead of old task start time"
   assert.equal(processing.expiredLeaseTasks, 1);
   assert.equal(processing.missingLeaseMetadataTasks, 1);
   assert.equal(processing.staleHeartbeatTasks, 1);
+
+  sqlite.close();
+});
+
+
+test("real SQLite exposes bounded recovery context for stale tasks without lease credentials", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, recovery_state,
+       next_attempt_at, lease_generation, created_at, started_at,
+       lease_expires_at, heartbeat_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    91, "scriptwriter", "expired_recovery_context", "processing", 3,
+    "awaiting_reconciliation", null, 7,
+    "2027-01-01 00:00:00", "2027-01-01 00:01:00",
+    "2000-01-01 00:00:00", "2000-01-01 00:00:00"
+  );
+
+  const report = await getStaleAgentTaskDetails({ db });
+  const task = report.items.find(item => item.taskId === 91);
+
+  assert.ok(task);
+  assert.equal(task.staleReason, "expired_lease");
+  assert.equal(task.attempts, 3);
+  assert.equal(task.recoveryState, "awaiting_reconciliation");
+  assert.equal(task.nextAttemptAt, null);
+  assert.equal(task.leaseGeneration, 7);
+  assert.equal(Object.hasOwn(task, "leaseToken"), false);
+  assert.equal(Object.hasOwn(task, "lease_token"), false);
 
   sqlite.close();
 });
