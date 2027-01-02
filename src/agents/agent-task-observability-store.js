@@ -248,7 +248,10 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
       };
     });
 
-  const capacityAgents = listAgents({ enabledOnly: true }).map(agent => {
+  const registryAgents = listAgents();
+  const enabledRegistryAgents = registryAgents.filter(agent => agent.enabled);
+  const registryById = new Map(registryAgents.map(agent => [agent.id, agent]));
+  const capacityAgents = enabledRegistryAgents.map(agent => {
     const activeLeases = count(agentMap.get(agent.id)?.activeLeaseCount);
     const maxConcurrentTasks = count(agent.maxConcurrentTasks);
     return {
@@ -263,15 +266,34 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
       capacityExceeded: maxConcurrentTasks > 0 && activeLeases > maxConcurrentTasks
     };
   });
+  const unmanagedAgents = [...agentMap.values()]
+    .filter(agent => !registryById.get(agent.agentId)?.enabled)
+    .map(agent => ({
+      agentId: agent.agentId,
+      activeLeases: count(agent.activeLeaseCount),
+      registryStatus: registryById.has(agent.agentId) ? "disabled" : "unregistered"
+    }))
+    .filter(agent => agent.activeLeases > 0)
+    .sort((a, b) => a.agentId.localeCompare(b.agentId));
+  const registeredActiveLeaseCount = capacityAgents.reduce(
+    (sum, agent) => sum + agent.activeLeases, 0
+  );
+  const unmanagedActiveLeaseCount = unmanagedAgents.reduce(
+    (sum, agent) => sum + agent.activeLeases, 0
+  );
 
   const capacitySummary = {
     generatedAt: new Date().toISOString(),
     agentCount: capacityAgents.length,
-    activeLeaseCount: capacityAgents.reduce((sum, agent) => sum + agent.activeLeases, 0),
+    activeLeaseCount: registeredActiveLeaseCount + unmanagedActiveLeaseCount,
+    registeredActiveLeaseCount,
+    unmanagedActiveLeaseCount,
+    unmanagedAgentCount: unmanagedAgents.length,
     configuredCapacity: capacityAgents.reduce((sum, agent) => sum + agent.maxConcurrentTasks, 0),
     atCapacityAgentCount: capacityAgents.filter(agent => agent.atCapacity).length,
     capacityExceededAgentCount: capacityAgents.filter(agent => agent.capacityExceeded).length,
-    agents: capacityAgents
+    agents: capacityAgents,
+    unmanagedAgents
   };
 
   return {
