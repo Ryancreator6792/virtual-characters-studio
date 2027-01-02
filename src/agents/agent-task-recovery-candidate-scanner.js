@@ -61,6 +61,7 @@ export async function scanDurableTaskRecoveryCandidates({
       agent_id,
       status,
       recovery_state,
+      lease_generation,
       candidate_reason,
       priority,
       created_at,
