@@ -46,9 +46,35 @@ const STALE_TASK_DETAILS_SQL = `
     status,
     created_at,
     started_at,
+    lease_expires_at,
+    heartbeat_at,
+    CASE
+      WHEN status = 'queued' THEN 'queued_age'
+      WHEN status = 'processing'
+        AND lease_expires_at IS NOT NULL
+        AND datetime(lease_expires_at) <= datetime('now')
+      THEN 'expired_lease'
+      WHEN status = 'processing'
+        AND (lease_expires_at IS NULL OR heartbeat_at IS NULL)
+      THEN 'missing_lease_metadata'
+      WHEN status = 'processing'
+        AND lease_expires_at IS NOT NULL
+        AND datetime(lease_expires_at) > datetime('now')
+        AND heartbeat_at IS NOT NULL
+        AND datetime(heartbeat_at) <= datetime('now', '-${PROCESSING_STALE_AFTER_MINUTES} minutes')
+      THEN 'stale_heartbeat'
+      ELSE NULL
+    END AS stale_reason,
     CASE
       WHEN status = 'queued' THEN created_at
-      WHEN status = 'processing' THEN started_at
+      WHEN status = 'processing'
+        AND lease_expires_at IS NOT NULL
+        AND datetime(lease_expires_at) <= datetime('now')
+      THEN lease_expires_at
+      WHEN status = 'processing'
+        AND (lease_expires_at IS NULL OR heartbeat_at IS NULL)
+      THEN COALESCE(heartbeat_at, started_at, created_at)
+      WHEN status = 'processing' THEN heartbeat_at
       ELSE NULL
     END AS stale_since
   FROM agent_tasks
@@ -63,13 +89,17 @@ const STALE_TASK_DETAILS_SQL = `
     OR
     (
       status = 'processing'
-      AND started_at IS NOT NULL
-      AND datetime(started_at) <= datetime(
-        'now',
-        '-${PROCESSING_STALE_AFTER_MINUTES} minutes'
+      AND (
+        lease_expires_at IS NULL
+        OR datetime(lease_expires_at) <= datetime('now')
+        OR heartbeat_at IS NULL
+        OR datetime(heartbeat_at) <= datetime(
+          'now',
+          '-${PROCESSING_STALE_AFTER_MINUTES} minutes'
+        )
       )
     )
-  ORDER BY datetime(stale_since) ASC
+  ORDER BY datetime(stale_since) ASC, id ASC
   LIMIT ${STALE_TASK_DETAILS_LIMIT}
 `;
 
@@ -275,10 +305,14 @@ export async function getStaleAgentTaskDetails({ db } = {}) {
     status: normalizeSafeText(row.status, 50),
     createdAt: normalizeTimestamp(row.created_at),
     startedAt: normalizeTimestamp(row.started_at),
+    leaseExpiresAt: normalizeTimestamp(row.lease_expires_at),
+    heartbeatAt: normalizeTimestamp(row.heartbeat_at),
+    staleReason: normalizeSafeText(row.stale_reason, 50),
     staleSince: normalizeTimestamp(row.stale_since)
   })).filter(task =>
     task.taskId > 0 &&
-    (task.status === "queued" || task.status === "processing")
+    (task.status === "queued" || task.status === "processing") &&
+    ["queued_age", "expired_lease", "missing_lease_metadata", "stale_heartbeat"].includes(task.staleReason)
   );
   const totalCount = result.results.length > 0
     ? normalizeCount(result.results[0].total_count ?? result.results.length)
