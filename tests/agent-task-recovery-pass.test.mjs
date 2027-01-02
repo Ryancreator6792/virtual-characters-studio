@@ -14,6 +14,7 @@ const scan = {
   candidates: [{
     taskId: 17,
     agentId: "system_observer",
+    leaseGeneration: 2,
     status: "queued",
     recoveryState: "retry_wait",
     reason: "retry_due",
@@ -68,7 +69,7 @@ test("explicit recover mode passes only candidate identity to coordinator", asyn
 
   assert.equal(result.recoveryInvoked, true);
   assert.equal(result.automaticTriggerEnabled, false);
-  assert.deepEqual(received.candidates, [{ taskId: 17, agentId: "system_observer" }]);
+  assert.deepEqual(received.candidates, [{ taskId: 17, agentId: "system_observer", leaseGeneration: 2 }]);
   assert.equal(received.maxBatchSize, 10);
   assert.equal(received.now, now);
 });
