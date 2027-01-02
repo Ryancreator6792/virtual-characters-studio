@@ -46,6 +46,45 @@ test("rejects duplicate task identifiers and unknown dependencies", () => {
   }), /does not exist/);
 });
 
+test("rejects overlapping file ownership across planned tasks", () => {
+  assert.throws(() => createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [
+      { id: "diagnose", capability: "error_detection", filePaths: ["src/agents"] },
+      { id: "fix", capability: "error_detection", filePaths: ["src/agents/agent.js"] }
+    ]
+  }), /Conflicting task file ownership/);
+  assert.throws(() => createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [
+      { id: "first", capability: "error_detection", filePaths: ["src/agents/a.js"] },
+      { id: "second", capability: "error_detection", filePaths: ["src/agents/a.js"] }
+    ]
+  }), /Conflicting task file ownership/);
+});
+
+test("accepts distinct repository-relative file ownership and exposes it in the plan", () => {
+  const plan = createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [
+      { id: "first", capability: "error_detection", filePaths: ["src/agents/a.js"] },
+      { id: "second", capability: "error_detection", filePaths: ["tests/a.test.mjs"] }
+    ]
+  });
+  assert.deepEqual(plan.tasks.find(task => task.taskId === "first").filePaths, ["src/agents/a.js"]);
+  assert.deepEqual(plan.tasks.find(task => task.taskId === "second").filePaths, ["tests/a.test.mjs"]);
+  assert.equal(plan.summary.fileOwnershipCount, 2);
+});
+
+test("rejects unsafe and malformed repository-relative file paths", () => {
+  for (const filePath of ["/absolute.js", "../escape.js", "src/../escape.js", "src//agent.js", "src\\agent.js", " src/agent.js"]) {
+    assert.throws(() => createAgentOrchestrationPlan({
+      ...BASE,
+      tasks: [{ id: "unsafe", capability: "error_detection", filePaths: [filePath] }]
+    }), /canonical repository-relative path|empty, dot, or parent segments/);
+  }
+});
+
 test("rejects dependency cycles", () => {
   assert.throws(() => createAgentOrchestrationPlan({
     ...BASE,

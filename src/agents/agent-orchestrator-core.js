@@ -7,6 +7,8 @@ export const ORCHESTRATOR_LIMITS = Object.freeze({
   maxTaskIdLength: 96,
   maxCapabilityLength: 96,
   maxDependenciesPerTask: 20,
+  maxFilePathsPerTask: 20,
+  maxFilePathLength: 240,
   maxBudgetUnits: 100000,
   maxDurationMs: 7 * 24 * 60 * 60 * 1000
 });
@@ -45,6 +47,22 @@ function safeInteger(value, field, min, max) {
   return value;
 }
 
+function normalizeFilePath(value, field) {
+  if (typeof value !== "string" || !value || value.trim() !== value ||
+      value.length > ORCHESTRATOR_LIMITS.maxFilePathLength ||
+      value.startsWith("/") || value.includes("\\") ||
+      [...value].some(character => {
+        const code = character.charCodeAt(0);
+        return code < 32 || code === 127;
+      })) {
+    throw new Error(field + " must be a canonical repository-relative path.");
+  }
+  const segments = value.split("/");
+  if (segments.some(segment => !segment || segment === "." || segment === "..")) {
+    throw new Error(field + " must not contain empty, dot, or parent segments.");
+  }
+  return value;
+}
 function normalizeTask(task, index) {
   if (!task || typeof task !== "object" || Array.isArray(task)) {
     throw new Error("tasks[" + index + "] must be an object.");
@@ -60,6 +78,16 @@ function normalizeTask(task, index) {
   );
   if (new Set(normalizedDependencies).size !== normalizedDependencies.length) {
     throw new Error("Task dependencies must be unique.");
+  }
+  const filePaths = task.filePaths ?? [];
+  if (!Array.isArray(filePaths) || filePaths.length > ORCHESTRATOR_LIMITS.maxFilePathsPerTask) {
+    throw new Error("Task file paths are invalid.");
+  }
+  const normalizedFilePaths = filePaths.map((filePath, filePathIndex) =>
+    normalizeFilePath(filePath, "tasks[" + index + "].filePaths[" + filePathIndex + "]")
+  );
+  if (new Set(normalizedFilePaths).size !== normalizedFilePaths.length) {
+    throw new Error("Task file paths must be unique.");
   }
   const estimatedCostUnits = safeInteger(task.estimatedCostUnits ?? 0, "estimatedCostUnits", 0, ORCHESTRATOR_LIMITS.maxBudgetUnits);
   const maxAttempts = safeInteger(task.maxAttempts ?? 1, "maxAttempts", 1, 5);
@@ -84,6 +112,7 @@ function normalizeTask(task, index) {
     id,
     capability,
     dependencies: Object.freeze(normalizedDependencies),
+    filePaths: Object.freeze(normalizedFilePaths),
     estimatedCostUnits,
     maxAttempts,
     action,
@@ -183,6 +212,21 @@ export function createAgentOrchestrationPlan({
   const cycle = findCycle(tasksById);
   if (cycle) throw new Error("Task dependency cycle detected: " + cycle.join(" -> "));
 
+  const fileOwners = [];
+  for (const task of normalized) {
+    for (const filePath of task.filePaths) {
+      const conflict = fileOwners.find(owner =>
+        filePath === owner.filePath ||
+        filePath.startsWith(owner.filePath + "/") ||
+        owner.filePath.startsWith(filePath + "/")
+      );
+      if (conflict) {
+        throw new Error("Conflicting task file ownership: " + conflict.filePath + " and " + filePath);
+      }
+      fileOwners.push({ filePath, taskId: task.id });
+    }
+  }
+
   const totalEstimatedCostUnits = normalized.reduce((sum, task) => sum + task.estimatedCostUnits, 0);
   if (totalEstimatedCostUnits > safeBudget) {
     throw new Error("Estimated task cost exceeds the orchestration budget.");
@@ -203,6 +247,7 @@ export function createAgentOrchestrationPlan({
       taskId: id,
       capability: task.capability,
       dependencies: [...task.dependencies],
+      filePaths: [...task.filePaths],
       assignedAgentId: assignment,
       status: restricted ? "owner_approval_required" : agent ? "planned" : "blocked",
       reason: restricted
@@ -237,7 +282,8 @@ export function createAgentOrchestrationPlan({
       taskCount: normalized.length,
       assignedCount: [...planned.values()].filter(task => task.status === "planned").length,
       blockedCount: [...planned.values()].filter(task => task.status === "blocked").length,
-      ownerApprovalCount: [...planned.values()].filter(task => task.requiresOwnerApproval).length
+      ownerApprovalCount: [...planned.values()].filter(task => task.requiresOwnerApproval).length,
+      fileOwnershipCount: fileOwners.length
     },
     tasks: orderedIds.map(id => planned.get(id))
   };
