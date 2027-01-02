@@ -71,10 +71,10 @@ test("default coordinator recovery commits the fenced lease and audit atomically
     let executions = 0;
     const result = await coordinateDurableTaskRecoveryBatch({
       db,
-      candidates: [{ taskId: 102, agentId: "system_observer" }],
+      candidates: [{ taskId: 102, agentId: "system_observer", leaseGeneration: 4 }],
       loadTask: async () => ({
         id: 102, agentId: "system_observer", status: "processing",
-        recoveryState: "ready", nextAttemptAt: null
+        recoveryState: "ready", leaseGeneration: 4, nextAttemptAt: null
       }),
       executeTask: async () => { executions += 1; return { executed: true }; },
       now,

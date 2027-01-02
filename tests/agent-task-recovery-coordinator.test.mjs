@@ -14,6 +14,7 @@ function task(overrides = {}) {
     agentId: "system_observer",
     status: "queued",
     recoveryState: "ready",
+    leaseGeneration: 1,
     nextAttemptAt: null,
     ...overrides
   };
@@ -46,7 +47,7 @@ async function coordinate(args) {
 test("expired processing lease is classified but never executed in the same pass", async () => {
   const h = harness(new Map([[1, task({ status: "processing" })]]));
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
   });
   assert.equal(result.results[0].action, "recovery_classified");
@@ -59,7 +60,7 @@ test("processing tasks outside ready recovery state are skipped before evidence 
   const h = harness(new Map([[1, task({ status: "processing", recoveryState: "awaiting_reconciliation" })]]));
   let evidenceChecks = 0;
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now,
     verifyEvidence: async () => { evidenceChecks += 1; return { verified: true }; }
   });
@@ -76,7 +77,7 @@ test("due retry_wait task is delegated to the existing allowlisted executor", as
     nextAttemptAt: "2026-12-21T11:59:59.000Z"
   })]]));
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
   });
   assert.equal(result.results[0].action, "execution_attempted");
@@ -90,7 +91,7 @@ test("future retry_wait task is deferred without invoking the executor", async (
     nextAttemptAt: "2026-12-21T12:00:01.000Z"
   })]]));
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
   });
   assert.equal(result.results[0].reason, "retry_not_due");
@@ -103,7 +104,7 @@ test("awaiting reconciliation task is never executed", async () => {
     recoveryState: "awaiting_reconciliation"
   })]]));
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
   });
   assert.equal(result.results[0].reason, "reconciliation_required");
@@ -129,7 +130,7 @@ test("stale lease generation is skipped before evidence checks or mutation", asy
 test("identity mismatch is skipped before any mutation", async () => {
   const h = harness(new Map([[1, task({ agentId: "technology_operator" })]]));
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
   });
   assert.equal(result.results[0].reason, "task_identity_mismatch");
@@ -149,8 +150,8 @@ test("a preflight read failure prevents every recovery and execution mutation", 
   await assert.rejects(coordinate({
     db,
     candidates: [
-      { taskId: 1, agentId: "system_observer" },
-      { taskId: 2, agentId: "system_observer" }
+      { taskId: 1, agentId: "system_observer", leaseGeneration: 1 },
+      { taskId: 2, agentId: "system_observer", leaseGeneration: 1 }
     ],
     loadTask,
     recoverExpired: async () => { calls.recover += 1; return { recovered: true }; },
@@ -169,19 +170,30 @@ test("duplicate IDs and oversized batches are rejected before task loading", asy
   await assert.rejects(coordinate({
     db,
     candidates: [
-      { taskId: 1, agentId: "system_observer" },
-      { taskId: 1, agentId: "system_observer" }
+      { taskId: 1, agentId: "system_observer", leaseGeneration: 1 },
+      { taskId: 1, agentId: "system_observer", leaseGeneration: 1 }
     ],
     loadTask,
     now
   }), /duplicate task IDs/);
   await assert.rejects(coordinate({
     db,
-    candidates: Array.from({ length: 3 }, (_, i) => ({ taskId: i + 1, agentId: "system_observer" })),
+    candidates: Array.from({ length: 3 }, (_, i) => ({ taskId: i + 1, agentId: "system_observer", leaseGeneration: 1 })),
     loadTask,
     maxBatchSize: 2,
     now
   }), /exceeds maxBatchSize/);
+  assert.equal(loads, 0);
+});
+
+test("missing lease generation is rejected before task loading", async () => {
+  let loads = 0;
+  await assert.rejects(coordinate({
+    db,
+    candidates: [{ taskId: 1, agentId: "system_observer" }],
+    loadTask: async () => { loads += 1; return task(); },
+    now
+  }), /candidate leaseGeneration must be a non-negative integer/);
   assert.equal(loads, 0);
 });
 
@@ -202,7 +214,7 @@ test("active lease classification cannot be followed by task execution", async (
     return { recovered: false, reason: "lease_active" };
   };
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
   });
   assert.equal(result.results[0].recovery.reason, "lease_active");
@@ -222,7 +234,7 @@ test("resolved reconciliation evidence does not make a quarantined task executab
     reconciliationLeaseToken: null
   })]]));
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now
   });
   assert.equal(result.results[0].action, "skipped");
@@ -252,8 +264,8 @@ test("both reconciled terminal outcomes remain quarantined from normal recovery"
   const result = await coordinate({
     db,
     candidates: [
-      { taskId: 1, agentId: "system_observer" },
-      { taskId: 2, agentId: "system_observer" }
+      { taskId: 1, agentId: "system_observer", leaseGeneration: 1 },
+      { taskId: 2, agentId: "system_observer", leaseGeneration: 1 }
     ],
     loadTask: h.loadTask,
     recoverExpired: h.recoverExpired,
@@ -272,7 +284,7 @@ test("both reconciled terminal outcomes remain quarantined from normal recovery"
 test("invalid recovery evidence blocks expired-lease classification", async () => {
   const h = harness(new Map([[1, task({ status: "processing" })]]));
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now,
     verifyEvidence: async () => ({ verified: false, issues: [{ code: "effect_event_chain_discontinuity" }] })
   });
@@ -288,7 +300,7 @@ test("invalid recovery audit evidence blocks due retry execution", async () => {
     nextAttemptAt: "2026-12-21T11:59:59.000Z"
   })]]));
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now,
     verifyEvidence: async () => ({ verified: false, issues: [{ code: "recovery_state_missing_audit_evidence" }] })
   });
@@ -301,7 +313,7 @@ test("invalid recovery audit evidence blocks due retry execution", async () => {
 test("unavailable recovery evidence verifier fails closed", async () => {
   const h = harness(new Map([[1, task({ status: "processing" })]]));
   const result = await coordinate({
-    db, candidates: [{ taskId: 1, agentId: "system_observer" }],
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 1 }],
     loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now,
     verifyEvidence: async () => { throw new Error("private evidence query failure"); }
   });
