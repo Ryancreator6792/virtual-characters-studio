@@ -48,7 +48,13 @@ const OBSERVABILITY_SQL = `
     SUM(
       CASE
         WHEN status = 'processing'
-          AND (lease_expires_at IS NULL OR heartbeat_at IS NULL)
+          AND (
+            lease_expires_at IS NULL
+            OR (
+              datetime(lease_expires_at) > datetime('now')
+              AND heartbeat_at IS NULL
+            )
+          )
         THEN 1 ELSE 0
       END
     ) AS missing_lease_metadata_tasks,
