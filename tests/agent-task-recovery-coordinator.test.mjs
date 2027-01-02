@@ -111,6 +111,21 @@ test("awaiting reconciliation task is never executed", async () => {
   assert.equal(h.calls.recover.length, 0);
 });
 
+test("stale lease generation is skipped before evidence checks or mutation", async () => {
+  const h = harness(new Map([[1, task({ status: "processing", leaseGeneration: 8 })]]));
+  let evidenceChecks = 0;
+  const result = await coordinate({
+    db, candidates: [{ taskId: 1, agentId: "system_observer", leaseGeneration: 7 }],
+    loadTask: h.loadTask, recoverExpired: h.recoverExpired, executeTask: h.executeTask, now,
+    verifyEvidence: async () => { evidenceChecks += 1; return { verified: true }; }
+  });
+  assert.equal(result.results[0].action, "skipped");
+  assert.equal(result.results[0].reason, "lease_generation_changed");
+  assert.equal(evidenceChecks, 0);
+  assert.equal(h.calls.recover.length, 0);
+  assert.equal(h.calls.execute.length, 0);
+});
+
 test("identity mismatch is skipped before any mutation", async () => {
   const h = harness(new Map([[1, task({ agentId: "technology_operator" })]]));
   const result = await coordinate({

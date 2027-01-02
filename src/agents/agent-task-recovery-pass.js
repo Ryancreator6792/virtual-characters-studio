@@ -68,7 +68,8 @@ export async function runDurableTaskRecoveryPass({
     db,
     candidates: scan.candidates.map(candidate => ({
       taskId: candidate.taskId,
-      agentId: candidate.agentId
+      agentId: candidate.agentId,
+      leaseGeneration: candidate.leaseGeneration
     })),
     loadTask,
     handlers,
