@@ -26,7 +26,7 @@ function database(rows = []) {
 
 const validExpiredLease = {
   task_id: 12, agent_id: "technology_operator", status: "processing",
-  recovery_state: "ready", candidate_reason: "expired_lease", priority: 7,
+  recovery_state: "ready", lease_generation: 3, candidate_reason: "expired_lease", priority: 7,
   created_at: "2026-12-21T10:00:00.000Z", due_at: "2026-12-21T11:00:00.000Z"
 };
 
@@ -34,13 +34,13 @@ test("returns bounded minimal metadata for expired leases and due retries", asyn
   const rows = [
     {
       task_id: 7, agent_id: "system_observer", status: "processing",
-      recovery_state: "ready", candidate_reason: "expired_lease",
+      recovery_state: "ready", lease_generation: 4, candidate_reason: "expired_lease",
       priority: 8, created_at: "2026-12-21T10:00:00.000Z",
       due_at: "2026-12-21T11:59:00.000Z"
     },
     {
       task_id: 9, agent_id: "system_observer", status: "queued",
-      recovery_state: "retry_wait", candidate_reason: "retry_due",
+      recovery_state: "retry_wait", lease_generation: 2, candidate_reason: "retry_due",
       priority: 5, created_at: "2026-12-21T10:30:00.000Z",
       due_at: "2026-12-21T11:58:00.000Z"
     }
@@ -55,13 +55,17 @@ test("returns bounded minimal metadata for expired leases and due retries", asyn
   assert.equal(result.hasMore, false);
   assert.deepEqual(result.candidates.map(item => item.reason), ["expired_lease", "retry_due"]);
   assert.equal(result.candidates[0].taskId, 7);
+  assert.equal(result.candidates[0].leaseGeneration, 4);
+  assert.equal(result.candidates[1].leaseGeneration, 2);
   assert.equal("leaseToken" in result.candidates[0], false);
+  assert.equal("leaseGeneration" in result.candidates[0], true);
   assert.equal("inputData" in result.candidates[0], false);
   assert.equal("checkpoint" in result.candidates[0], false);
   assert.equal(h.calls.length, 1);
   assert.deepEqual(h.calls[0].values, [now, now, 6]);
   assert.match(h.calls[0].sql, /^SELECT /);
   assert.match(h.calls[0].sql, /status = 'processing' AND recovery_state = 'ready'/);
+  assert.match(h.calls[0].sql, /lease_generation/);
   assert.match(h.calls[0].sql, /status = 'queued' AND recovery_state = 'retry_wait'/);
   assert.match(h.calls[0].sql, /UNION ALL/);
   assert.match(h.calls[0].sql, /ORDER BY priority DESC, created_at ASC, task_id ASC LIMIT \\?/);
@@ -119,6 +123,16 @@ test("uses bounded look-ahead and rejects malformed candidate rows", async () =>
     scanDurableTaskRecoveryCandidates({ db: malformed.db, now }),
     /invalid data/
   );
+});
+
+test("rejects expired processing candidates without a positive lease generation", async () => {
+  for (const lease_generation of [0, -1, null, 1.5]) {
+    const h = database([{ ...validExpiredLease, lease_generation }]);
+    await assert.rejects(
+      scanDurableTaskRecoveryCandidates({ db: h.db, now }),
+      /invalid data/
+    );
+  }
 });
 
 test("rejects non-canonical or invalid due timestamps before returning recovery candidates", async () => {
