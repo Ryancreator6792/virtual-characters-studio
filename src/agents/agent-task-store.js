@@ -20,15 +20,53 @@ const TASK_SUMMARY_SQL = `
           )
         THEN 1
         WHEN status = 'processing'
-          AND started_at IS NOT NULL
-          AND datetime(started_at) <= datetime(
-            'now',
-            '-${PROCESSING_STALE_AFTER_MINUTES} minutes'
+          AND (
+            lease_expires_at IS NULL
+            OR datetime(lease_expires_at) <= datetime('now')
+            OR heartbeat_at IS NULL
+            OR datetime(heartbeat_at) <= datetime(
+              'now',
+              '-${PROCESSING_STALE_AFTER_MINUTES} minutes'
+            )
           )
         THEN 1
         ELSE 0
       END
     ) AS stale_tasks,
+    SUM(
+      CASE
+        WHEN status = 'processing'
+          AND lease_expires_at IS NOT NULL
+          AND datetime(lease_expires_at) <= datetime('now')
+        THEN 1 ELSE 0
+      END
+    ) AS expired_lease_tasks,
+    SUM(
+      CASE
+        WHEN status = 'processing'
+          AND (
+            lease_expires_at IS NULL
+            OR (
+              datetime(lease_expires_at) > datetime('now')
+              AND heartbeat_at IS NULL
+            )
+          )
+        THEN 1 ELSE 0
+      END
+    ) AS missing_lease_metadata_tasks,
+    SUM(
+      CASE
+        WHEN status = 'processing'
+          AND lease_expires_at IS NOT NULL
+          AND datetime(lease_expires_at) > datetime('now')
+          AND heartbeat_at IS NOT NULL
+          AND datetime(heartbeat_at) <= datetime(
+            'now',
+            '-${PROCESSING_STALE_AFTER_MINUTES} minutes'
+          )
+        THEN 1 ELSE 0
+      END
+    ) AS stale_heartbeat_tasks,
     MAX(created_at) AS latest_created_at,
     MAX(started_at) AS latest_started_at,
     MAX(completed_at) AS latest_completed_at
@@ -183,6 +221,9 @@ export async function getAgentTaskSummary({ db } = {}) {
     taskCount: normalizeCount(row.task_count),
     retriedTasks: normalizeCount(row.retried_tasks),
     staleTasks: normalizeCount(row.stale_tasks),
+    expiredLeaseTasks: normalizeCount(row.expired_lease_tasks),
+    missingLeaseMetadataTasks: normalizeCount(row.missing_lease_metadata_tasks),
+    staleHeartbeatTasks: normalizeCount(row.stale_heartbeat_tasks),
     latestCreatedAt: normalizeTimestamp(row.latest_created_at),
     latestStartedAt: normalizeTimestamp(row.latest_started_at),
     latestCompletedAt: normalizeTimestamp(row.latest_completed_at)
@@ -202,6 +243,18 @@ export async function getAgentTaskSummary({ db } = {}) {
     (sum, item) => sum + item.staleTasks,
     0
   );
+  const expiredLeaseTasks = statuses.reduce(
+    (sum, item) => sum + item.expiredLeaseTasks,
+    0
+  );
+  const missingLeaseMetadataTasks = statuses.reduce(
+    (sum, item) => sum + item.missingLeaseMetadataTasks,
+    0
+  );
+  const staleHeartbeatTasks = statuses.reduce(
+    (sum, item) => sum + item.staleHeartbeatTasks,
+    0
+  );
 
   function latestTimestamp(field) {
     return statuses
@@ -215,6 +268,9 @@ export async function getAgentTaskSummary({ db } = {}) {
     totalTasks,
     retriedTasks,
     staleTasks,
+    expiredLeaseTasks,
+    missingLeaseMetadataTasks,
+    staleHeartbeatTasks,
     thresholds: {
       queuedHours: QUEUED_STALE_AFTER_HOURS,
       processingMinutes: PROCESSING_STALE_AFTER_MINUTES
