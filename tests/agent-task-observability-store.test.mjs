@@ -191,3 +191,42 @@ test("counts tasks without a usable agent role separately from agent performance
   assert.equal(result.performanceSummary.agentCount, 1);
   assert.equal(result.performanceSummary.totals.totalTasks, 1);
 });
+
+
+test("reports registered lease capacity from unexpired processing leases", async () => {
+  const { db, queries } = database([
+    {
+      status: "processing",
+      agent_id: "scriptwriter",
+      task_count: 2,
+      retried_tasks: 0,
+      stale_tasks: 0,
+      active_lease_count: 2,
+      latest_created_at: "2027-01-02 10:00:00",
+      latest_started_at: "2027-01-02 10:01:00",
+      latest_completed_at: null,
+      completed_tasks: 0,
+      failed_tasks: 0,
+      queued_tasks: 0,
+      processing_tasks: 2,
+      duration_total_seconds: 0,
+      duration_sample_count: 0
+    }
+  ]);
+
+  const result = await getAgentTaskObservabilitySummary({ db });
+  const capacity = result.capacitySummary;
+  const scriptwriter = capacity.agents.find(agent => agent.agentId === "scriptwriter");
+
+  assert.match(queries[0], /lease_expires_at/i);
+  assert.match(queries[0], /datetime\(lease_expires_at\) > datetime\('now'\)/i);
+  assert.ok(capacity.agentCount > 0);
+  assert.ok(scriptwriter);
+  assert.equal(scriptwriter.maxConcurrentTasks, 1);
+  assert.equal(scriptwriter.activeLeases, 2);
+  assert.equal(scriptwriter.availableSlots, 0);
+  assert.equal(scriptwriter.atCapacity, true);
+  assert.equal(scriptwriter.capacityExceeded, true);
+  assert.equal(capacity.capacityExceededAgentCount, 1);
+  assert.equal(capacity.activeLeaseCount, 2);
+});
