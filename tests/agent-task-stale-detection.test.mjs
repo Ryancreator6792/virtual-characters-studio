@@ -100,12 +100,22 @@ test("uses the 30-minute processing task threshold", async () => {
 
   assert.match(
     queries[0],
-    /started_at IS NOT NULL/
+    /lease_expires_at IS NULL/
   );
 
   assert.match(
     queries[0],
-    /datetime\(started_at\)/
+    /datetime\(lease_expires_at\) <= datetime\('now'\)/
+  );
+
+  assert.match(
+    queries[0],
+    /heartbeat_at IS NULL/
+  );
+
+  assert.match(
+    queries[0],
+    /datetime\(heartbeat_at\)/
   );
 
   assert.match(
@@ -288,3 +298,34 @@ console.log("Agent Task Stale Detection tests passed.");
 console.log("Queued threshold: 24 hours.");
 console.log("Processing threshold: 30 minutes.");
 console.log("Observer remains read-only and requires human review.");
+
+
+test("aggregates lease-health stale reasons in the task summary", async () => {
+  const { db, queries } = createDatabase([
+    {
+      status: "processing",
+      task_count: 5,
+      retried_tasks: 0,
+      stale_tasks: 3,
+      expired_lease_tasks: 1,
+      missing_lease_metadata_tasks: 1,
+      stale_heartbeat_tasks: 1,
+      latest_created_at: "2027-01-02 09:00:00",
+      latest_started_at: "2027-01-02 09:01:00",
+      latest_completed_at: null
+    }
+  ]);
+
+  const summary = await getAgentTaskSummary({ db });
+
+  assert.match(queries[0], /expired_lease_tasks/i);
+  assert.match(queries[0], /missing_lease_metadata_tasks/i);
+  assert.match(queries[0], /stale_heartbeat_tasks/i);
+  assert.equal(summary.staleTasks, 3);
+  assert.equal(summary.expiredLeaseTasks, 1);
+  assert.equal(summary.missingLeaseMetadataTasks, 1);
+  assert.equal(summary.staleHeartbeatTasks, 1);
+  assert.equal(summary.statuses[0].expiredLeaseTasks, 1);
+  assert.equal(summary.statuses[0].missingLeaseMetadataTasks, 1);
+  assert.equal(summary.statuses[0].staleHeartbeatTasks, 1);
+});
