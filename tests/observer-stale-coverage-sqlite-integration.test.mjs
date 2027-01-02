@@ -60,6 +60,8 @@ test("System Observer preserves complete stale totals when SQLite detail output 
       1,
       createdAt,
       null,
+      null,
+      null,
       null
     );
   }
@@ -84,7 +86,9 @@ test("System Observer preserves complete stale totals when SQLite detail output 
     1,
     "2020-01-01 00:00:00",
     "2020-01-01 00:01:00",
-    "2020-01-01 00:02:00"
+    "2020-01-01 00:02:00",
+    null,
+    null
   );
 
   let aiCalls = 0;
