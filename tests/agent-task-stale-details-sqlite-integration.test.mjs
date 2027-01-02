@@ -15,6 +15,7 @@ function createD1CompatibleDatabase() {
       agent_role TEXT NOT NULL,
       task_type TEXT NOT NULL,
       status TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       started_at TEXT,
       lease_expires_at TEXT,
