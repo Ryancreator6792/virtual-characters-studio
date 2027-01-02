@@ -230,3 +230,56 @@ test("reports registered lease capacity from unexpired processing leases", async
   assert.equal(capacity.capacityExceededAgentCount, 1);
   assert.equal(capacity.activeLeaseCount, 2);
 });
+
+
+test("includes active leases for unregistered agents in the global capacity totals", async () => {
+  const { db } = database([
+    {
+      status: "processing",
+      agent_id: "scriptwriter",
+      task_count: 1,
+      retried_tasks: 0,
+      stale_tasks: 0,
+      active_lease_count: 1,
+      latest_created_at: "2027-01-02 10:00:00",
+      latest_started_at: "2027-01-02 10:01:00",
+      latest_completed_at: null,
+      completed_tasks: 0,
+      failed_tasks: 0,
+      queued_tasks: 0,
+      processing_tasks: 1,
+      duration_total_seconds: 0,
+      duration_sample_count: 0
+    },
+    {
+      status: "processing",
+      agent_id: "retired_or_unknown_agent",
+      task_count: 2,
+      retried_tasks: 0,
+      stale_tasks: 0,
+      active_lease_count: 2,
+      latest_created_at: "2027-01-02 10:02:00",
+      latest_started_at: "2027-01-02 10:03:00",
+      latest_completed_at: null,
+      completed_tasks: 0,
+      failed_tasks: 0,
+      queued_tasks: 0,
+      processing_tasks: 2,
+      duration_total_seconds: 0,
+      duration_sample_count: 0
+    }
+  ]);
+
+  const result = await getAgentTaskObservabilitySummary({ db });
+  const capacity = result.capacitySummary;
+
+  assert.equal(capacity.registeredActiveLeaseCount, 1);
+  assert.equal(capacity.unmanagedActiveLeaseCount, 2);
+  assert.equal(capacity.activeLeaseCount, 3);
+  assert.equal(capacity.unmanagedAgentCount, 1);
+  assert.deepEqual(capacity.unmanagedAgents, [{
+    agentId: "retired_or_unknown_agent",
+    activeLeases: 2,
+    registryStatus: "unregistered"
+  }]);
+});
