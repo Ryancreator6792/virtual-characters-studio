@@ -15,7 +15,9 @@ function createD1CompatibleDatabase() {
       task_type TEXT NOT NULL,
       status TEXT NOT NULL,
       created_at TEXT NOT NULL,
-      started_at TEXT
+      started_at TEXT,
+      lease_expires_at TEXT,
+      heartbeat_at TEXT
     );
   `);
 
