@@ -42,6 +42,7 @@ function createDatabase(seed = {}) {
     checkpoint_json: null,
     ...seed
   }]]);
+  for (const row of seed.otherTasks ?? []) rows.set(row.id, { ...row });
 
   const db = {
     prepare(sql) {
@@ -76,13 +77,20 @@ function createDatabase(seed = {}) {
             return { meta: { changes: 1 } };
           }
           if (normalized.includes("SET status = 'processing'")) {
-            const [startedAt, token, expiresAt, heartbeatAt, taskId, agentId, now, maxAttempts] = values;
+            const [startedAt, token, expiresAt, heartbeatAt, taskId, agentId, now, maxAttempts,
+              capacityAgentId, capacityNow, maxConcurrentTasks] = values;
+            const activeCount = [...rows.values()].filter(row =>
+              row.agent_role === capacityAgentId &&
+              row.status === "processing" &&
+              row.lease_expires_at > capacityNow
+            ).length;
             if (
               task.id !== taskId || task.agent_role !== agentId ||
               task.status !== "queued" ||
               !["ready", "retry_wait"].includes(task.recovery_state) ||
               (task.next_attempt_at && task.next_attempt_at > now) ||
-              task.attempts >= maxAttempts
+              task.attempts >= maxAttempts ||
+              activeCount >= maxConcurrentTasks
             ) return { meta: { changes: 0 } };
             Object.assign(task, {
               status: "processing", started_at: startedAt, attempts: task.attempts + 1,
@@ -908,4 +916,47 @@ test("expired recovery treats any dispatched unknown effect as reconciliation-re
   assert.equal(result.sideEffectOutcome, "unknown");
   assert.equal(result.unresolvedEffectCount, 1);
   assert.equal(result.decision, "awaiting_reconciliation");
+});
+
+
+test("per-agent concurrent lease capacity blocks claims while an active lease exists", async () => {
+  const { db, rows } = createDatabase({
+    otherTasks: [{
+      id: 2,
+      agent_role: "scriptwriter",
+      status: "processing",
+      lease_expires_at: new Date(fixedNow + 30000).toISOString()
+    }]
+  });
+  const result = await claim(db);
+  assert.equal(result.claimed, false);
+  assert.equal(rows.get(1).status, "queued");
+  assert.equal(rows.get(1).lease_token, null);
+});
+
+test("expired leases do not consume per-agent concurrent capacity", async () => {
+  const { db, rows } = createDatabase({
+    otherTasks: [{
+      id: 2,
+      agent_role: "scriptwriter",
+      status: "processing",
+      lease_expires_at: new Date(fixedNow - 1).toISOString()
+    }]
+  });
+  const result = await claim(db);
+  assert.equal(result.claimed, true);
+  assert.equal(rows.get(1).status, "processing");
+});
+
+test("leases owned by another agent do not consume this agent capacity", async () => {
+  const { db } = createDatabase({
+    otherTasks: [{
+      id: 2,
+      agent_role: "creative_director",
+      status: "processing",
+      lease_expires_at: new Date(fixedNow + 30000).toISOString()
+    }]
+  });
+  const result = await claim(db);
+  assert.equal(result.claimed, true);
 });
