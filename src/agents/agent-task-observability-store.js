@@ -1,3 +1,5 @@
+import { listAgents } from "./agent-registry.js";
+
 const QUEUED_STALE_AFTER_HOURS = 24;
 const PROCESSING_STALE_AFTER_MINUTES = 30;
 const PERFORMANCE_RESULT_LIMIT = 100;
@@ -8,6 +10,15 @@ const OBSERVABILITY_SQL = `
     agent_role AS agent_id,
     COUNT(*) AS task_count,
     SUM(CASE WHEN attempts > 1 THEN 1 ELSE 0 END) AS retried_tasks,
+    SUM(
+      CASE
+        WHEN status = 'processing'
+          AND lease_expires_at IS NOT NULL
+          AND datetime(lease_expires_at) > datetime('now')
+        THEN 1
+        ELSE 0
+      END
+    ) AS active_lease_count,
     SUM(
       CASE
         WHEN status = 'queued'
@@ -148,6 +159,7 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
       failedTasks: 0,
       queuedTasks: 0,
       processingTasks: 0,
+      activeLeaseCount: 0,
       retriedTasks: 0,
       staleTasks: 0,
       durationTotalSeconds: 0,
@@ -161,6 +173,7 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
     agent.failedTasks += count(row.failed_tasks);
     agent.queuedTasks += count(row.queued_tasks);
     agent.processingTasks += count(row.processing_tasks);
+    agent.activeLeaseCount += count(row.active_lease_count);
     agent.retriedTasks += retriedTasks;
     agent.staleTasks += staleTasks;
     agent.durationTotalSeconds += Number(row.duration_total_seconds ?? 0) || 0;
@@ -235,8 +248,35 @@ export async function getAgentTaskObservabilitySummary({ db } = {}) {
       };
     });
 
+  const capacityAgents = listAgents({ enabledOnly: true }).map(agent => {
+    const activeLeases = count(agentMap.get(agent.id)?.activeLeaseCount);
+    const maxConcurrentTasks = count(agent.maxConcurrentTasks);
+    return {
+      agentId: agent.id,
+      maxConcurrentTasks,
+      activeLeases,
+      availableSlots: Math.max(0, maxConcurrentTasks - activeLeases),
+      utilizationBasisPoints: maxConcurrentTasks > 0
+        ? Math.round((activeLeases / maxConcurrentTasks) * 10000)
+        : null,
+      atCapacity: maxConcurrentTasks > 0 && activeLeases >= maxConcurrentTasks,
+      capacityExceeded: maxConcurrentTasks > 0 && activeLeases > maxConcurrentTasks
+    };
+  });
+
+  const capacitySummary = {
+    generatedAt: new Date().toISOString(),
+    agentCount: capacityAgents.length,
+    activeLeaseCount: capacityAgents.reduce((sum, agent) => sum + agent.activeLeases, 0),
+    configuredCapacity: capacityAgents.reduce((sum, agent) => sum + agent.maxConcurrentTasks, 0),
+    atCapacityAgentCount: capacityAgents.filter(agent => agent.atCapacity).length,
+    capacityExceededAgentCount: capacityAgents.filter(agent => agent.capacityExceeded).length,
+    agents: capacityAgents
+  };
+
   return {
     taskSummary,
+    capacitySummary,
     performanceSummary: {
       generatedAt: new Date().toISOString(),
       agentCount: allAgents.length,
