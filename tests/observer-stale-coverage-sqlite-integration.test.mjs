@@ -16,7 +16,8 @@ function createD1CompatibleDatabase() {
       created_at TEXT NOT NULL,
       started_at TEXT,
       completed_at TEXT,
-      lease_expires_at TEXT
+      lease_expires_at TEXT,
+      heartbeat_at TEXT
     );
   `);
 
@@ -42,8 +43,8 @@ test("System Observer preserves complete stale totals when SQLite detail output 
   const { db, sqlite } = createD1CompatibleDatabase();
   const insert = sqlite.prepare(`
     INSERT INTO agent_tasks
-      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at, lease_expires_at, heartbeat_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   for (let id = 1; id <= 73; id += 1) {
@@ -59,6 +60,8 @@ test("System Observer preserves complete stale totals when SQLite detail output 
       1,
       createdAt,
       null,
+      null,
+      null,
       null
     );
   }
@@ -71,6 +74,8 @@ test("System Observer preserves complete stale totals when SQLite detail output 
     1,
     "2099-01-01 00:00:00",
     null,
+    null,
+    null,
     null
   );
   insert.run(
@@ -81,7 +86,9 @@ test("System Observer preserves complete stale totals when SQLite detail output 
     1,
     "2020-01-01 00:00:00",
     "2020-01-01 00:01:00",
-    "2020-01-01 00:02:00"
+    "2020-01-01 00:02:00",
+    null,
+    null
   );
 
   let aiCalls = 0;
@@ -134,8 +141,8 @@ test("System Observer counts queued and processing stale tasks independently in 
   const { db, sqlite } = createD1CompatibleDatabase();
   const insert = sqlite.prepare(`
     INSERT INTO agent_tasks
-      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at, lease_expires_at, heartbeat_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   for (let id = 1; id <= 73; id += 1) {
@@ -152,7 +159,9 @@ test("System Observer counts queued and processing stale tasks independently in 
       1,
       createdAt,
       startedAt,
-      null
+      null,
+      queued ? null : "2099-01-01 00:00:00",
+      queued ? null : "2020-01-01 00:00:00"
     );
   }
 
@@ -174,7 +183,9 @@ test("System Observer counts queued and processing stale tasks independently in 
     1,
     "2026-12-24 00:00:00",
     "2099-01-01 00:00:00",
-    null
+    null,
+    "2099-01-01 00:00:00",
+    "2099-01-01 00:00:00"
   );
 
   const report = await runObserverChecks({
@@ -218,16 +229,17 @@ test("System Observer applies stale thresholds consistently with safe SQLite tim
   `).get();
   const insert = sqlite.prepare(`
     INSERT INTO agent_tasks
-      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
-    VALUES (?, ?, ?, ?, 1, ?, ?, NULL)
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at, lease_expires_at, heartbeat_at)
+    VALUES (?, ?, ?, ?, 1, ?, ?, NULL, ?, ?)
   `);
 
-  insert.run(1, "scriptwriter", "queued_exact", "queued", boundaries.queued_exact, null);
-  insert.run(2, "scriptwriter", "queued_newer", "queued", boundaries.queued_newer, null);
-  insert.run(3, "scriptwriter", "queued_older", "queued", boundaries.queued_older, null);
-  insert.run(4, "production_manager", "processing_exact", "processing", boundaries.processing_newer, boundaries.processing_exact);
-  insert.run(5, "production_manager", "processing_newer", "processing", boundaries.processing_newer, boundaries.processing_newer);
-  insert.run(6, "production_manager", "processing_older", "processing", boundaries.processing_newer, boundaries.processing_older);
+  const futureLease = "2099-01-01 00:00:00";
+  insert.run(1, "scriptwriter", "queued_exact", "queued", boundaries.queued_exact, null, null, null);
+  insert.run(2, "scriptwriter", "queued_newer", "queued", boundaries.queued_newer, null, null, null);
+  insert.run(3, "scriptwriter", "queued_older", "queued", boundaries.queued_older, null, null, null);
+  insert.run(4, "production_manager", "processing_exact", "processing", boundaries.processing_newer, boundaries.processing_exact, futureLease, "2020-01-01 00:00:00");
+  insert.run(5, "production_manager", "processing_newer", "processing", boundaries.processing_newer, boundaries.processing_newer, futureLease, boundaries.processing_newer);
+  insert.run(6, "production_manager", "processing_older", "processing", boundaries.processing_newer, boundaries.processing_older, futureLease, "2020-01-01 00:00:00");
 
   const report = await runObserverChecks({
     env: {
@@ -261,15 +273,17 @@ test("System Observer excludes invalid timestamps and processing tasks without a
   const { db, sqlite } = createD1CompatibleDatabase();
   const insert = sqlite.prepare(`
     INSERT INTO agent_tasks
-      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
-    VALUES (?, ?, ?, ?, 1, ?, ?, NULL)
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at, lease_expires_at, heartbeat_at)
+    VALUES (?, ?, ?, ?, 1, ?, ?, NULL, ?, ?)
   `);
 
-  insert.run(1, "scriptwriter", "invalid_queued_date", "queued", "not-a-date", null);
-  insert.run(2, "production_manager", "missing_processing_start", "processing", "2020-01-01 00:00:00", null);
-  insert.run(3, "production_manager", "invalid_processing_start", "processing", "2020-01-01 00:00:00", "not-a-date");
-  insert.run(4, "scriptwriter", "valid_stale_queued", "queued", "2020-01-01 00:00:00", null);
-  insert.run(5, "production_manager", "valid_stale_processing", "processing", "2020-01-01 00:00:00", "2020-01-01 00:00:00");
+  const futureLease = "2099-01-01 00:00:00";
+  const freshHeartbeat = "2099-01-01 00:00:00";
+  insert.run(1, "scriptwriter", "invalid_queued_date", "queued", "not-a-date", null, null, null);
+  insert.run(2, "production_manager", "missing_processing_start", "processing", "2020-01-01 00:00:00", null, futureLease, freshHeartbeat);
+  insert.run(3, "production_manager", "invalid_processing_start", "processing", "2020-01-01 00:00:00", "not-a-date", futureLease, freshHeartbeat);
+  insert.run(4, "scriptwriter", "valid_stale_queued", "queued", "2020-01-01 00:00:00", null, null, null);
+  insert.run(5, "production_manager", "valid_stale_processing", "processing", "2020-01-01 00:00:00", "2020-01-01 00:00:00", futureLease, "2020-01-01 00:00:00");
 
   const report = await runObserverChecks({
     env: {

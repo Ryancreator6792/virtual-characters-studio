@@ -161,6 +161,43 @@ test("rejects missing databases and malformed query results", async () => {
   );
 });
 
+test("classifies stale processing tasks from lease expiry and heartbeat health", async () => {
+  const { db, queries } = database([
+    {
+      status: "processing", agent_id: "scriptwriter", task_count: 4,
+      retried_tasks: 0, stale_tasks: 3,
+      expired_lease_tasks: 1,
+      missing_lease_metadata_tasks: 1,
+      stale_heartbeat_tasks: 1,
+      latest_created_at: "2027-01-02 09:00:00",
+      latest_started_at: "2027-01-02 09:01:00",
+      latest_completed_at: null,
+      completed_tasks: 0, failed_tasks: 0, queued_tasks: 0, processing_tasks: 4,
+      active_lease_count: 1,
+      duration_total_seconds: 0, duration_sample_count: 0
+    }
+  ]);
+
+  const result = await getAgentTaskObservabilitySummary({ db });
+  const status = result.taskSummary.statuses.find(item => item.status === "processing");
+  const agent = result.performanceSummary.agents.find(item => item.agentId === "scriptwriter");
+
+  assert.match(queries[0], /lease_expires_at IS NULL/i);
+  assert.match(queries[0], /datetime\(lease_expires_at\) <= datetime\('now'\)/i);
+  assert.match(queries[0], /heartbeat_at IS NULL/i);
+  assert.match(queries[0], /stale_heartbeat_tasks/i);
+  assert.equal(result.taskSummary.staleTasks, 3);
+  assert.equal(result.taskSummary.expiredLeaseTasks, 1);
+  assert.equal(result.taskSummary.missingLeaseMetadataTasks, 1);
+  assert.equal(result.taskSummary.staleHeartbeatTasks, 1);
+  assert.equal(status.expiredLeaseTasks, 1);
+  assert.equal(status.missingLeaseMetadataTasks, 1);
+  assert.equal(status.staleHeartbeatTasks, 1);
+  assert.equal(agent.expiredLeaseTasks, 1);
+  assert.equal(agent.missingLeaseMetadataTasks, 1);
+  assert.equal(agent.staleHeartbeatTasks, 1);
+});
+
 console.log("Consolidated Agent Task Observability tests passed.");
 
 
