@@ -92,10 +92,17 @@ export async function coordinateDurableTaskRecoveryBatch({
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
       throw new Error("Each recovery candidate must be an object.");
     }
-    return {
+    const normalizedCandidate = {
       taskId: positiveTaskId(candidate.taskId),
       agentId: requiredAgentId(candidate.agentId)
     };
+    if (candidate.leaseGeneration !== undefined) {
+      if (!Number.isSafeInteger(candidate.leaseGeneration) || candidate.leaseGeneration < 0) {
+        throw new Error("candidate leaseGeneration must be a non-negative integer.");
+      }
+      normalizedCandidate.leaseGeneration = candidate.leaseGeneration;
+    }
+    return normalizedCandidate;
   });
   const seen = new Set();
   for (const candidate of normalized) {
@@ -115,6 +122,11 @@ export async function coordinateDurableTaskRecoveryBatch({
     }
     if (task.id !== candidate.taskId || task.agentId !== candidate.agentId) {
       snapshots.push({ ...candidate, task, preflightReason: "task_identity_mismatch" });
+      continue;
+    }
+    if (candidate.leaseGeneration !== undefined &&
+        task.leaseGeneration !== candidate.leaseGeneration) {
+      snapshots.push({ ...candidate, task, preflightReason: "lease_generation_changed" });
       continue;
     }
     snapshots.push({ ...candidate, task, preflightReason: null });
