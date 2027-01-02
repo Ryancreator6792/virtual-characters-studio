@@ -278,3 +278,13 @@ test("unknown agents cannot execute tasks", () => {
 console.log("Agent Registry security tests passed.");
 console.log("System Observer read-only security tests passed.");
 console.log("No AI provider or paid service was activated.");
+
+test("every registered agent has a bounded positive concurrent task capacity", () => {
+  const agents = listAgents();
+  assert.ok(agents.length > 0);
+  for (const agent of agents) {
+    assert.equal(Number.isSafeInteger(agent.maxConcurrentTasks), true);
+    assert.ok(agent.maxConcurrentTasks >= 1);
+    assert.ok(agent.maxConcurrentTasks <= 10);
+  }
+});
