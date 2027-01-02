@@ -185,3 +185,70 @@ test("rejects malformed task shapes, duplicate dependencies, and invalid retry l
     tasks: [{ id: "one", capability: "error_detection", maxAttempts: 0 }]
   }), /maxAttempts/);
 });
+
+
+test("blocks dependent tasks when a prerequisite is blocked", () => {
+  const plan = createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [
+      { id: "missing-capability", capability: "unregistered_capability" },
+      {
+        id: "dependent",
+        capability: "error_detection",
+        dependencies: ["missing-capability"],
+        executionContract: {
+          requiredTool: "logs_read",
+          requiredPermission: "read_logs",
+          autonomyClass: "read_only"
+        }
+      },
+      {
+        id: "downstream",
+        capability: "error_detection",
+        dependencies: ["dependent"],
+        executionContract: {
+          requiredTool: "logs_read",
+          requiredPermission: "read_logs",
+          autonomyClass: "read_only"
+        }
+      }
+    ]
+  });
+  const dependent = plan.tasks.find(task => task.taskId === "dependent");
+  const downstream = plan.tasks.find(task => task.taskId === "downstream");
+  assert.equal(dependent.status, "blocked");
+  assert.equal(dependent.assignedAgentId, null);
+  assert.equal(dependent.reason, "dependency_not_ready");
+  assert.equal(downstream.status, "blocked");
+  assert.equal(downstream.assignedAgentId, null);
+  assert.equal(downstream.reason, "dependency_not_ready");
+});
+
+test("blocks dependent tasks when a prerequisite requires owner approval", () => {
+  const plan = createAgentOrchestrationPlan({
+    ...BASE,
+    tasks: [
+      {
+        id: "publish",
+        capability: "campaign_planning",
+        action: "external_publish"
+      },
+      {
+        id: "prepare-followup",
+        capability: "script_writing",
+        dependencies: ["publish"],
+        executionContract: {
+          requiredTool: "content_draft",
+          requiredPermission: "create_draft",
+          autonomyClass: "draft_only"
+        }
+      }
+    ]
+  });
+  const publish = plan.tasks.find(task => task.taskId === "publish");
+  const followup = plan.tasks.find(task => task.taskId === "prepare-followup");
+  assert.equal(publish.status, "owner_approval_required");
+  assert.equal(followup.status, "blocked");
+  assert.equal(followup.assignedAgentId, null);
+  assert.equal(followup.reason, "dependency_not_ready");
+});
