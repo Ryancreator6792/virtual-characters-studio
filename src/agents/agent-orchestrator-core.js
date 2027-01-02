@@ -240,8 +240,10 @@ export function createAgentOrchestrationPlan({
     const task = tasksById.get(id);
     const restricted = task.action !== null && RESTRICTED_ACTIONS.has(task.action);
     const agent = chooseAgent(task.capability, agents, loads, task.executionContract);
-    const dependenciesReady = task.dependencies.every(dependency => planned.has(dependency));
-    const assignment = agent && !restricted ? agent.id : null;
+    const dependenciesReady = task.dependencies.every(
+      dependency => planned.get(dependency)?.status === "planned"
+    );
+    const assignment = agent && !restricted && dependenciesReady ? agent.id : null;
     if (assignment) loads.set(assignment, (loads.get(assignment) ?? 0) + 1);
     planned.set(id, {
       taskId: id,
@@ -249,14 +251,16 @@ export function createAgentOrchestrationPlan({
       dependencies: [...task.dependencies],
       filePaths: [...task.filePaths],
       assignedAgentId: assignment,
-      status: restricted ? "owner_approval_required" : agent ? "planned" : "blocked",
+      status: restricted ? "owner_approval_required" : dependenciesReady && agent ? "planned" : "blocked",
       reason: restricted
         ? "restricted_action_requires_owner_approval"
-        : agent
-          ? dependenciesReady ? "eligible_agent_selected" : "dependency_not_planned"
-          : task.executionContract
-            ? "no_enabled_agent_matches_execution_contract"
-            : "explicit_execution_contract_required",
+        : !dependenciesReady
+          ? "dependency_not_ready"
+          : agent
+            ? "eligible_agent_selected"
+            : task.executionContract
+              ? "no_enabled_agent_matches_execution_contract"
+              : "explicit_execution_contract_required",
       estimatedCostUnits: task.estimatedCostUnits,
       maxAttempts: task.maxAttempts,
       requiresOwnerApproval: restricted,
