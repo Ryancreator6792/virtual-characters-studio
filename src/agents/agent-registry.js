@@ -208,7 +208,7 @@ const AGENTS = [
 
 const AGENT_MAP = new Map(AGENTS.map(agent => [agent.id, agent]));
 
-export const AGENT_REGISTRY_VERSION = "1.1.0";
+export const AGENT_REGISTRY_VERSION = "1.2.0";
 
 function copyAgent(agent) {
   if (!agent) return null;
