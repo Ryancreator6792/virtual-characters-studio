@@ -82,7 +82,7 @@ test("server-side opt-in dispatches allowlisted observer task through durable ex
 
     assert.equal(result.executed, true);
     assert.equal(result.task.status, "completed");
-    assert.equal(result.task.outputData.registryVersion, "1.1.0");
+    assert.equal(result.task.outputData.registryVersion, "1.2.0");
     assert.equal(result.task.outputData.totalAgents, 11);
     assert.equal(db.legacyClaimWrites, 0);
 

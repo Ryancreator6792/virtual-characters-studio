@@ -209,9 +209,17 @@ export async function claimAgentTaskWithLease({
       AND recovery_state IN ('ready', 'retry_wait')
       AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
       AND attempts < ?
+      AND (
+        SELECT COUNT(*)
+        FROM agent_tasks AS active_task
+        WHERE active_task.agent_role = ?
+          AND active_task.status = 'processing'
+          AND active_task.lease_expires_at > ?
+      ) < ?
   `).bind(
     nowIso, leaseToken, expiresAt, nowIso,
-    id, safeAgentId, nowIso, agent.maxRetries + 1
+    id, safeAgentId, nowIso, agent.maxRetries + 1,
+    safeAgentId, nowIso, agent.maxConcurrentTasks
   ).run();
 
   if (!assertChanged(result)) {

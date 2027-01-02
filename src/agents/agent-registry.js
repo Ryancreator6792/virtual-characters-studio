@@ -15,6 +15,7 @@ const AGENTS = [
     allowedTools: ["project_read", "character_read", "content_draft"],
     permissions: ["read_project", "read_character", "create_draft"],
     approvalRequiredFor: ["publish", "spend_money", "delete_data"],
+    maxConcurrentTasks: 1,
     maxRetries: 2,
     autonomy: "draft_only",
     enabled: true
@@ -28,6 +29,7 @@ const AGENTS = [
     allowedTools: ["project_read", "character_read", "content_draft"],
     permissions: ["read_project", "read_character", "create_draft"],
     approvalRequiredFor: ["publish", "spend_money", "delete_data"],
+    maxConcurrentTasks: 1,
     maxRetries: 2,
     autonomy: "draft_only",
     enabled: true
@@ -41,6 +43,7 @@ const AGENTS = [
     allowedTools: ["project_read", "task_create", "task_read"],
     permissions: ["read_project", "create_task", "read_task"],
     approvalRequiredFor: ["spend_money", "publish", "delete_data"],
+    maxConcurrentTasks: 1,
     maxRetries: 3,
     autonomy: "bounded_execution",
     enabled: true
@@ -54,6 +57,7 @@ const AGENTS = [
     allowedTools: ["project_read", "character_read", "content_draft"],
     permissions: ["read_project", "read_character", "create_draft"],
     approvalRequiredFor: ["paid_generation", "publish", "delete_data"],
+    maxConcurrentTasks: 1,
     maxRetries: 2,
     autonomy: "draft_only",
     enabled: true
@@ -67,6 +71,7 @@ const AGENTS = [
     allowedTools: ["project_read", "content_read", "content_draft"],
     permissions: ["read_project", "read_content", "create_draft"],
     approvalRequiredFor: ["publish", "spend_money", "delete_data"],
+    maxConcurrentTasks: 1,
     maxRetries: 2,
     autonomy: "draft_only",
     enabled: true
@@ -80,6 +85,7 @@ const AGENTS = [
     allowedTools: ["project_read", "content_read", "task_read", "review_record"],
     permissions: ["read_project", "read_content", "read_task", "record_review"],
     approvalRequiredFor: ["publish", "spend_money", "delete_data"],
+    maxConcurrentTasks: 1,
     maxRetries: 1,
     autonomy: "review_only",
     enabled: true
@@ -93,6 +99,7 @@ const AGENTS = [
     allowedTools: ["project_read", "content_read", "content_draft", "analytics_read"],
     permissions: ["read_project", "read_content", "create_draft", "read_analytics"],
     approvalRequiredFor: ["paid_advertising", "publish", "spend_money"],
+    maxConcurrentTasks: 1,
     maxRetries: 2,
     autonomy: "draft_only",
     enabled: true
@@ -106,6 +113,7 @@ const AGENTS = [
     allowedTools: ["project_read", "content_read", "publishing_read"],
     permissions: ["read_project", "read_content", "read_publishing"],
     approvalRequiredFor: ["publish", "connect_social_account", "delete_data"],
+    maxConcurrentTasks: 1,
     maxRetries: 2,
     autonomy: "approval_gated",
     enabled: true
@@ -119,6 +127,7 @@ const AGENTS = [
     allowedTools: ["budget_read", "usage_read", "revenue_read"],
     permissions: ["read_budget", "read_usage", "read_revenue"],
     approvalRequiredFor: ["change_budget", "purchase_credits", "transfer_funds", "withdraw_funds"],
+    maxConcurrentTasks: 1,
     maxRetries: 1,
     autonomy: "read_only",
     enabled: true
@@ -132,6 +141,7 @@ const AGENTS = [
     allowedTools: ["health_read", "logs_read", "task_read"],
     permissions: ["read_health", "read_logs", "read_task"],
     approvalRequiredFor: ["deploy_code", "change_secrets", "delete_data", "change_infrastructure"],
+    maxConcurrentTasks: 1,
     maxRetries: 1,
     autonomy: "read_only",
     enabled: true
@@ -189,6 +199,7 @@ const AGENTS = [
       "withdraw_funds",
       "publish"
     ],
+    maxConcurrentTasks: 1,
     maxRetries: 1,
     autonomy: "read_only",
     enabled: true
@@ -197,7 +208,7 @@ const AGENTS = [
 
 const AGENT_MAP = new Map(AGENTS.map(agent => [agent.id, agent]));
 
-export const AGENT_REGISTRY_VERSION = "1.1.0";
+export const AGENT_REGISTRY_VERSION = "1.2.0";
 
 function copyAgent(agent) {
   if (!agent) return null;

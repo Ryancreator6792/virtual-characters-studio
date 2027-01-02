@@ -194,7 +194,7 @@ test("executes an authorized agent registry snapshot", async () => {
   assert.equal(result.task.status, "completed");
   assert.equal(
     result.task.outputData.registryVersion,
-    "1.1.0"
+    "1.2.0"
   );
   assert.equal(
     result.task.outputData.totalAgents,
