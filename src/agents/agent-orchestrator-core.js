@@ -271,12 +271,29 @@ export function createAgentOrchestrationPlan({
     deadlineAt: new Date(deadline).toISOString(),
     budgetUnits: safeBudget,
     totalEstimatedCostUnits,
+    budget: {
+      limitUnits: safeBudget,
+      estimatedAllocationUnits: totalEstimatedCostUnits,
+      remainingUnits: safeBudget - totalEstimatedCostUnits,
+      utilizationBasisPoints: safeBudget === 0
+        ? 0
+        : Math.round(totalEstimatedCostUnits * 10000 / safeBudget),
+      taskAllocations: orderedIds.map(id => ({
+        taskId: id,
+        estimatedCostUnits: tasksById.get(id).estimatedCostUnits,
+        allocationShareBasisPoints: totalEstimatedCostUnits === 0
+          ? 0
+          : Math.round(tasksById.get(id).estimatedCostUnits * 10000 / totalEstimatedCostUnits)
+      })),
+      reservationApplied: false
+    },
     policy: {
       deterministicPlanning: true,
       automaticExecution: false,
       automaticAssignment: false,
       externalProviderCalls: false,
-      ownerApprovalRequiredForRestrictedActions: true
+      ownerApprovalRequiredForRestrictedActions: true,
+      budgetAccountingOnly: true
     },
     summary: {
       taskCount: normalized.length,
