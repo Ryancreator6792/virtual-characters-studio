@@ -661,3 +661,48 @@ test("System Observer flags tasks with blank agent roles and preserves queue tot
   assert.deepEqual(report.actionsTaken, []);
   sqlite.close();
 });
+
+
+test("System Observer stale details match lease-health aggregates and expose safe recovery evidence", async () => {
+  const { db, sqlite } = createD1CompatibleDatabase();
+  const insert = sqlite.prepare(`
+    INSERT INTO agent_tasks
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at, lease_expires_at, heartbeat_at)
+    VALUES (?, ?, ?, ?, 1, ?, ?, NULL, ?, ?)
+  `);
+
+  insert.run(1, "scriptwriter", "expired_with_recent_start", "processing",
+    "2027-01-01 00:00:00", "2099-01-01 00:00:00", "2000-01-01 00:00:00", "2000-01-01 00:00:00");
+  insert.run(2, "production_manager", "stale_heartbeat", "processing",
+    "2027-01-01 00:00:00", "2099-01-01 00:00:00", "2099-01-02 00:00:00", "2000-01-01 00:00:00");
+  insert.run(3, "scriptwriter", "missing_lease_metadata", "processing",
+    "2027-01-01 00:00:00", "2099-01-01 00:00:00", null, null);
+  insert.run(4, "production_manager", "active_lease_old_start", "processing",
+    "2020-01-01 00:00:00", "2000-01-01 00:00:00", "2099-01-02 00:00:00", "2099-01-02 00:00:00");
+  insert.run(5, "scriptwriter", "old_queued", "queued",
+    "2000-01-01 00:00:00", null, null, null);
+
+  const report = await runObserverChecks({
+    env: {
+      DB: db,
+      AI: { async run() { throw new Error("System Observer must not invoke AI."); } }
+    }
+  });
+
+  const queue = report.operations.taskQueue;
+  assert.equal(queue.staleTasks, 4);
+  assert.equal(queue.staleTaskDetailsCoverage.totalCount, 4);
+  assert.equal(queue.staleTaskDetails.length, 4);
+
+  const detailsById = new Map(queue.staleTaskDetails.map(item => [item.taskId, item]));
+  assert.equal(detailsById.get(1).staleReason, "expired_lease");
+  assert.equal(detailsById.get(1).leaseExpiresAt, "2000-01-01 00:00:00");
+  assert.equal(detailsById.get(2).staleReason, "stale_heartbeat");
+  assert.equal(detailsById.get(2).heartbeatAt, "2000-01-01 00:00:00");
+  assert.equal(detailsById.get(3).staleReason, "missing_lease_metadata");
+  assert.equal(detailsById.get(5).staleReason, "queued_age");
+  assert.equal(detailsById.has(4), false);
+
+  assert.deepEqual(report.actionsTaken, []);
+  sqlite.close();
+});

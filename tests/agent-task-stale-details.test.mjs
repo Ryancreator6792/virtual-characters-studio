@@ -102,6 +102,9 @@ test("retrieves only safe stale task fields", async () => {
       created_at: "2026-12-01 10:00:00",
       started_at: null,
       stale_since: "2026-12-01 10:00:00",
+      lease_expires_at: null,
+      heartbeat_at: null,
+      stale_reason: "queued_age",
       input_data: "PRIVATE INPUT",
       output_data: "PRIVATE OUTPUT",
       error_message: "PRIVATE ERROR"
@@ -122,6 +125,9 @@ test("retrieves only safe stale task fields", async () => {
     status: "queued",
     createdAt: "2026-12-01 10:00:00",
     startedAt: null,
+    leaseExpiresAt: null,
+    heartbeatAt: null,
+    staleReason: "queued_age",
     staleSince: "2026-12-01 10:00:00"
   });
 
@@ -165,6 +171,9 @@ test("reports complete stale count when detail rows exceed the safe limit", asyn
     status: "queued",
     created_at: "2026-12-01 10:00:00",
     started_at: null,
+    lease_expires_at: null,
+    heartbeat_at: null,
+    stale_reason: "queued_age",
     stale_since: "2026-12-01 10:00:00"
   }));
   const { db } = createDetailsDatabase(rows);
@@ -186,6 +195,9 @@ test("filters invalid IDs and unsupported task statuses", async () => {
       status: "queued",
       created_at: "2026-12-01",
       started_at: null,
+      lease_expires_at: null,
+      heartbeat_at: null,
+      stale_reason: "queued_age",
       stale_since: "2026-12-01"
     },
     {
@@ -204,7 +216,10 @@ test("filters invalid IDs and unsupported task statuses", async () => {
       status: "processing",
       created_at: "2026-12-01",
       started_at: "2026-12-01 09:00:00",
-      stale_since: "2026-12-01 09:00:00"
+      lease_expires_at: "2000-01-01 00:00:00",
+      heartbeat_at: "2026-12-01 09:00:00",
+      stale_reason: "expired_lease",
+      stale_since: "2000-01-01 00:00:00"
     }
   ]);
 
@@ -226,6 +241,9 @@ test("normalizes and limits safe text fields", async () => {
       status: "queued",
       created_at: "2026-12-01",
       started_at: null,
+      lease_expires_at: null,
+      heartbeat_at: null,
+      stale_reason: "queued_age",
       stale_since: "2026-12-01"
     }
   ]);
@@ -304,6 +322,9 @@ test("observer retrieves and reports safe stale task details", async () => {
           status: "queued",
           created_at: "2026-12-01 10:00:00",
           started_at: null,
+          lease_expires_at: null,
+          heartbeat_at: null,
+          stale_reason: "queued_age",
           stale_since: "2026-12-01 10:00:00",
           input_data: "PRIVATE INPUT",
           output_data: "PRIVATE OUTPUT",
@@ -333,6 +354,9 @@ test("observer retrieves and reports safe stale task details", async () => {
       status: "queued",
       createdAt: "2026-12-01 10:00:00",
       startedAt: null,
+      leaseExpiresAt: null,
+      heartbeatAt: null,
+      staleReason: "queued_age",
       staleSince: "2026-12-01 10:00:00"
     }
   );
@@ -360,6 +384,9 @@ test("observer reports when stale task detail records are truncated", async () =
     status: "queued",
     created_at: "2026-12-01 10:00:00",
     started_at: null,
+    lease_expires_at: null,
+    heartbeat_at: null,
+    stale_reason: "queued_age",
     stale_since: "2026-12-01 10:00:00"
   }));
   const { env } = createStaleObserverEnvironment({ detailsRows });
