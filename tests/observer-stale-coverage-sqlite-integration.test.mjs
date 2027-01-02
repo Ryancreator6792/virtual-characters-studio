@@ -141,8 +141,8 @@ test("System Observer counts queued and processing stale tasks independently in 
   const { db, sqlite } = createD1CompatibleDatabase();
   const insert = sqlite.prepare(`
     INSERT INTO agent_tasks
-      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (id, agent_role, task_type, status, attempts, created_at, started_at, completed_at, lease_expires_at, heartbeat_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   for (let id = 1; id <= 73; id += 1) {
